@@ -33,7 +33,7 @@ function pricingPage(env, { signedIn = false } = {}) {
   return page(
     "Pricing · Grill",
     `<h1>Pricing</h1>
-<p>Free: ${esc(String(free))} checks a month. No card. Resets on the 1st.</p>
+<p>${esc(String(free))} free checks a month. No card. Resets on the 1st.</p>
 <p>A usual grill uses ${esc(usualChecks)}. An unusually long one can use more. Your account page shows how many you have left.</p>
 <p>Need more? Add ${esc(String(pack.checks))} checks for ${esc(price)} on the <a href="/account#checks">account page</a>. Unused pack checks carry over.</p>
 <p>Automatic add is off unless you tick it. It adds another pack when you run out, up to ${esc(ceiling)} a month, and you can turn it off on the account page. Nothing is charged on its own when it is off.</p>

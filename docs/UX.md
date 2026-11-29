@@ -86,7 +86,7 @@ Enforced by: test "gives every dead-end page a way back" in [scripts/pages.test.
 
 ## Pricing
 
-`/pricing` states the live check offer. Free: 100 checks a month. No card. Resets on the 1st. A usual grill uses 1 check. An unusually long one can use more. The account page shows how many are left. Extra checks are a pack on the account page, 100 for $5 unless the server's pack settings say otherwise. Unused pack checks carry over. Automatic add is off unless you tick it, up to $20 a month, and you can turn it off on the account page. Nothing is charged on its own when it is off. The page runs no script. A view is an anonymous count while subscription billing is off. A visitor who is already signed in sees the same header as the other signed-in pages. A signed-out visit does not. The homepage does not sell a pack.
+`/pricing` states the live check offer. 100 free checks a month. No card. Resets on the 1st. A usual grill uses 1 check. An unusually long one can use more. The account page shows how many are left. Extra checks are a pack on the account page, 100 for $5 unless the server's pack settings say otherwise. Unused pack checks carry over. Automatic add is off unless you tick it, up to $20 a month, and you can turn it off on the account page. Nothing is charged on its own when it is off. The page runs no script. A view is an anonymous count while subscription billing is off. A visitor who is already signed in sees the same header as the other signed-in pages. A signed-out visit does not. The homepage does not sell a pack.
 
 ## An invite code
 
@@ -100,7 +100,7 @@ Someone without an invite code can join a waitlist from `/start` or the invite w
 
 ## Founding members
 
-The first 100 people let in are founding members. `/start` and `/redeem` do not advertise founding spots. After a code is used, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life." Checkout tells a founding member "You don't need to pay." `/pricing` states the same check offer for everyone. `/pricing`, `/checkout` and `/redeem` run no script. `/start` says "Free: 100 checks a month. No card." before the tabs.
+The first 100 people let in are founding members. `/start` and `/redeem` do not advertise founding spots. After a code is used, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life." Checkout tells a founding member "You don't need to pay." `/pricing` states the same check offer for everyone. `/pricing`, `/checkout` and `/redeem` run no script. `/start` says "100 free checks a month. No card." before the tabs.
 
 ## A judge page, when the assistant cannot connect
 

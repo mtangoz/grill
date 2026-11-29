@@ -16,7 +16,7 @@ function prose(html) {
 
 function assertCurrentOffer(html) {
   assert.match(html, /<h1>Pricing<\/h1>/);
-  assert.match(html, /Free: 100 checks a month\. No card\. Resets on the 1st\./);
+  assert.match(html, /100 free checks a month\. No card\. Resets on the 1st\./);
   assert.match(html, /A usual grill uses 1 check\. An unusually long one can use more\. Your account page shows how many you have left\./);
   assert.match(html, /Need more\? Add 100 checks for \$5 on the <a href="\/account#checks">account page<\/a>\. Unused pack checks carry over\./);
   assert.match(html, /Automatic add is off unless you tick it\./);
@@ -73,7 +73,7 @@ describe("prepaid packs in the public terms and pricing", () => {
       fetch: () => Promise.reject(new Error("no network")),
     });
     const html = await res.text();
-    assert.match(html, /Free: 40 checks a month\. No card\. Resets on the 1st\./);
+    assert.match(html, /40 free checks a month\. No card\. Resets on the 1st\./);
     assert.match(html, /Need more\? Add 40 checks for \$7\.50 on the /);
     assert.match(html, /up to \$20 a month/);
     assert.doesNotMatch(html, /100 checks for \$5|Nothing is charged automatically/);
