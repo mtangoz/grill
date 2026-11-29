@@ -3,12 +3,36 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyticsSnippet } from "./siteAnalytics.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** The files a script loads from its own folder tree, by following its relative imports. */
+function withImports(entry, found = new Set()) {
+  if (found.has(entry)) return found;
+  found.add(entry);
+  const source = readFileSync(join(ROOT, entry), "utf8");
+  for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) {
+    withImports(join(dirname(entry), match[1]), found);
+  }
+  return found;
+}
+
+/** A scratch copy of everything the site build reads, so a build there writes its own _site/. */
+function scratchTree() {
+  const dir = mkdtempSync(join(tmpdir(), "grill-site-test-"));
+  cpSync(join(ROOT, "site"), join(dir, "site"), { recursive: true });
+  cpSync(join(ROOT, "data"), join(dir, "data"), { recursive: true });
+  for (const file of withImports("scripts/build-site.mjs")) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    cpSync(join(ROOT, file), join(dir, file));
+  }
+  return dir;
+}
 const page = readFileSync(join(ROOT, "site/page.html"), "utf8");
 // The home page stays short. The paste-and-look-back tool and the full privacy text have their own pages.
 const lookBack = readFileSync(join(ROOT, "site/look-back.html"), "utf8");
@@ -589,18 +613,28 @@ describe("the site build", () => {
   it("names the live commit in every public page footer when the deploy provides one, and nothing otherwise", () => {
     // Every page the build just listed in the sitemap, the miss page included. A page added later
     // is read here with no edit to this test.
+    // It builds into its own scratch copy, not the shared _site/, so another test file building
+    // at the same time cannot swap the sitemap or a page out from under it.
     const build = (sha) => {
       const env = { ...process.env, GRILL_MISS: "1" };
       if (sha === undefined) delete env.VERCEL_GIT_COMMIT_SHA;
       else env.VERCEL_GIT_COMMIT_SHA = sha;
-      execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe", env });
-      const sitemap = readFileSync(join(ROOT, "_site/sitemap.xml"), "utf8");
+      const dir = scratchTree();
+      try {
+        execFileSync(process.execPath, [join(dir, "scripts/build-site.mjs")], { stdio: "pipe", env });
+        return builtPages(dir);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const builtPages = (dir) => {
+      const sitemap = readFileSync(join(dir, "_site/sitemap.xml"), "utf8");
       const pages = [...sitemap.matchAll(/<loc>https:\/\/grillyour\.ai\/([^<]*)<\/loc>/g)].map((match) => `${match[1]}index.html`);
       assert.ok(pages.length >= 14, `the sitemap lists ${pages.length} pages`);
       for (const known of ["index.html", "terms/index.html", "contribute/index.html", "look-back/index.html", "privacy/index.html", "about/index.html", "contact/index.html", "miss/index.html", "faq/index.html", "start/index.html", "how-we-test/index.html", "data-flow/index.html"]) {
         assert.ok(pages.includes(known), `the sitemap lists ${known}`);
       }
-      return pages.map((p) => [p, readFileSync(join(ROOT, "_site", p), "utf8")]);
+      return pages.map((p) => [p, readFileSync(join(dir, "_site", p), "utf8")]);
     };
     const sha = "0123456789abcdef0123456789abcdef01234567";
     for (const [p, html] of build(sha)) {
