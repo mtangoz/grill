@@ -33,7 +33,7 @@ const GITHUB_URL = "https://github.com/mtangoz/grill";
 const TAGLINE = "Grill your AI before you send it to your boss.";
 const HOME_TITLE = "Grill: grill your AI before you send it to your boss";
 const DESCRIPTION =
-  `${TAGLINE} A different AI argues the case against your plan and names one cheap test. Works with ChatGPT, Claude, Gemini and more.`;
+  `${TAGLINE} An independent judge that isn't grading its own work argues the case against your plan and names one cheap test. Works with ChatGPT, Claude, Gemini and more.`;
 // One schema.org block on the homepage. The description is the meta description above.
 // ProductivityApplication is the closer category: Grill challenges a plan before you act.
 // Nothing here is an offer, a rating, a review, or a claim the homepage does not already make.
@@ -453,7 +453,7 @@ function addPublicPage({ url, name, blurb }) {
 addPublicPage({
   url: SITE_URL,
   name: "Home",
-  blurb: "Get the strongest case against your plan from a different AI, right in the chat you already use. Then you decide.",
+  blurb: "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use. Then you decide.",
 });
 
 // Other pages are a <title> and a body; they borrow the main page's styles.
@@ -562,13 +562,13 @@ writePage("check-your-ai.html", {
   name: "Check your AI's work",
   blurb: "Four quick checks before you send an AI draft to your boss.",
 });
-// The description, the blurb and so the llms.txt line open with what has not been measured.
+// The description, the blurb and so the llms.txt line open with the independent judge and the published counts.
 writePage("how-we-test.html", {
-  description: "Not measured yet: whether an outside judge catches more than the same model starting fresh. What Grill has measured so far, as counts.",
+  description: "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published check, with caveats.",
   url: `${SITE_URL}how-we-test/`,
   outDir: "how-we-test",
   name: "How Grill tests its judge",
-  blurb: "Not measured yet: whether an outside judge catches more than the same model starting fresh. What has been measured, as counts: a weekly regression check, one held-out check of a candidate rule, and how many people use Grill.",
+  blurb: "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published weekly check, with caveats. Whether that judge catches more than the same model starting fresh is not a claim Grill makes.",
 });
 // /data-flow/ says where a decision goes on each route, and what is kept and for how long.
 // scripts/dataFlow.test.mjs holds its whole text and checks its numbers against the code.
@@ -633,7 +633,7 @@ function faqForAgents(html) {
 const FAQ_FOR_AGENTS = faqForAgents(readFileSync(join(ROOT, "site/faq.html"), "utf8"));
 const WHEN_TO_USE = [
   "Grill your AI before you send it to your boss.",
-  "Get the strongest case against your plan from a different AI, right in the chat you already use.",
+  "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use.",
   "Then you decide.",
 ];
 writeBuilt(
@@ -641,7 +641,7 @@ writeBuilt(
   [
     "# Grill",
     "",
-    "> Grill your AI before you send it to your boss. An outside judge gives the strongest case against a decision. When Grill can tell which AI wrote the plan, the judge is from a different company.",
+    "> Grill your AI before you send it to your boss. An independent judge that isn't grading its own work gives the strongest case against a decision. When Grill can tell which AI wrote the plan, the judge is from a different company.",
     "",
     "Anyone can sign up and connect Grill to the AI they use at https://grillyour.ai/mcp.",
     "",
@@ -677,7 +677,7 @@ writeBuilt(
   [
     "# Grill your AI before you send it to your boss.",
     "",
-    "Get the strongest case against your plan from a different AI, right in the chat you already use. Then you decide.",
+    "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use. Then you decide.",
     "",
     "Example (made up)",
     "",

@@ -73,7 +73,7 @@ describe("site/page.html", () => {
     assert.match(page, /^<title>Grill: grill your AI before you send it to your boss<\/title>/);
     assert.match(page, /<h1>Grill your AI before you send it to your boss\.<\/h1>/);
     assert.doesNotMatch(page, /<h1>Get a second opinion before you decide\.<\/h1>/);
-    assert.match(page, /<p class="lede">Get the strongest case against your plan from a different AI, right in the chat you already use\. Then you decide\.<\/p>/);
+    assert.match(page, /<p class="lede">Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use\. Then you decide\.<\/p>/);
     // Line 2 is the Glama score badge, then a blank line, then the tagline.
     const line4 = readFileSync(join(ROOT, "README.md"), "utf8").split("\n")[3];
     assert.equal(line4, "**Hear the strongest case against your plan, then decide for yourself.**");
@@ -326,7 +326,7 @@ describe("the site build", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(head, /<title>Grill: grill your AI before you send it to your boss<\/title>/);
     assert.match(head, /<meta property="og:title" content="Grill: grill your AI before you send it to your boss">/);
-    assert.match(head, /<meta name="description" content="Grill your AI before you send it to your boss\. A different AI argues the case against your plan and names one cheap test\. Works with ChatGPT, Claude, Gemini and more\.">/);
+    assert.match(head, /<meta name="description" content="Grill your AI before you send it to your boss\. An independent judge that isn't grading its own work argues the case against your plan and names one cheap test\. Works with ChatGPT, Claude, Gemini and more\.">/);
     assert.match(head, /<link rel="canonical" href="https:\/\/grillyour\.ai\/">/);
     assert.match(head, /<meta name="color-scheme" content="light dark">/);
     assert.match(head, /<meta name="theme-color" content="#f7f4ef" media="\(prefers-color-scheme: light\)">/);
@@ -414,7 +414,7 @@ describe("the site build", () => {
       assert.match(llms, /^# Grill\n/);
       assert.match(
         llms,
-        /^> Grill your AI before you send it to your boss\. An outside judge gives the strongest case against a decision\. When Grill can tell which AI wrote the plan, the judge is from a different company\.\n/m,
+        /^> Grill your AI before you send it to your boss\. An independent judge that isn't grading its own work gives the strongest case against a decision\. When Grill can tell which AI wrote the plan, the judge is from a different company\.\n/m,
       );
       assert.match(llms, /https:\/\/grillyour\.ai\/mcp/);
       assert.match(llms, /Anyone can sign up and connect Grill to the AI they use at https:\/\/grillyour\.ai\/mcp\./);
@@ -1154,7 +1154,7 @@ describe("the /check-your-ai page", () => {
     assert.match(source, /href="\/start\/"/);
     assert.ok(source.includes(JUDGE_LINE));
     // The sentence before the judge line does not say different company on its own.
-    assert.ok(source.includes(`<p class="note">The assistant you drafted with is checking its own draft. A second AI is there to argue the other side. ${JUDGE_LINE}</p>`));
+    assert.ok(source.includes(`<p class="note">The assistant you drafted with is grading its own work. An independent judge that isn't is there to argue the other side. ${JUDGE_LINE}</p>`));
     assert.doesNotMatch(source, /A second AI from a different company/);
     assert.match(source, /Say [“"]grill this[”"]/);
     assert.match(source, /made-up/);
@@ -1208,7 +1208,7 @@ describe("the /check-your-ai page", () => {
     assert.equal(rest.match(/<script\b/gi)?.length ?? 0, 0, "/check-your-ai has a script of its own");
     assert.ok(md.includes(H1));
     assert.ok(md.includes(JUDGE_LINE));
-    assert.ok(md.includes(`A second AI is there to argue the other side. ${JUDGE_LINE}`), "the Markdown twin carries the same paragraph");
+    assert.ok(md.includes(`An independent judge that isn't is there to argue the other side. ${JUDGE_LINE}`), "the Markdown twin carries the same paragraph");
     assert.ok(md.includes("https://grillyour.ai/demo/"));
     assert.ok(md.includes("https://grillyour.ai/start/"));
     assert.doesNotMatch(md, /<script/i);
@@ -1299,7 +1299,7 @@ describe("the about and contact pages", () => {
     assert.match(text, /Hear the strongest case against your plan, then decide for yourself\./);
     assert.doesNotMatch(text, /Get a second opinion before you decide\./);
     // "A model from another company" said different company with no condition. The next line carries it.
-    assert.match(text, /An outside judge gives a verdict and one cheap test\./);
+    assert.match(text, /An independent judge that isn't grading its own work gives a verdict and one cheap test\./);
     assert.doesNotMatch(text, /A model from another company/);
     assert.ok(
       text.includes("The judge did not write your plan. When Grill can tell which AI did, the judge comes from a different company. When it cannot, the verdict says so."),
@@ -1527,7 +1527,7 @@ describe("markdown for agents", () => {
     assert.doesNotMatch(md, /<!doctype|<html[\s>]|<script/i);
     const phrases = [
       "Grill your AI before you send it to your boss.",
-      "Get the strongest case against your plan from a different AI, right in the chat you already use. Then you decide.",
+      "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use. Then you decide.",
       "Example (made up)",
       "Shaky. It assumes the 30% saving survives handover and rework, and nothing in the memo checks that. Cheap test: ask the firm for a two-week paid pilot on one queue and compare cost per resolved ticket.",
       "Add Grill to ChatGPT or Claude",
