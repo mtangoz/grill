@@ -14,7 +14,7 @@ The user has been thinking with you, so you are not an outside view. Grilling se
 
 If the user seems new ("what is this?", "set up Grill"), say in two lines what it does. Then offer to grill **one real decision right now**: something they decided or will decide this week, and how sure they are. The first grill is the setup.
 
-If they set up the one-click route with their own model-router key (not Grill Pro, whose account is already set this way), mention once the two settings in that account that keep write-ups unstored. Both are off by default:
+If they set up the one-click route with their own model-router key (not a managed Grill key, whose account is already set this way), mention once the two settings in that account that keep write-ups unstored. Both are off by default:
 - **Input & Output Logging** (Observability settings): leave it off, or list their Grill key under "Excluded API Keys".
 - **Use of inputs/outputs** (Privacy settings, the 1% discount): leave it off.
 
@@ -35,7 +35,7 @@ Leave out names of people who aren't needed, and anything personal, health- or H
 **If you have the `grill` tool** (from the Grill extension in Claude Desktop, or the plugin in Claude Code):
 1. Call it with `subject` and `question`. If the subject came from another assistant, add `author`, for example `openai`, so Grill rules out that company instead. Pass `big: true` only when the person already marked the decision as big. Never ask whether it is big. Leave it off on a quick or bulk grill.
 2. If it returns a job id, call `grill_result` with it until the note arrives, before you reply. Do not ask the user for a job id, and do not tell them how long it takes.
-3. If it says Grill isn't set up, relay its steps. Never ask the user to paste their key into the chat. A Grill Pro key goes in the same settings field as their own key. If Grill's settings name a judge model, the tool already uses it. That judge has to be a different company from the assistant they think with. If they name one from the same company, say so and don't treat it as the outside judge.
+3. If it says Grill isn't set up, relay its steps. Never ask the user to paste their key into the chat. A managed Grill key goes in the same settings field as their own key. If Grill's settings name a judge model, the tool already uses it. That judge has to be a different company from the assistant they think with. If they name one from the same company, say so and don't treat it as the outside judge.
 
 **If you don't have the tool** (claude.ai on the web or phone, or no extension yet), use the paste route. Claude Desktop and Claude Code rule out a company in code: the one that wrote the plan when Grill can tell, and Anthropic otherwise. This route cannot, so you check it and warn.
 1. Before you write the judge prompt, note your own maker in one line: "Your assistant: Claude by Anthropic."
@@ -46,7 +46,7 @@ Leave out names of people who aren't needed, and anything personal, health- or H
 3. Give it back as one block they can copy. If it is under 6,000 characters, also give an "Open in ChatGPT" link: `https://chatgpt.com/?q=` followed by the URL-encoded prompt. For Gemini or any other assistant, they paste it themselves. Name the assistants they can paste it into: ChatGPT, Gemini or Grok.
 4. Ask them to paste the judge's answer back here. Your own view is not the judge.
 5. Mention once that Claude Desktop with the Grill extension does this in one step: https://github.com/mtangoz/grill#set-up
-6. If they have a Grill Pro setup that names a judge, paste into that assistant, and only if it is a different company from you. Do not put their managed key in the prompt.
+6. If they have a managed Grill setup that names a judge, paste into that assistant, and only if it is a different company from you. Do not put their managed key in the prompt.
 
 When they paste the judge's answer back, compare companies before you relay the verdict. Read the opening line. It should be `Judge: <model name> by <company>`. Compare it with the maker you noted. Treat ChatGPT and OpenAI as one company, Claude and Anthropic as one, Gemini and Google as one, Grok and xAI as one, and Muse and Meta as one. Copilot can run OpenAI, Anthropic or xAI models, so only Gemini counts as a different company (a line that names Gemini or Google). You are Claude, so the assistants to paste into instead are ChatGPT, Gemini or Grok. If you cannot tell the company, treat the line as missing.
 

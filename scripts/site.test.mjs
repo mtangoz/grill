@@ -196,14 +196,14 @@ describe("site/page.html", () => {
     assert.ok(demo.includes(verdict), "the homepage verdict is the support-memo example on /demo");
     assert.ok(page.includes(verdict));
     assert.match(page, /Example \(made up\)/);
-    assert.match(page, /Free: 100 checks a month\. No card\./);
+    assert.match(page, /100 free checks a month\. No card\./);
     assert.match(page, /<a href="\/data-flow\/">Where your decision goes →<\/a>/);
     assert.match(page, /href="\/pricing"/);
     assert.match(page, /href="\/demo\/"/);
     const lede = page.indexOf('class="lede"');
     const example = page.indexOf("Example (made up)");
     const button = page.indexOf(">Add Grill to ChatGPT or Claude<");
-    const free = page.indexOf("Free: 100 checks a month. No card.");
+    const free = page.indexOf("100 free checks a month. No card.");
     const privacy = page.indexOf('id="privacy"');
     const where = page.indexOf('href="/data-flow/"');
     assert.ok(lede !== -1 && lede < example && example < button && button < free && free < privacy && privacy < where);
@@ -838,7 +838,7 @@ describe("the /start page", () => {
     assert.match(other, /To connect Grill in Microsoft 365 Copilot, an admin has to add it first\. Copy and paste works without that\. Consumer Copilot's documented connectors don't include custom servers, so use copy and paste\./);
     assert.doesNotMatch(other, /Copilot into (Claude|ChatGPT|Grok)/);
     assert.doesNotMatch(other, /grillyour\.ai\/mcp|custom connector|Keep Activity|Connected Apps|Add a custom app|Should work|coming soon|Meta AI|RNdHSHmWCRJO40vd|US only|personal Google/i);
-    assert.match(start, /Free: 100 checks a month\. No card\./);
+    assert.match(start, /100 free checks a month\. No card\./);
     assert.doesNotMatch(start, /free for life|spots left|founding spots/i);
     assert.ok(start.indexOf('id="free-line"') < start.indexOf('id="tool-picker"'), "the free line comes before the tabs");
     assert.match(start, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
@@ -956,7 +956,7 @@ describe("the /start page", () => {
     const built = readFileSync(join(ROOT, "_site/start/index.html"), "utf8");
     assert.match(built, /<title>Start using Grill<\/title>/);
     assert.match(built, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
-    assert.match(built, /Free: 100 checks a month\. No card\./);
+    assert.match(built, /100 free checks a month\. No card\./);
     assert.doesNotMatch(built, /free for life|spots left/i);
     assert.match(built, /<link rel="canonical" href="https:\/\/grillyour\.ai\/start\/">/);
     assert.match(built, /<meta name="description" content="Pick your AI, then connect Grill and paste one message\.">/);
@@ -1500,8 +1500,8 @@ describe("anyone can sign up", () => {
     const md = readFileSync(join(ROOT, "_site/start/index.md"), "utf8");
     const { renderStartPage } = await import("../api/_start.mjs");
     const live = renderStartPage();
-    assert.match(live, /Free: 100 checks a month\. No card\./);
-    assert.match(md, /Free: 100 checks a month\. No card\./);
+    assert.match(live, /100 free checks a month\. No card\./);
+    assert.match(md, /100 free checks a month\. No card\./);
     assert.doesNotMatch(live, /free for life|spots left|founding spots/i);
     assert.doesNotMatch(md, /free for life|spots left|founding spots/i);
   });
@@ -1531,7 +1531,7 @@ describe("markdown for agents", () => {
       "Example (made up)",
       "Shaky. It assumes the 30% saving survives handover and rework, and nothing in the memo checks that. Cheap test: ask the firm for a two-week paid pilot on one queue and compare cost per resolved ticket.",
       "Add Grill to ChatGPT or Claude",
-      "Free: 100 checks a month. No card.",
+      "100 free checks a month. No card.",
       "Where your decision goes",
       "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.",
     ];

@@ -53,7 +53,7 @@ describe("start attribution", () => {
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("location"), null);
     const html = await res.text();
-    assert.match(html, /Free: 100 checks a month\. No card\./);
+    assert.match(html, /100 free checks a month\. No card\./);
     assert.doesNotMatch(html, /free for life|spots left/i);
     assert.equal(res.headers.get("content-security-policy"), null);
     assert.match(html, /id="copy-starter"/);
@@ -83,7 +83,7 @@ describe("start attribution", () => {
     assert.equal(bad.status, 200);
     assert.equal(bad.headers.get("location"), null);
     const badHtml = await bad.text();
-    assert.match(badHtml, /Free: 100 checks a month\. No card\./);
+    assert.match(badHtml, /100 free checks a month\. No card\./);
     assert.doesNotMatch(badHtml, /free for life|spots left/i);
     assert.equal(bad.headers.get("set-cookie"), null);
     assert.equal(ctx.memory.command(["GET", startRefKey("askgrill")]), null);
@@ -110,7 +110,7 @@ describe("start attribution", () => {
     assert.ok(route, "a route serves /start before the HTML file");
     const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
     assert.match(start, /id="copy-starter"/);
-    assert.match(start, /Free: 100 checks a month\. No card\./);
+    assert.match(start, /100 free checks a month\. No card\./);
     assert.doesNotMatch(start, /free for life|spots left/i);
     assert.match(start, /navigator\.clipboard/);
     assert.match(start, /execCommand\("copy"\)/);
