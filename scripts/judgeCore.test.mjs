@@ -20,6 +20,10 @@ import {
   AUTO_ROUTER_RETRY_BASE_MS,
   AUTO_ROUTER_RETRY_CAP_MS,
   autoRouterPlugin,
+  JUDGE_FALSE_ALARM_CEILING,
+  JUDGE_FALSE_ALARM_EVIDENCE,
+  JUDGE_FALSE_ALARM_EXCLUDED,
+  falseAlarmGateFails,
   budgetText,
   challengeScore,
   checkGrounding,
@@ -2294,5 +2298,95 @@ describe("hosts show the run note after the verdict", () => {
       assert.doesNotMatch(text, /starts with a two-line run note/, file);
       assert.doesNotMatch(text, /opens with a run note/, file);
     }
+  });
+});
+
+describe("the false-alarm gate on the Auto Router's picker", () => {
+  const ceilingInThresholds = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "evals", "thresholds.json"), "utf8")).falseAlarmRate;
+
+  it("uses the same ceiling as the weekly eval, not a second number", () => {
+    assert.equal(JUDGE_FALSE_ALARM_CEILING, ceilingInThresholds);
+  });
+
+  it("fails a judge whose false-alarm rate is above the ceiling on enough sound cases, beyond chance", () => {
+    assert.equal(falseAlarmGateFails({ falseAlarms: 6, sound: 6 }), true);
+    assert.equal(falseAlarmGateFails({ falseAlarms: 5, sound: 5 }), true);
+    assert.equal(falseAlarmGateFails({ falseAlarms: 8, sound: 12 }), true);
+  });
+
+  it("does not fail a judge on a rate at or under the ceiling", () => {
+    assert.equal(falseAlarmGateFails({ falseAlarms: 0, sound: 6 }), false);
+    assert.equal(falseAlarmGateFails({ falseAlarms: 2, sound: 6 }), false);
+    assert.equal(falseAlarmGateFails({ falseAlarms: 4, sound: 12 }), false);
+  });
+
+  it("does not fail a judge on a thin or noisy sample: one flip on a few cases is not evidence", () => {
+    assert.equal(falseAlarmGateFails({ falseAlarms: 4, sound: 4 }), false, "four sound cases is too few");
+    assert.equal(falseAlarmGateFails({ falseAlarms: 3, sound: 4 }), false);
+    assert.equal(falseAlarmGateFails({ falseAlarms: 4, sound: 6 }), false, "4 of 6 can happen by chance at the ceiling");
+  });
+
+  it("refuses malformed evidence rather than guessing", () => {
+    for (const bad of [null, undefined, {}, { falseAlarms: -1, sound: 6 }, { falseAlarms: 7, sound: 6 }, { falseAlarms: 1.5, sound: 6 }, { falseAlarms: "6", sound: "6" }]) {
+      assert.equal(falseAlarmGateFails(bad), false, JSON.stringify(bad));
+    }
+  });
+
+  it("keeps a model out of the picker only on evidence that fails the gate", () => {
+    assert.ok(Object.isFrozen(JUDGE_FALSE_ALARM_EXCLUDED));
+    for (const model of JUDGE_FALSE_ALARM_EXCLUDED) {
+      const ev = JUDGE_FALSE_ALARM_EVIDENCE[model];
+      assert.ok(ev, `${model} has no evidence entry`);
+      assert.equal(falseAlarmGateFails(ev), true, `${model}'s evidence does not fail the gate`);
+      assert.match(model, /^[a-z0-9.-]+\/[a-z0-9._:-]+$/, "an exact model slug, never a wildcard");
+    }
+  });
+
+  it("records the evidence it was built from, with a date and no case text", () => {
+    for (const [model, ev] of Object.entries(JUDGE_FALSE_ALARM_EVIDENCE)) {
+      assert.match(model, /^[a-z0-9.-]+\/[a-z0-9._:-]+$/);
+      assert.deepEqual(Object.keys(ev).sort(), ["date", "falseAlarms", "sound"]);
+      assert.match(ev.date, /^\d{4}-\d{2}-\d{2}$/);
+    }
+    assert.deepEqual(JUDGE_FALSE_ALARM_EVIDENCE["openai/gpt-5.4-mini"], { falseAlarms: 6, sound: 6, date: "2026-11-28" });
+  });
+
+  it("adds each excluded model to the router's exclusion list, after the author's company, once", () => {
+    const gate = ["openai/gpt-5.4-mini", "acme/loud-1"];
+    const plugin = autoRouterPlugin("openrouter/auto", "google", gate);
+    assert.deepEqual(plugin.excluded_models, ["google/*", "openai/gpt-5.4-mini", "acme/loud-1"]);
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", undefined, ["acme/loud-1"]).excluded_models, [...AUTHOR_FAMILY_PATTERNS, "acme/loud-1"]);
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", "none", ["acme/loud-1"]).excluded_models, ["acme/loud-1"], "no author family still drops a failing judge");
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", "google", ["acme/loud-1", "acme/loud-1"]).excluded_models, ["google/*", "acme/loud-1"]);
+  });
+
+  it("skips a gate entry the author's exclusion already covers, so the list stays short", () => {
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", "openai", ["openai/gpt-5.4-mini", "acme/loud-1"]).excluded_models, ["openai/*", "acme/loud-1"]);
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", undefined, ["anthropic/claude-haiku-5.5", "somewhere/claude-x"]).excluded_models, [...AUTHOR_FAMILY_PATTERNS]);
+  });
+
+  it("ignores gate entries that are not exact model slugs, and never lets one become a wildcard", () => {
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", "google", ["openai/*", "*", "", null, 7]).excluded_models, ["google/*"]);
+  });
+
+  it("sends the default list, taken from the gate, when no list is passed", () => {
+    assert.deepEqual(autoRouterPlugin("openrouter/auto", "google").excluded_models, ["google/*", ...JUDGE_FALSE_ALARM_EXCLUDED]);
+    assert.equal(autoRouterPlugin("openai/gpt-5.6-sol", "google", ["acme/loud-1"]), null, "a concrete model carries no router settings");
+  });
+
+  it("does not exclude a model on thin evidence: 4 of 6 is inside chance at the ceiling", () => {
+    const ev = JUDGE_FALSE_ALARM_EVIDENCE["anthropic/claude-haiku-5.5"];
+    assert.deepEqual(ev, { falseAlarms: 4, sound: 6, date: "2026-11-28" });
+    assert.equal(falseAlarmGateFails(ev), false);
+    assert.equal(JUDGE_FALSE_ALARM_EXCLUDED.includes("anthropic/claude-haiku-5.5"), false);
+  });
+
+  it("makes the public wording say so before any model is actually excluded", () => {
+    if (JUDGE_FALSE_ALARM_EXCLUDED.length === 0) return;
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+    for (const f of ["docs/PRINCIPLES.md", "docs/HOSTED.md"]) {
+      assert.match(readFileSync(join(root, f), "utf8"), /false-alarm check/i, `${f} still says only the author's company is excluded`);
+    }
+    assert.match(readFileSync(join(root, "scripts", "hostedCore.mjs"), "utf8"), /false-alarm check/i);
   });
 });
