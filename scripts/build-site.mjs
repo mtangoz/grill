@@ -613,6 +613,12 @@ writeBuilt(join(OUT, `${INDEXNOW_KEY}.txt`), `${INDEXNOW_KEY}\n`);
 // no newline, and text/plain comes from the vercel.json route for this path.
 mkdirSync(join(OUT, ".well-known"), { recursive: true });
 writeBuilt(join(OUT, ".well-known", "openai-apps-challenge"), "qUFqSGmOG8CWwJUnLKQuZ-6pUmSzTgCZRDsib-tA2j0");
+const GLAMA_CLAIM = '{"$schema":"https://glama.ai/mcp/schemas/connector.json","claim":"glama_claim_u8q92pgpzX_SmH4dkc5wJaj5Jr9LQBxK"}';
+// Glama's connector claim for the hosted /mcp server. The body is this JSON and nothing else:
+// no newline, and application/json comes from the vercel.json route for this path, which
+// answers before the /mcp rewrite and its OAuth discovery. Not a page, so not in publicPages.
+mkdirSync(join(OUT, "mcp", ".well-known"), { recursive: true });
+writeBuilt(join(OUT, "mcp", ".well-known", "glama.json"), GLAMA_CLAIM);
 writeBuilt(
   join(OUT, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${publicPages.map((p) => `  <url><loc>${p.url}</loc></url>`).join("\n")}\n</urlset>\n`,
