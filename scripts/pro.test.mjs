@@ -501,6 +501,12 @@ describe("the endpoints", () => {
           headers: { "Content-Type": "text/plain" },
         },
         {
+          src: "^/mcp/\\.well-known/glama\\.json$",
+          dest: "/mcp/.well-known/glama.json",
+          check: true,
+          headers: { "Content-Type": "application/json" },
+        },
+        {
           src: "^/0fdf90c83b980b1b1f91d7ebf96d6806\\.txt$",
           dest: "/0fdf90c83b980b1b1f91d7ebf96d6806.txt",
           check: true,
