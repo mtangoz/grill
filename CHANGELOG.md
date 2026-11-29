@@ -8,6 +8,10 @@ A change may add one optional line when someone has agreed to be named. Leave th
 
 Which channel each change reaches. **At merge and deploy:** Grill in your chat and the website change when the branch is deployed, and the plugin installed from git and the Docker image change at merge. **At the next release:** npm (`npx -y grillyour`), the `.mcpb` bundle and the skill zip still ship 0.2.0 until a new release is cut. No version number changes here.
 
+### At merge and deploy: the website and public copy
+
+- Public copy now says Grill uses an independent judge that isn't grading its own work. The judge is still from a different company when Grill can tell which wrote the plan. That is a rule about who the judge is, not a claim that a different company catches more. [How Grill tests its judge](https://grillyour.ai/how-we-test/) leads with that, then shows catch and false-alarm counts from the latest published weekly check, with the caveats beside them. Grill does not claim that judge catches more than the same model starting fresh. The npm, registry, extension and plugin listings say the same, and reach directories at the next release.
+
 ### At merge and deploy: Grill in your chat
 
 - Source counts are harder to get wrong. A first grill is counted only for a grill that finished, not for any run. A count still running when an account is deleted leaves nothing behind. The `grill_ref` cookie's time is signed, so a hand-edited time is not credited, and an older cookie with no time gets a signed one on the next /start visit. An ordinary request no longer makes an extra store read for an account with no source label. Until someone confirms live that OpenRouter's decisions endpoint honours the quality check's routing, the weekly upstream check fails while any Jev endpoint keeps data.

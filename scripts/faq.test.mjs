@@ -19,14 +19,14 @@ const QUESTIONS = [
 ];
 
 const ANSWERS = [
-  "A pre-mortem imagines the plan has already failed and asks why. A decision matrix scores options on criteria you pick. Grill sends the decision, in your words, to an outside judge. When Grill can tell which AI wrote the plan, the judge is from a different company. You get a verdict, the sharpest challenge, one cheap test, and the one question whose answer would change the call. You still decide.",
-  "Asking the same assistant to critique its own draft uses the same company, and often the same model, that wrote it. Grill’s judge is from a different company when Grill can tell which AI wrote it. A second pass in the same chat is a same-model check. It is not a grill.",
+  "A pre-mortem imagines the plan has already failed and asks why. A decision matrix scores options on criteria you pick. Grill sends the decision, in your words, to an independent judge that isn’t grading its own work. When Grill can tell which AI wrote the plan, the judge is from a different company. You get a verdict, the sharpest challenge, one cheap test, and the one question whose answer would change the call. You still decide.",
+  "Asking the same assistant to critique its own draft is grading its own work. Grill uses an independent judge that isn’t. When Grill can tell which AI wrote the plan, that judge is from a different company. A second pass in the same chat is a same-model check. It is not a grill.",
   "A crux finder, such as Cruxes at cruxes.io, looks for the one question that would change a decision, and it can quote your own words. Grill does that too, in one short line after the verdict. Grill also gives a verdict from an outside judge and one cheap test. Cruxes is built for a team or an agent, with a decision owner, and it runs in Claude Code, Claude and Google Docs. Grill is one person and one decision, and the call stays yours. They overlap, and neither replaces the other.",
   "Live. Copy and paste into ChatGPT, Copilot, DeepSeek, Gemini, Grok or Muse. No install, no key. The Claude skill, Claude Desktop and Claude Code. Cursor, VS Code and npx. Anyone can sign up for Grill in chat. Claude.ai, ChatGPT and Grok Bot are verified working. In Claude, open Customize → Connectors → Add custom connector and paste https://grillyour.ai/mcp. Asking Claude in a chat to connect it does not work.",
   "Preview. Adding Grill as a connector inside Gemini or Muse is not verified. You can try it. Gemini: US only, a personal Google account, Keep Activity on. Muse: the steps are in the README.",
   "Planned. No further way in is listed here. The free tool stays free.",
   "If you say yes to keeping records, choices you make are saved at grillyour.ai/decisions (Your grills), with a 14-day look-back and an optional calendar link. You can also say \"look back\" in chat. It stays private, and off until you opt in.",
-  "No. Whether an outside judge catches more than the same model starting fresh is not measured yet. Grill’s weekly check of its judge is a regression check on made-up cases. Those cases were used to write the judge’s instructions, so a full score says nothing about how good the judge is. The counts from that check, and what has not been measured, are at grillyour.ai/how-we-test/ (How Grill tests its judge). Examples on this site use invented numbers. They are not a benchmark.",
+  "No. The counts at grillyour.ai/how-we-test/ (How Grill tests its judge) are from a weekly regression check on made-up cases. Those cases were used to write the judge’s instructions, so a full catch score says nothing about how good the judge is, and the false-alarm sample is too small to say what the real rate is. Whether an independent judge catches more than the same model starting fresh is not a claim Grill makes. Examples on this site use invented numbers. They are not a benchmark.",
   "Grill in chat includes 100 free checks a month. They reset on the 1st. Unused free checks do not roll over. Extra checks are a pack on the account page.",
 ];
 
@@ -80,9 +80,9 @@ describe("the FAQ", () => {
     const answer = faq.slice(faq.indexOf("<h2>Are there benchmarks?</h2>"), faq.indexOf('<div class="footer">'));
     assert.equal((answer.match(/<p class="note">/g) || []).length, 1, "one answer under the last question");
     assert.equal(textOf(answer), `Are there benchmarks? ${ANSWERS[7]}`);
-    assert.ok(answer.includes('are at <a href="/how-we-test/">grillyour.ai/how-we-test/</a> (How Grill tests its judge).'));
+    assert.ok(answer.includes('The counts at <a href="/how-we-test/">grillyour.ai/how-we-test/</a> (How Grill tests its judge) are from'));
     assert.ok(existsSync(join(ROOT, "site/how-we-test.html")), "the page it points at exists");
-    assert.ok(ANSWERS[7].startsWith("No. Whether an outside judge catches more than the same model starting fresh is not measured yet."));
+    assert.ok(ANSWERS[7].startsWith("No. The counts at grillyour.ai/how-we-test/ (How Grill tests its judge) are from a weekly regression check on made-up cases."));
     const plain = textOf(faq);
     assert.doesNotMatch(plain, /No benchmarks are published/);
     assert.doesNotMatch(plain, /%|\bpercent\b/i, "the FAQ quotes no rate");

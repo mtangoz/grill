@@ -16,7 +16,7 @@ Tell the assistant you think with, **"grill this"**: Claude, ChatGPT, Copilot, D
 
 The verdict never becomes the decision. You decide.
 Your values and judgment calls are yours: each verdict lists what the judge checked for you separately from what is your call.
-The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. When it cannot, the verdict says so.
+Grill uses an independent judge that isn't grading its own work. The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. When it cannot, the verdict says so.
 Grill uses OpenRouter's Auto Router, and it does not pin models.
 What leaves your machine is what your assistant puts in a Grill tool call: the decision and, at most, a few sentences of context. On copy and paste, nothing leaves until you paste it.
 Every promise, and the code and test that enforce it: [docs/PRINCIPLES.md](docs/PRINCIPLES.md).
