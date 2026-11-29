@@ -151,6 +151,82 @@ export const AUTO_ROUTER_PLUGIN_IDS = Object.freeze({
 /** The exclusion rule above, in OpenRouter's own wildcard pattern syntax. */
 export const AUTHOR_FAMILY_PATTERNS = Object.freeze(["anthropic/*", "*/claude-*"]);
 
+// ── The false-alarm gate on the picker ──
+
+/**
+ * The ceiling a judge's false-alarm rate on sound cases may not clearly exceed. It is the
+ * weekly eval's own `falseAlarmRate` target (evals/thresholds.json), not a second number;
+ * a test pins the two together.
+ */
+export const JUDGE_FALSE_ALARM_CEILING = 0.34;
+
+/** Fewer sound cases than this is not enough to call a judge a crier. */
+export const JUDGE_GATE_MIN_SOUND_CASES = 5;
+
+/** One-sided chance of seeing this many false alarms or more from a judge sitting exactly at the ceiling. */
+export const JUDGE_GATE_ALPHA = 0.05;
+
+function binomialTail(k, n, p) {
+  let sum = 0;
+  let coef = 1; // C(n, i), built up as i grows
+  for (let i = 0; i <= n; i++) {
+    if (i > 0) coef = (coef * (n - i + 1)) / i;
+    if (i >= k) sum += coef * p ** i * (1 - p) ** (n - i);
+  }
+  return sum;
+}
+
+/**
+ * Does a judge's measured record fail the false-alarm gate? Yes only when it raised more
+ * false alarms than the ceiling allows, on at least JUDGE_GATE_MIN_SOUND_CASES sound cases,
+ * and so many that a judge sitting right at the ceiling would rarely do that by chance
+ * (JUDGE_GATE_ALPHA). One flip on a handful of plans is not evidence, so thin or noisy
+ * records, and anything malformed, pass.
+ *
+ * @param {{falseAlarms:number, sound:number}} record
+ */
+export function falseAlarmGateFails(record, ceiling = JUDGE_FALSE_ALARM_CEILING) {
+  const fa = record?.falseAlarms;
+  const n = record?.sound;
+  if (!Number.isInteger(fa) || !Number.isInteger(n) || fa < 0 || n < JUDGE_GATE_MIN_SOUND_CASES || fa > n) return false;
+  if (fa / n <= ceiling) return false;
+  return binomialTail(fa, n, ceiling) <= JUDGE_GATE_ALPHA;
+}
+
+/**
+ * What was measured, per judge model, on sound cases (synthetic, no case text kept here).
+ * A model on this list is a candidate; it is kept out of the picker only if it is also in
+ * JUDGE_FALSE_ALARM_EXCLUDED, and a test requires the evidence to fail the gate first.
+ * Source: the blind judge comparison of 2026-11-28 (6 sound plans per judge, judge
+ * prompt and code unchanged).
+ */
+export const JUDGE_FALSE_ALARM_EVIDENCE = Object.freeze({
+  "openai/gpt-5.4-mini": Object.freeze({ falseAlarms: 6, sound: 6, date: "2026-11-28" }),
+  "anthropic/claude-haiku-5.5": Object.freeze({ falseAlarms: 4, sound: 6, date: "2026-11-28" }),
+});
+
+/**
+ * Exact model slugs kept out of the Auto Router's picker because their false-alarm record
+ * fails the gate. Router-only: no user chooses a judge from this, or around it.
+ *
+ * EMPTY ON PURPOSE FOR NOW. openai/gpt-5.4-mini clearly fails (6 of 6 sound plans got a
+ * false alarm). But the public wording says the router excludes "only the company that
+ * wrote the write-up". Adding a slug here makes that sentence untrue, so a test requires
+ * PRINCIPLES.md, HOSTED.md and the tool description to say "false-alarm check" first.
+ * Activating is one line here plus that wording, with the owner's OK on the wording.
+ */
+export const JUDGE_FALSE_ALARM_EXCLUDED = Object.freeze([]);
+
+function isExactSlug(v) {
+  return typeof v === "string" && /^[a-z0-9.-]+\/[a-z0-9._:-]+$/i.test(v);
+}
+
+/** Does an exclusion pattern (OpenRouter's `*` wildcard) already cover this slug? */
+function patternCovers(pattern, slug) {
+  const re = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`, "i");
+  return re.test(slug);
+}
+
 /**
  * The `plugins` entry to send when the primary model is an Auto Router slug, or null when
  * it is a concrete model (which has no router settings to carry).
@@ -164,8 +240,13 @@ export const AUTHOR_FAMILY_PATTERNS = Object.freeze(["anthropic/*", "*/claude-*"
  * `author` replaces the default exclusion rather than adding to it, for the same reason
  * `decorrelationOf` replaces rather than stacks: see that function's docblock.
  * NO_AUTHOR_FAMILY sends an empty exclusion list. Omitting `author` still excludes Anthropic.
+ *
+ * `gateExcluded` are exact slugs kept out for failing the false-alarm gate (default
+ * JUDGE_FALSE_ALARM_EXCLUDED). They are added after the author's exclusion, skipping any
+ * the author's patterns already cover. Anything that is not an exact slug is ignored, so
+ * a gate entry can never widen into a wildcard.
  */
-export function autoRouterPlugin(primaryModel, author) {
+export function autoRouterPlugin(primaryModel, author, gateExcluded = JUDGE_FALSE_ALARM_EXCLUDED) {
   const id = AUTO_ROUTER_PLUGIN_IDS[String(primaryModel ?? "").trim().toLowerCase()];
   if (!id) return null;
   const declared = String(author ?? "").trim().toLowerCase();
@@ -175,6 +256,12 @@ export function autoRouterPlugin(primaryModel, author) {
       : declared === "" || declared === AUTHOR_MODEL_FAMILY
         ? [...AUTHOR_FAMILY_PATTERNS]
         : [`${declared}/*`];
+  const byAuthor = [...excluded_models];
+  for (const slug of Array.isArray(gateExcluded) ? gateExcluded : []) {
+    if (!isExactSlug(slug) || excluded_models.includes(slug)) continue;
+    if (byAuthor.some((pat) => patternCovers(pat, slug))) continue;
+    excluded_models.push(slug);
+  }
   return { id, excluded_models };
 }
 
