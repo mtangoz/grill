@@ -417,6 +417,8 @@ describe("the grill_ref cookie", () => {
     assert.match(row, /about 90 days/);
     assert.match(row, /used only to count which outreach brings users/);
     assert.match(row, /The user-agent is read only to tell those apart\. It is not stored and not logged\./);
+    assert.match(row, /A homepage link with `\?ref=` adds to the same count per label and sets the same cookie as a `\/start` link\. It is not a `\/start` view\./);
+    assert.match(row, /from your next \/start or tagged homepage visit/);
     assert.doesNotMatch(row, /sets no cookie/);
     assert.doesNotMatch(row, /count of every `\/start` load/);
   });

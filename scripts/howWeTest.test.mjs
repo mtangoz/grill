@@ -837,8 +837,8 @@ describe("the /how-we-test page", () => {
 //   - "When it cannot, the verdict says so." The installed tool and the hosted connector have
 //     to add a line that says independence was not verified when Grill could not tell who
 //     wrote the plan.
-//   - The button's label, ?ref=how-we-test. The weekly report reads a label only when it is
-//     in START_REF_LABELS.
+//   - The button's label, ?ref=how-we-test. The weekly report lists a label among the fixed
+//     ones, first and in order, only when it is in START_REF_LABELS.
 // Both come with the change to the hosted and installed code, which is made apart from this
 // page. While none of it is in this tree, neither holds and the page must not ship from it.
 // The test then runs as a to-do: it fails in the report without failing the run. Once any
