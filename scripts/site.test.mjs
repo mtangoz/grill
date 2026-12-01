@@ -1856,6 +1856,8 @@ describe("markdown for agents", () => {
     const answers = (route, pathname, accept) => {
       if (route.handle) return false;
       if (!new RegExp(route.src ?? route.source).test(pathname)) return false;
+      // A sitemap address has no query string, so a route that needs one (/?ref=) does not answer it.
+      if (route.has?.some((item) => item.type === "query")) return false;
       const source = acceptSource(route);
       if (source !== null && !new RegExp(source).test(accept)) return false;
       if (route.check && !fileExists(destFor(route, pathname) ?? "")) return false;

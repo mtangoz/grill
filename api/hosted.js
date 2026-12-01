@@ -4,6 +4,7 @@
 // authorization-server metadata at /.well-known/oauth-authorization-server and
 // openid-configuration, including the /mcp path-inserted forms). 404 unless GRILL_HOSTED=on.
 import { handleAccount, handleAuthorizationServer, handleCalendar, handleDecisions, handleFeedback, handleJudge, handleMcp, handleProtectedResource, handleRedeem, handleShare, runImpactDigest } from "./_hosted.mjs";
+import { handleHome } from "./_home.mjs";
 import { handlePricing } from "./_pricing.mjs";
 import { handleStart } from "./_start.mjs";
 import { handleWaitlist } from "./_waitlist.mjs";
@@ -33,6 +34,8 @@ function pick(request) {
   const p = url.pathname;
   // /start is served here, including the founding-spot count, so it does not add a function. It runs even when hosted mode is off.
   if (r === "start") return ["start", handleStart];
+  // The homepage with ?ref= counts that label the way /start does, also with hosted mode off. Plain / stays the static file.
+  if (r === "home") return ["home", handleHome];
   if (r === "pricing") return ["pricing", handlePricing];
   if (r === "account" || p === "/account") return ["account", handleAccount];
   if (r === "redeem" || p === "/redeem") return ["redeem", handleRedeem];

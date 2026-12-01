@@ -532,6 +532,12 @@ describe("the endpoints", () => {
         },
         {
           src: "^/$",
+          has: [{ type: "query", key: "ref" }],
+          dest: "/api/hosted?__route=home",
+          headers: { Vary: "Accept" },
+        },
+        {
+          src: "^/$",
           dest: "/index.html",
           check: true,
           headers: { Vary: "Accept" },
@@ -553,7 +559,7 @@ describe("the endpoints", () => {
       ],
       crons: [{ path: "/api/hosted?__route=digest", schedule: "0 14 * * *" }],
       functions: {
-        "api/hosted.js": { maxDuration: 300, includeFiles: "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html}" },
+        "api/hosted.js": { maxDuration: 300, includeFiles: "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html,_site/index.html}" },
       },
     });
   });
