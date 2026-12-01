@@ -23,7 +23,7 @@ const ANSWERS = [
   "Asking the same assistant to critique its own draft is grading its own work. Grill uses an independent judge that isn’t. When Grill can tell which AI wrote the plan, that judge is from a different company. A second pass in the same chat is a same-model check. It is not a grill.",
   "A crux finder, such as Cruxes at cruxes.io, looks for the one question that would change a decision, and it can quote your own words. Grill does that too, in one short line after the verdict. Grill also gives a verdict from an outside judge and one cheap test. Cruxes is built for a team or an agent, with a decision owner, and it runs in Claude Code, Claude and Google Docs. Grill is one person and one decision, and the call stays yours. They overlap, and neither replaces the other.",
   "Live. Copy and paste into ChatGPT, Copilot, DeepSeek, Gemini, Grok or Muse. No install, no key. The Claude skill, Claude Desktop and Claude Code. Cursor, VS Code and npx. Anyone can sign up for Grill in chat. Claude.ai, ChatGPT and Grok Bot are verified working. In Claude, open Customize → Connectors → Add custom connector and paste https://grillyour.ai/mcp. Asking Claude in a chat to connect it does not work.",
-  "Preview. Adding Grill as a connector inside Gemini or Muse is not verified. You can try it. Gemini: US only, a personal Google account, Keep Activity on. Muse: the steps are in the README.",
+  "Preview. Adding Grill as a connector inside Gemini or Muse is not verified. You can try it. Gemini: US only, a personal Google account, History on. Muse: the steps are in the README.",
   "Planned. No further way in is listed here. The free tool stays free.",
   "If you say yes to keeping records, choices you make are saved at grillyour.ai/decisions (Your grills), with a 14-day look-back and an optional calendar link. You can also say \"look back\" in chat. It stays private, and off until you opt in.",
   "No. The counts at grillyour.ai/how-we-test/ (How Grill tests its judge) are from a weekly regression check on made-up cases. Those cases were used to write the judge’s instructions, so a full catch score says nothing about how good the judge is, and the false-alarm sample is too small to say what the real rate is. Whether an independent judge catches more than the same model starting fresh is not a claim Grill makes. Examples on this site use invented numbers. They are not a benchmark.",
@@ -59,6 +59,7 @@ describe("the FAQ", () => {
     for (const answer of ANSWERS) assert.ok(plain.includes(answer), answer);
     assert.match(faq, /<strong>Live\.<\/strong>/);
     assert.match(faq, /<strong>Preview\.<\/strong>/);
+    assert.doesNotMatch(plain, /Keep Activity/, "Google's help says Have History on");
     assert.match(faq, /<strong>Planned\.<\/strong>/);
     assert.doesNotMatch(plain, /Saved history and look-back reminders are coming later/);
     assert.doesNotMatch(plain, /worse than|better than|inferior|beats Cruxes|behind Cruxes/i);
