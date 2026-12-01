@@ -1,6 +1,6 @@
 # Privacy: who can see your decision
 
-No ads. No selling your data. No training on your decisions. Grill is paid for by subscriptions only.
+No ads. No selling your data. No training on your decisions. Grill earns from paid plans and prepaid credit packs with optional auto top-up.
 
 What we will and won't do with your data, and how we build: [docs/PRINCIPLES.md](PRINCIPLES.md).
 
