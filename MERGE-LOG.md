@@ -2,6 +2,7 @@
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | Gemini setup copy says History on, not Keep Activity on, matching Google's help page for custom connected apps (support.google.com/gemini/answer/17209137). README and FAQ only. Connector status unchanged: not verified. |
 | 2026-12-01 | The privacy notes, CONTRIBUTING.md and the contribute page say Grill earns from paid plans and prepaid credit packs with optional auto top-up, in place of the old subscriptions line. The privacy line is unchanged. No prices or plan names, and nothing in chat or tool text. The judge prompt is unchanged. |
 | 2026-12-01 | The weekly upstream check counts the quality check's routing as confirmed by the live test on 2026-11-30. Both negative controls were refused at OpenRouter's provider filter, and the positive control was served by TypeSafe. A TypeSafe endpoint that retains data is now a note, not a failure. This confirms the provider filter, not that the tag typesafe/zdr alone picks the zero-retention endpoint, so the check request still allows exactly typesafe/zdr. Closes #273. The judge prompt is unchanged. |
 | 2026-12-01 | A homepage link with ?ref= counts in the same per-label counter as /start/?ref= and sets the same first-touch cookie, with no redirect and no new page script. It is not a /start view. Plain / is still the static file. The weekly metrics line lists every label with a count, not only the fixed list, from one bounded scan, and says when the scan was capped. Counts and one cookie only. The judge prompt is unchanged. |

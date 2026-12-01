@@ -971,7 +971,9 @@ describe("the /start page", () => {
     assert.match(chat, /Anyone can sign up/);
     assert.match(chat, /Works on the web, the desktop app and the phone app\. The free plan allows only one custom connector\. On a Team plan, an owner adds Grill, then each person signs in to Grill themselves\./);
     assert.match(chat, /Works on the desktop app and the phone app\. Premium, Super and Ultra on The X Subscription include it\. Check your X plan includes Grok Bot\./);
-    assert.match(chat, /For now, a personal Google account, in the US, 18 or over, in English, with Keep Activity on\./);
+    assert.match(chat, /For now, a personal Google account, in the US, 18 or over, in English, with History on\./);
+    assert.doesNotMatch(readme, /Keep Activity/, "Google's help says Have History on");
+    assert.match(readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8"), /\| 2026-12-\d\d \| Gemini setup copy says History on, not Keep Activity on/);
     assert.match(chat, /\*\*Microsoft 365 Copilot\.\*\* To connect Grill in Microsoft 365 Copilot, an admin has to add it first\. Copy and paste works without that\. Consumer Copilot's documented connectors don't include custom servers, so use copy and paste\./);
     assert.match(chat, /Not yet verified end to end/);
     const setup = readme.slice(readme.indexOf("## Set up"), readme.indexOf("## What it costs"));
