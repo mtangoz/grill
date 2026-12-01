@@ -619,6 +619,17 @@ const GLAMA_CLAIM = '{"$schema":"https://glama.ai/mcp/schemas/connector.json","c
 // answers before the /mcp rewrite and its OAuth discovery. Not a page, so not in publicPages.
 mkdirSync(join(OUT, "mcp", ".well-known"), { recursive: true });
 writeBuilt(join(OUT, "mcp", ".well-known", "glama.json"), GLAMA_CLAIM);
+const SERVER_CARD =
+  '{"serverInfo":{"name":"grill","title":"Grill","version":"0.2.0"},' +
+  '"description":"Grill your decisions: an independent judge that isn\'t grading its own work argues the strongest case against a decision or forecast. Sign-in uses OAuth.",' +
+  '"transport":{"type":"streamable-http","url":"https://grillyour.ai/mcp"},' +
+  '"authentication":{"required":true,"schemes":["oauth2"]}}';
+// The MCP server card that scanners such as Smithery read. One fixed string, no newline. The
+// name, title and version are what hosted /mcp reports on initialize. application/json comes
+// from the vercel.json route for this path, which serves this file before any function runs,
+// so there is no auth and no redirect. Not a page, so not in publicPages.
+mkdirSync(join(OUT, ".well-known", "mcp"), { recursive: true });
+writeBuilt(join(OUT, ".well-known", "mcp", "server-card.json"), SERVER_CARD);
 writeBuilt(
   join(OUT, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${publicPages.map((p) => `  <url><loc>${p.url}</loc></url>`).join("\n")}\n</urlset>\n`,

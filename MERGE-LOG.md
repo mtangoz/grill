@@ -2,6 +2,7 @@
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | /.well-known/mcp/server-card.json serves a static card for MCP scanners such as Smithery: the name grill, the title Grill and version 0.2.0, as hosted /mcp reports them on initialize, the endpoint https://grillyour.ai/mcp, and OAuth sign-in. It is application/json from the static build, with no auth and no redirect. /mcp and OAuth discovery are unchanged. The judge prompt is unchanged. |
 | 2026-12-01 | README lists the Grok app (grok.com) custom connector as not verified, you can try it, with xAI's steps (docs.grok.com/grok/connectors). Grok Bot stays the verified Grok route; /start is unchanged until a real add-and-grill passes. |
 | 2026-12-01 | Gemini setup copy says History on, not Keep Activity on, matching Google's help page for custom connected apps (support.google.com/gemini/answer/17209137). README and FAQ only. Connector status unchanged: not verified. |
 | 2026-12-01 | The privacy notes, CONTRIBUTING.md and the contribute page say Grill earns from paid plans and prepaid credit packs with optional auto top-up, in place of the old subscriptions line. The privacy line is unchanged. No prices or plan names, and nothing in chat or tool text. The judge prompt is unchanged. |
