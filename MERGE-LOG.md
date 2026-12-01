@@ -2,6 +2,7 @@
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | /start and the README lead ChatGPT with the published Grill plugin link (Add Grill to ChatGPT). The four by-hand steps stay underneath for when the link doesn't open or a workspace doesn't list it. No server, judge or privacy change. |
 | 2026-11-25 | Sign-up and first-grill counts per link label are a single atomic step in the store, so a count whose reply was lost cannot be added twice, and one that never ran is counted on a later signed-in page. A link from the same second the account was made is not credited. Fixes the counting findings Grill CI raised on #250. The judge prompt is unchanged. |
 | 2026-11-25 | The weekly upstream check fails when the quality check's pinned endpoint (typesafe/zdr) is no longer served or leaves the zero-retention list. Another endpoint for that model that retains data is printed, not failed, since the check request cannot reach it. The privacy and data-flow wording says the same. The judge prompt is unchanged. |
 | 2026-11-25 | A label a chat-made account gets later, on its first signed-in page, is kept in its own key with SET NX. Adding it no longer rewrites the account, so a change another request saves at the same moment is kept. Only the request that writes the label counts the sign-up. The key is deleted with the account. Fixes the lost-update race Grill CI found on #250. The judge prompt is unchanged. |
