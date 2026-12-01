@@ -2,6 +2,7 @@
 
 | Date | Change |
 | --- | --- |
+| 2026-12-01 | README lists the Grok app (grok.com) custom connector as not verified, you can try it, with xAI's steps (docs.grok.com/grok/connectors). Grok Bot stays the verified Grok route; /start is unchanged until a real add-and-grill passes. |
 | 2026-12-01 | Gemini setup copy says History on, not Keep Activity on, matching Google's help page for custom connected apps (support.google.com/gemini/answer/17209137). README and FAQ only. Connector status unchanged: not verified. |
 | 2026-12-01 | The privacy notes, CONTRIBUTING.md and the contribute page say Grill earns from paid plans and prepaid credit packs with optional auto top-up, in place of the old subscriptions line. The privacy line is unchanged. No prices or plan names, and nothing in chat or tool text. The judge prompt is unchanged. |
 | 2026-12-01 | The weekly upstream check counts the quality check's routing as confirmed by the live test on 2026-11-30. Both negative controls were refused at OpenRouter's provider filter, and the positive control was served by TypeSafe. A TypeSafe endpoint that retains data is now a note, not a failure. This confirms the provider filter, not that the tag typesafe/zdr alone picks the zero-retention endpoint, so the check request still allows exactly typesafe/zdr. Closes #273. The judge prompt is unchanged. |

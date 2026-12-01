@@ -946,6 +946,33 @@ describe("the /start page", () => {
     assert.match(faq, /<strong>Planned\.<\/strong>/);
   });
 
+  // The Grok app's custom connector is not verified, so it is a README bullet only.
+  // /start keeps Grok Bot alone until a real add-and-grill passes.
+  it("lists the Grok app custom connector as not verified, between Grok Bot and Gemini, and keeps it off /start", () => {
+    const GROK_APP = "- **Grok app (grok.com)**: Copy and paste works today. No install, no key. Adding Grill as a custom connector in the Grok app is not verified. You can try it. xAI says connectors are available to all Grok users. On grok.com/connectors: New Connector, Custom, paste `https://grillyour.ai/mcp`, then sign in. On Grok Business or Enterprise, an admin adds it first.";
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const chat = readme.slice(readme.indexOf("### Grill in chat"), readme.indexOf("###", readme.indexOf("### Grill in chat") + 4));
+    const lines = chat.split("\n");
+    const bot = lines.findIndex((line) => line.startsWith("- **Grok Bot**"));
+    const app = lines.indexOf(GROK_APP);
+    const gemini = lines.findIndex((line) => line.startsWith("- **Gemini**"));
+    assert.ok(app !== -1, "the README has the Grok app bullet as written");
+    assert.match(lines[app], /is not verified\. You can try it\./);
+    assert.match(lines[app], /On grok\.com\/connectors: New Connector, Custom, paste `https:\/\/grillyour\.ai\/mcp`, then sign in\./);
+    assert.ok(bot !== -1 && bot < app, "the Grok app bullet comes after the Grok Bot bullet");
+    assert.ok(gemini > app, "the Grok app bullet comes before the Gemini bullet");
+    assert.equal(lines.filter((line) => line.startsWith("- **Grok app")).length, 1, "one Grok app bullet");
+    assert.match(lines[bot], /\*\*Grok Bot\*\*, verified working\./, "Grok Bot stays the verified Grok route");
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    const grok = start.slice(start.indexOf('id="grok-steps"'), start.indexOf('id="cursor-steps"'));
+    assert.ok(grok.length > 0, "the grok-steps panel is there");
+    for (const [name, text] of [["grok-steps", grok], ["start.html", start]]) {
+      assert.doesNotMatch(text, /grok\.com\/connectors/i, `${name} names the unverified Grok app connector`);
+      assert.doesNotMatch(text, /New Connector/i, `${name} names the unverified Grok app connector`);
+    }
+    assert.match(readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8"), /\| 2026-12-\d\d \| README lists the Grok app \(grok\.com\) custom connector as not verified/);
+  });
+
   it("the homepage button is the only way in, and the README keeps the other setups", () => {
     assert.match(page, /<a class="button" href="\/start\/\?ref=home"[^>]*>Add Grill to ChatGPT or Claude<\/a>/);
     assert.equal((page.match(/<a class="button"/g) || []).length, 1);
