@@ -985,6 +985,32 @@ describe("the /start page", () => {
     assert.match(hosted, /https:\/\/grillyour\.ai\/start\//);
   });
 
+  // The published ChatGPT plugin leads. The four by-hand steps stay underneath as the fallback.
+  it("leads ChatGPT with the published Grill plugin link on /start and in the README, not on the homepage", () => {
+    const PLUGIN = "https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5";
+    const start = readFileSync(startPath, "utf8");
+    const chatgpt = section(start, "chatgpt-steps", "claude-steps");
+    assert.ok(chatgpt.includes(`<a href="${PLUGIN}">Add Grill to ChatGPT</a>`), "the /start ChatGPT panel has the plugin link");
+    const linkAt = chatgpt.indexOf(PLUGIN);
+    const handAt = chatgpt.indexOf("Add custom MCP server");
+    assert.ok(linkAt !== -1 && handAt !== -1 && linkAt < handAt, "the plugin link comes before the by-hand steps");
+    assert.ok(chatgpt.indexOf("Works on chatgpt.com on a computer") < linkAt, "the limits note stays at the top");
+    const fallback = chatgpt.indexOf("<p class=\"note\">Link didn't open, or your workspace doesn't list it? Add it by hand:</p>");
+    assert.ok(fallback > linkAt && fallback < handAt, "the fallback note sits between the link and the steps");
+    assert.equal((chatgpt.match(/<li>/g) ?? []).length, 4, "the four by-hand steps stay");
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const bullet = readme.split("\n").find((line) => line.startsWith("- **ChatGPT**")) ?? "";
+    assert.ok(bullet.includes(`[Add Grill to ChatGPT](${PLUGIN})`), "the README ChatGPT bullet has the plugin link");
+    const mdLinkAt = bullet.indexOf(PLUGIN);
+    const mdHandAt = bullet.indexOf("Add custom MCP server");
+    assert.ok(mdLinkAt !== -1 && mdHandAt !== -1 && mdLinkAt < mdHandAt, "the README plugin link comes before the by-hand steps");
+    const mdFallback = bullet.indexOf("Link didn't open, or your workspace doesn't list it?");
+    assert.ok(mdFallback > mdLinkAt && mdFallback < mdHandAt, "the README fallback line sits between the link and the steps");
+    assert.ok(!page.includes(PLUGIN), "the homepage does not carry the plugin link");
+    const log = readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8");
+    assert.match(log, /\| 2026-12-\d\d \| \/start and the README lead ChatGPT with the published Grill plugin link/);
+  });
+
   it("builds to /start/ with the site's styles and is in the sitemap", () => {
     execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
     const built = readFileSync(join(ROOT, "_site/start/index.html"), "utf8");
