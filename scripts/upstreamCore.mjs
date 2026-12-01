@@ -133,9 +133,13 @@ export function otherEndpointsNotZdr(slug, tag, endpointsJson, zdrJson) {
 }
 
 /**
- * Until the Decisions endpoint's `provider.only` routing is confirmed live (checkCore.JEV_ONLY_VERIFIED_ON),
- * a retaining endpoint for `slug` is a failure, not a note: if OpenRouter ignored the routing field,
- * the masked write-up could reach it, and the reply would still name the same provider.
+ * While the Decisions endpoint's `provider.only` routing is not confirmed live (an empty
+ * checkCore.JEV_ONLY_VERIFIED_ON), a retaining endpoint for `slug` is a failure, not a note: if
+ * OpenRouter ignored the routing field, the masked write-up could reach it, and the reply would
+ * still name the same provider. The live test on 2026-11-30 confirmed that routing at OpenRouter's
+ * provider filter, so while that date is set this returns nothing and upstream-check.mjs prints those
+ * endpoints as a note. That test did not prove the tag alone picks the zero-retention endpoint;
+ * see checkCore.mjs.
  *
  * @param {string} verifiedOn the confirmation date, or "" when not confirmed.
  * @returns {string[]}

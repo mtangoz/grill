@@ -24,10 +24,12 @@
 //     upstream check (scripts/upstream-check.mjs) fails if that endpoint is no longer served or
 //     leaves the zero-retention list. OpenRouter's Decisions reference lists `provider` (with
 //     `order`, `only`, `ignore`, `options`) as a request field, but does not say `only` takes an
-//     endpoint tag such as "typesafe/zdr", and a reply names only the provider, so nothing here
-//     can prove the routing held. `checkRoutingIsZdrOnly` checks the body Grill built, not where
-//     OpenRouter sent it. Until JEV_ONLY_VERIFIED_ON records a live confirmation, the weekly check
-//     also fails while any Jev endpoint retains data;
+//     endpoint tag such as "typesafe/zdr", and a reply names only the provider, so nothing in a
+//     reply can prove the routing held. `checkRoutingIsZdrOnly` checks the body Grill built, not
+//     where OpenRouter sent it. A live test on 2026-11-30 (JEV_ONLY_VERIFIED_ON) showed that the
+//     Decisions endpoint applies `provider.only` at its provider filter. It did not show that the
+//     tag "typesafe/zdr" alone picks the zero-retention endpoint. Since that test, a Jev endpoint
+//     that retains data is a note in the weekly check, not a failure;
 //   - the request carries the masked write-up, the question, the verdict and its reason, and
 //     five challenges at most, each cut to the fields the questions need. Nothing else.
 //
@@ -44,14 +46,27 @@ export const JEV_MODEL = "typesafe/jev-1.13";
 export const JEV_ZDR_ENDPOINT = "typesafe/zdr";
 
 /**
- * The day someone confirmed, live, that OpenRouter's Decisions endpoint honours
- * `provider.only: [JEV_ZDR_ENDPOINT]` (for example: a request pinned to a tag that does not exist
- * is refused, and one pinned to JEV_ZDR_ENDPOINT shows that endpoint in OpenRouter's activity log).
- * Empty means not confirmed. While it is empty, the weekly upstream check fails if any endpoint
- * serving JEV_MODEL retains data. Docs read 2026-11-25 (OpenRouter API reference, "Decisions")
- * lists `provider` but documents no sub-field behaviour, and no live test has been run.
+ * The day a live test confirmed that OpenRouter's Decisions endpoint applies `provider.only` at
+ * its provider filter, for a request that allows only JEV_ZDR_ENDPOINT. Empty means not confirmed, and then the weekly upstream
+ * check fails if any endpoint serving JEV_MODEL retains data. Once set, such an endpoint is
+ * printed as a note. The docs, read 2026-11-25 (OpenRouter API reference, "Decisions"), list
+ * `provider` but document no sub-field behaviour, so this rests on the live test.
+ *
+ * The live test ran on 2026-11-30, 8:23-8:27 PM ET, with dummy picnic text only:
+ *   - both official negative controls, `only: ["nonexistent-provider-xyz/zdr"]` and
+ *     `only: ["openai"]`, returned HTTP 404 with `failed_routing_step: "Filter by Allowed
+ *     Providers"`;
+ *   - the positive control, `only: ["typesafe/zdr"]`, returned HTTP 200 with
+ *     `provider: "TypeSafe"`;
+ *   - its generation metadata names `provider_name: "TypeSafe"` and an `endpoint_id`, not the
+ *     tag, so it does not say "typesafe/zdr" rather than "typesafe";
+ *   - an extra control, `only: ["typesafe"]`, also returned HTTP 200, with the same `endpoint_id`,
+ *     on the API key used for the test.
+ * This confirms the provider-level filter. It is not proof that `only: ["typesafe/zdr"]` uniquely
+ * selects the zero-retention tag. That is why checkRoutingIsZdrOnly still requires exactly that
+ * tag, and nothing else.
  */
-export const JEV_ONLY_VERIFIED_ON = "";
+export const JEV_ONLY_VERIFIED_ON = "2026-11-30";
 
 /**
  * True only when a check request allows exactly one endpoint, JEV_ZDR_ENDPOINT, and sets no

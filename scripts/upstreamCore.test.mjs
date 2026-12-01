@@ -164,12 +164,64 @@ describe("checkPinnedEndpointZdr: the endpoint the quality check is pinned to", 
     assert.deepEqual(checkRetainingEndpointsUnverified(JEV_MODEL, JEV_ZDR_ENDPOINT, onlyZdr, zdr, "", "x"), []);
   });
 
-  it("the routing is not marked confirmed without a live test", async () => {
+  // Issue #273. The live test on 2026-11-30 confirmed the routing at OpenRouter's provider filter.
+  it("the routing is marked confirmed by the 2026-11-30 live test, so a retaining TypeSafe endpoint is a note, not a failure", async () => {
     const { JEV_ONLY_VERIFIED_ON } = await import("./checkCore.mjs");
+    const { checkRetainingEndpointsUnverified } = await import("./upstreamCore.mjs");
     const { readFileSync } = await import("node:fs");
     const script = readFileSync(new URL("./upstream-check.mjs", import.meta.url), "utf8");
     assert.match(script, /checkRetainingEndpointsUnverified\(/);
-    assert.equal(typeof JEV_ONLY_VERIFIED_ON, "string");
+    assert.equal(JEV_ONLY_VERIFIED_ON, "2026-11-30");
+    assert.deepEqual(checkRetainingEndpointsUnverified(JEV_MODEL, JEV_ZDR_ENDPOINT, live, zdr, JEV_ONLY_VERIFIED_ON, "x"), []);
+  });
+
+  // The live test confirmed the provider filter, not that the tag alone picks the zero-retention
+  // endpoint: only: ["typesafe"] reached the same endpoint on that key. So the request must still
+  // name exactly typesafe/zdr, and nothing else.
+  it("confirming the routing does not loosen the pin: the request must still allow exactly typesafe/zdr", async () => {
+    const { checkRoutingIsZdrOnly } = await import("./checkCore.mjs");
+    assert.equal(checkRoutingIsZdrOnly({ provider: { only: ["typesafe/zdr"] } }), true);
+    for (const provider of [{ only: ["typesafe"] }, { only: ["typesafe/zdr", "typesafe"] }, { only: ["typesafe/zdr"], zdr: true }]) {
+      assert.equal(checkRoutingIsZdrOnly({ provider }), false, JSON.stringify(provider));
+    }
+  });
+
+  it("the weekly script, against a stubbed catalog, prints a retaining TypeSafe endpoint as a note and exits 0", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { pathToFileURL } = await import("node:url");
+    const run = (zdrBody) => {
+      const bodies = {
+        "https://openrouter.ai/api/v1/models": models,
+        "https://openrouter.ai/api/v1/endpoints/zdr": zdrBody,
+        [`https://openrouter.ai/api/v1/models/${JEV_MODEL}/endpoints`]: live,
+      };
+      const dir = mkdtempSync(join(tmpdir(), "grill-upstream-"));
+      try {
+        // Any URL not stubbed here answers 404, so the run never reaches the network.
+        const stub = join(dir, "fetch-stub.mjs");
+        writeFileSync(
+          stub,
+          `const bodies = ${JSON.stringify(bodies)};\n` +
+            `globalThis.fetch = async (url) => (String(url) in bodies ? new Response(JSON.stringify(bodies[String(url)]), { status: 200 }) : new Response("not stubbed", { status: 404 }));\n`,
+        );
+        const env = { ...process.env };
+        delete env.JUDGE_MODEL;
+        return spawnSync(process.execPath, ["--import", pathToFileURL(stub).href, join(HERE, "upstream-check.mjs")], { env, encoding: "utf8" });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const ok = run(zdr);
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.match(ok.stdout, /note: not zero-retention, and not allowed by the check request: TypeSafe \(typesafe\)/);
+    assert.doesNotMatch(ok.stdout, /problem\(s\)/);
+    assert.doesNotMatch(ok.stdout, /not confirmed live/);
+    // The pinned endpoint leaving the ZDR list still fails the week.
+    const off = run({ data: [{ model_id: JEV_MODEL, provider_name: "TypeSafe", tag: "typesafe" }] });
+    assert.equal(off.status, 1, off.stdout + off.stderr);
+    assert.match(off.stdout, /typesafe\/zdr is not on the zero-data-retention list/);
   });
 
   it("the weekly script checks the pinned endpoint, not every endpoint", async () => {
