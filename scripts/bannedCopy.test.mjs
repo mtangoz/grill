@@ -84,6 +84,33 @@ describe("installed MCP tool text names no Pro, price or subscription", () => {
     assert.deepEqual(breaches(rows), []);
   });
 
+  it("keeps the public sentence on how Grill earns out of the skills, the prompt, the tool code and the listings", () => {
+    // The sentence is for public pages and docs. Chat and tool text does not say how Grill earns.
+    const EARNS = "Grill earns from paid plans and prepaid credit packs with optional auto top-up.";
+    assert.ok(readFileSync(join(ROOT, "docs/PRIVACY.md"), "utf8").includes(EARNS), "docs/PRIVACY.md states the sentence this check looks for");
+    const under = (dir) =>
+      readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? under(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
+      );
+    const files = [
+      ...under("skills"),
+      ...under("prompts"),
+      ...under("server"),
+      "manifest.json",
+      "smithery.yaml",
+      "scripts/hostedCore.mjs",
+      "scripts/feedbackCore.mjs",
+      "scripts/reflection.mjs",
+      "scripts/judgeCore.mjs",
+      "api/_hosted.mjs",
+    ];
+    assert.ok(files.includes("skills/grill/SKILL.md") && files.includes("prompts/grill.md") && files.includes("server/index.mjs"));
+    const hits = files.filter((file) =>
+      /earns from paid plans|paid plans and prepaid credit packs/i.test(readFileSync(join(ROOT, file), "utf8").replace(/\s+/g, " ")),
+    );
+    assert.deepEqual(hits, []);
+  });
+
   it("does not currently show the news line, which still names a Pro plan", () => {
     // newsLine() still says "an optional Pro plan". News is closed after NEWS_UNTIL.
     // If it is reopened, change that line before showing it; do not weaken this check.

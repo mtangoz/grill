@@ -4,7 +4,7 @@ Grill is open source. The same invitation is on [grillyour.ai/contribute](https:
 
 Two things are not negotiable. A pull request that drops either one will not be merged.
 
-- **Privacy.** No ads. No selling your data. No training on your decisions. Grill is paid for by subscriptions only. Any change to what data leaves the user's machine must update [docs/PRIVACY.md](docs/PRIVACY.md) in the same pull request.
+- **Privacy.** No ads. No selling your data. No training on your decisions. Grill earns from paid plans and prepaid credit packs with optional auto top-up. Any change to what data leaves the user's machine must update [docs/PRIVACY.md](docs/PRIVACY.md) in the same pull request.
 - **The judge.** One model, from a different company than the assistant that wrote the decision. Why that rule exists: [docs/WHY.md](docs/WHY.md).
 
 ## Local setup

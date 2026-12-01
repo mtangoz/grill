@@ -36,7 +36,7 @@ The owner can overrule this. If they do, section 5's legal opinion comes first, 
 
 - The contributors page shows only what is already public on GitHub, and only with the person's consent.
 - A referral code is random. It records which account invited which, and nothing about either person's decisions. It goes in [PRIVACY.md](PRIVACY.md) in the same pull request as the code.
-- No new money source. Credits come out of Grill's own judge spend. "Paid for by subscriptions only" still holds.
+- No new money source. Credits come out of Grill's own judge spend. "Grill earns from paid plans and prepaid credit packs with optional auto top-up" still holds.
 
 ## 5. Ownership, later
 

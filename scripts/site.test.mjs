@@ -129,7 +129,8 @@ describe("site/page.html", () => {
     const privacy = readFileSync(join(ROOT, "docs/PRIVACY.md"), "utf8");
     assert.ok(privacy.includes(visits));
     assert.match(privacy, /does not track you unless you turn on optional anonymous usage stats/);
-    assert.match(privacy, /No ads\. No selling your data\. No training on your decisions\. Grill is paid for by subscriptions only\./);
+    assert.match(privacy, /No ads\. No selling your data\. No training on your decisions\. Grill earns from paid plans and prepaid credit packs with optional auto top-up\./);
+    assert.doesNotMatch(privacy, /subscriptions only|paid for by subscription/i);
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
     assert.match(readme, /docs\/PRIVACY\.md/);
     assert.doesNotMatch(readme, /saving copies/);
@@ -310,7 +311,8 @@ describe("the contribute page", () => {
     assert.match(contribute, /The judge is one model that did not write your plan\. When Grill can tell which AI did, the judge is from a different company\. When it cannot, the verdict says so\./);
     assert.match(contribute, /The judge stays one outside model, from a different company when Grill can tell which AI wrote the plan\./);
     assert.doesNotMatch(contribute, /one model, from a different company/);
-    assert.match(contribute, /no ads, no selling your data, and no training on your decisions\. Grill is paid for by subscriptions only\./);
+    assert.match(contribute, /no ads, no selling your data, and no training on your decisions\. Grill earns from paid plans and prepaid credit packs with optional auto top-up\./);
+    assert.doesNotMatch(contribute, /subscriptions only|paid for by subscription/i);
     assert.match(contribute, /<h2>Ways to help<\/h2>/);
     assert.match(contribute, /issues\/new\?template=idea\.yml/);
     assert.match(contribute, /label%3A%22good\+first\+issue%22/);
@@ -328,7 +330,8 @@ describe("the contribute page", () => {
     assert.match(contributing, /node --test scripts\/\*\.test\.mjs/);
     assert.match(contributing, /npm test/);
     assert.match(contributing, /docs\/PR-AUTOMATION\.md/);
-    assert.match(contributing, /No ads\. No selling your data\. No training on your decisions\. Grill is paid for by subscriptions only\./);
+    assert.match(contributing, /No ads\. No selling your data\. No training on your decisions\. Grill earns from paid plans and prepaid credit packs with optional auto top-up\./);
+    assert.doesNotMatch(contributing, /subscriptions only|paid for by subscription/i);
     assert.match(contributing, /different company than the assistant/);
     assert.match(contributing, /will not be merged/);
     assert.match(contributing, /template=idea\.yml/);
