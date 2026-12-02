@@ -67,7 +67,7 @@ For Grill: recognition and product-native rewards fit what the evidence supports
 
 ## Conflicts with Grill's own rules
 
-- [CONTRIBUTING.md](../CONTRIBUTING.md) says "Grill is paid for by subscriptions only." Selling tokens to the public would bring in a second source of money and would break that promise.
+- [CONTRIBUTING.md](../CONTRIBUTING.md) says "Grill earns from paid plans and prepaid credit packs with optional auto top-up." Selling tokens to the public would bring in another source of money and would break that promise.
 - [STRATEGY.md](STRATEGY.md) principle 3 says to earn the second grill before chasing the hundredth user. Grill's bottleneck is users who come back, not contributors. A contributor loop helps only where it also brings in users, which is why the PRD measures that.
 
 ## Not checked

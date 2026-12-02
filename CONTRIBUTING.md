@@ -4,7 +4,7 @@ Grill is open source. The same invitation is on [grillyour.ai/contribute](https:
 
 Two things are not negotiable. A pull request that drops either one will not be merged.
 
-- **Privacy.** No ads. No selling your data. No training on your decisions. Grill is paid for by subscriptions only. Any change to what data leaves the user's machine must update [docs/PRIVACY.md](docs/PRIVACY.md) in the same pull request.
+- **Privacy.** No ads. No selling your data. No training on your decisions. Grill earns from paid plans and prepaid credit packs with optional auto top-up. Any change to what data leaves the user's machine must update [docs/PRIVACY.md](docs/PRIVACY.md) in the same pull request.
 - **The judge.** One model, from a different company than the assistant that wrote the decision. Why that rule exists: [docs/WHY.md](docs/WHY.md).
 
 ## Local setup
@@ -65,7 +65,7 @@ The home page is `site/page.html`. Every other page is a file in `site/` that bo
 2. Pick a slug of one segment with no dot. It cannot be a name the server already uses, such as `api`, `mcp`, `decisions`, `account`, `judge`, `pricing` or `start`.
 3. Add one `writePage` call in `scripts/build-site.mjs`: a description under 160 characters, the address, a name and a one-line blurb. That puts the page in the sitemap and in `llms.txt`, and gives it a Markdown twin.
 4. Do not edit `vercel.json`. The routes that exist already serve the page.
-5. End the page with one link to `/start/?ref=<slug>`. The weekly report prints a source only when its label is in `START_REF_LABELS` in `scripts/weeklyMetricsCore.mjs`.
+5. End the page with one link to `/start/?ref=<slug>`. The weekly report lists every source label with a count. The labels in `START_REF_LABELS` in `scripts/weeklyMetricsCore.mjs` come first, in that order.
 6. Write the page's test as `scripts/<name>.test.mjs`. `scripts/howWeTest.test.mjs` is the model: it builds the site in a scratch copy and reads the built page, its Markdown twin and `llms.txt`.
 7. Run the tests. Look at the page 390 px wide, in light and in dark.
 8. Once it is merged and live, run `node scripts/indexnow.mjs`.

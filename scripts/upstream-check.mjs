@@ -10,9 +10,10 @@
  * It also checks the quality check's pinned endpoint (checkCore.JEV_ZDR_ENDPOINT for
  * checkCore.JEV_MODEL). That request asks OpenRouter for that endpoint only and fails closed, so
  * the check fails if the endpoint is no longer served or leaves the zero-data-retention list.
- * Until checkCore.JEV_ONLY_VERIFIED_ON records a live confirmation that the decisions endpoint
- * honours that routing, any other endpoint for the model that retains data also fails the check.
- * Once confirmed, those are printed, not failed.
+ * A live test on 2026-11-30 (checkCore.JEV_ONLY_VERIFIED_ON) confirmed that the decisions endpoint
+ * applies that routing at its provider filter, so any other endpoint for the model that retains
+ * data is printed as a note, not failed. If JEV_ONLY_VERIFIED_ON is ever emptied, those fail again.
+ * checkCore.mjs says what that test showed and what it did not.
  *
  * NETWORK IS FINE HERE. Unlike judge.mjs and eval.mjs, this script is never shipped to users
  * and never runs on their behalf — it is a maintainer/CI tool that talks to OpenRouter's own
@@ -95,7 +96,7 @@ const retaining = otherEndpointsNotZdr(JEV_MODEL, JEV_ZDR_ENDPOINT, jevEndpoints
 
 console.log(`[upstream-check] chain: ${chain}`);
 console.log(`[upstream-check] quality check model: ${JEV_MODEL}, pinned to ${JEV_ZDR_ENDPOINT}`);
-if (retaining.length && JEV_ONLY_VERIFIED_ON) console.log(`[upstream-check] note: not zero-retention, and not used by the check: ${retaining.join(", ")}`);
+if (retaining.length && JEV_ONLY_VERIFIED_ON) console.log(`[upstream-check] note: not zero-retention, and not allowed by the check request: ${retaining.join(", ")}`);
 if (problems.length === 0) {
   console.log(
     `[upstream-check] OK — every concrete model in the chain is cataloged and has ZDR coverage, and ${JEV_MODEL}'s pinned endpoint ${JEV_ZDR_ENDPOINT} is on the ZDR list.`,

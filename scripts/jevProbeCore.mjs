@@ -4,8 +4,9 @@
 // zero-retention endpoint only (`provider: { only: ["typesafe/zdr"] }`, checkCore.JEV_ZDR_ENDPOINT).
 // OpenRouter's reference lists `provider.only` but does not say it takes an endpoint tag, and a
 // reply names only the provider ("TypeSafe"), which both of Jev's endpoints answer as. So the
-// routing is unproven, checkCore.JEV_ONLY_VERIFIED_ON is empty, and the weekly upstream check is red
-// until someone confirms it live. This module turns that confirmation into one command with three
+// tag-level routing is unproven. The live test of 2026-11-30 (checkCore.JEV_ONLY_VERIFIED_ON) showed
+// the provider filter holds, and that `only: ["typesafe"]` reached the same endpoint_id as
+// `only: ["typesafe/zdr"]`, but it never pinned a tag that does not exist. This module turns that confirmation into one command with three
 // requests, all carrying a FICTIONAL write-up (PROBE_SUBJECT), never anyone's decision:
 //
 //   wrong-tag       only: ["typesafe/<no such tag>"]       must be refused
@@ -16,7 +17,7 @@
 // possibly from the retaining endpoint, and the probe says so. If both decoys are refused and the
 // zdr request is answered, the routing reads the tag. The last step stays human: the owner opens
 // OpenRouter's activity log for the zdr request and checks it shows the zero-retention endpoint.
-// Only then does anyone set JEV_ONLY_VERIFIED_ON. The probe never edits code.
+// JEV_ONLY_VERIFIED_ON stays as it is only if both hold. The probe never edits code.
 //
 // Zero dependencies. Node >= 20. ESM throughout. No network here: the CLI does the fetches.
 
@@ -97,7 +98,7 @@ export function judgeProbe(responses) {
     lines.push(
       `NOT HONOURED: OpenRouter served ${leaked.join(" and ")}, pinned to an endpoint that does not exist. ` +
         "provider.only does not hold on the decisions endpoint, so a check pinned to typesafe/zdr could reach the retaining endpoint. " +
-        "Leave JEV_ONLY_VERIFIED_ON empty and turn the quality check off until this is fixed.",
+        "Set JEV_ONLY_VERIFIED_ON back to empty and turn the quality check off until this is fixed.",
     );
     return { finding: "not-honoured", exitCode: 1, lines };
   }
@@ -116,7 +117,7 @@ export function judgeProbe(responses) {
   lines.push(
     "CONSISTENT: both decoys were refused and the zdr request was answered by TypeSafe, so provider.only reads the endpoint tag. " +
       `Last step, by hand: open OpenRouter's activity log for this key${id ? `, request ${id},` : ""} and check it shows TypeSafe's zero-retention endpoint. ` +
-      "Only then set checkCore.JEV_ONLY_VERIFIED_ON to today's date.",
+      "Only then record today's date beside checkCore.JEV_ONLY_VERIFIED_ON as the tag-level confirmation.",
   );
   return { finding: "consistent", exitCode: 0, lines };
 }

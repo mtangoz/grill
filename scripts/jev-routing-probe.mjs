@@ -6,9 +6,10 @@
  * Sends three requests with a FICTIONAL write-up (jevProbeCore.PROBE_SUBJECT), never anyone's
  * decision: two pinned to endpoints that do not exist (must be refused) and one pinned to Jev's
  * zero-retention endpoint (must be answered by TypeSafe). See jevProbeCore.mjs for the reasoning.
- * The result is what unblocks the weekly upstream check: it stays red while
- * checkCore.JEV_ONLY_VERIFIED_ON is empty. This script never edits that constant. A person sets it,
- * after also checking OpenRouter's activity log.
+ * The live test of 2026-11-30 (checkCore.JEV_ONLY_VERIFIED_ON) ran provider-level controls only.
+ * The wrong-tag arm here is the one it did not run: it shows whether `only` reads the endpoint tag
+ * or just the provider name. This script never edits that constant. A person changes it, after
+ * also checking OpenRouter's activity log.
  *
  * Never shipped, never run on a user's behalf. Costs one Jev call (two or three if a decoy leaks).
  *

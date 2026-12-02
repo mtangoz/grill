@@ -53,6 +53,18 @@
       "headers": { "Content-Type": "text/plain" }
     },
     {
+      "src": "^/mcp/\\.well-known/glama\\.json$",
+      "dest": "/mcp/.well-known/glama.json",
+      "check": true,
+      "headers": { "Content-Type": "application/json" }
+    },
+    {
+      "src": "^/\\.well-known/mcp/server-card\\.json$",
+      "dest": "/.well-known/mcp/server-card.json",
+      "check": true,
+      "headers": { "Content-Type": "application/json" }
+    },
+    {
       "src": "^/0fdf90c83b980b1b1f91d7ebf96d6806\\.txt$",
       "dest": "/0fdf90c83b980b1b1f91d7ebf96d6806.txt",
       "check": true,
@@ -74,6 +86,12 @@
     {
       "src": "^/start/?$",
       "dest": "/api/hosted?__route=start",
+      "headers": { "Vary": "Accept" }
+    },
+    {
+      "src": "^/$",
+      "has": [{ "type": "query", "key": "ref" }],
+      "dest": "/api/hosted?__route=home",
       "headers": { "Vary": "Accept" }
     },
         {
@@ -103,7 +121,7 @@
   "functions": {
     "api/hosted.js": {
       "maxDuration": 300,
-      "includeFiles": "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html}"
+      "includeFiles": "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html,_site/index.html}"
     }
   }
 }

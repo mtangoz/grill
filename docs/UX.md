@@ -86,7 +86,7 @@ Enforced by: test "gives every dead-end page a way back" in [scripts/pages.test.
 
 ## Pricing
 
-`/pricing` states the live check offer. Free: 100 checks a month. No card. Resets on the 1st. A usual grill uses 1 check. An unusually long one can use more. The account page shows how many are left. Extra checks are a pack on the account page, 100 for $5 unless the server's pack settings say otherwise. Unused pack checks carry over. Automatic add is off unless you tick it, up to $20 a month, and you can turn it off on the account page. Nothing is charged on its own when it is off. The page runs no script. A view is an anonymous count while subscription billing is off. A visitor who is already signed in sees the same header as the other signed-in pages. A signed-out visit does not. The homepage does not sell a pack.
+`/pricing` states the live check offer. 100 free checks a month. No card. Resets on the 1st. A usual grill uses 1 check. An unusually long one can use more. The account page shows how many are left. Extra checks are a pack on the account page, 100 for $5 unless the server's pack settings say otherwise. Unused pack checks carry over. Automatic add is off unless you tick it, up to $20 a month, and you can turn it off on the account page. Nothing is charged on its own when it is off. The page runs no script. A view is an anonymous count while subscription billing is off. A visitor who is already signed in sees the same header as the other signed-in pages. A signed-out visit does not. The homepage does not sell a pack.
 
 ## An invite code
 
@@ -100,7 +100,7 @@ Someone without an invite code can join a waitlist from `/start` or the invite w
 
 ## Founding members
 
-The first 100 people let in are founding members. `/start` and `/redeem` do not advertise founding spots. After a code is used, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life." Checkout tells a founding member "You don't need to pay." `/pricing` states the same check offer for everyone. `/pricing`, `/checkout` and `/redeem` run no script. `/start` says "Free: 100 checks a month. No card." before the tabs.
+The first 100 people let in are founding members. `/start` and `/redeem` do not advertise founding spots. After a code is used, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life." Checkout tells a founding member "You don't need to pay." `/pricing` states the same check offer for everyone. `/pricing`, `/checkout` and `/redeem` run no script. `/start` says "100 free checks a month. No card." before the tabs.
 
 ## A judge page, when the assistant cannot connect
 
@@ -130,9 +130,9 @@ A number on a page comes from a committed file and is written in when the site i
 
 Enforced by: [scripts/resultsCore.mjs](../scripts/resultsCore.mjs) (`renderResults`), test "is a script-free prose page in the shared chrome, with one marker for the results" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs), test "when the results marker is missing, or is there twice" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs), test "when the results file breaks a rule of its shape, and it names where" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs) and test "shows a rate only when 10 cases or more are behind it, and refuses one under that" in [scripts/resultsCore.test.mjs](../scripts/resultsCore.test.mjs).
 
-A page about a measurement opens with what has not been measured. A count that looks bad sits in the same list as one that looks good, in the same markup. The page ends with one call to action: a link to `/start/` that carries the page's own name, such as `/start/?ref=how-we-test`.
+A page about a measurement leads with what the judge is and the published counts, and says plainly what Grill does not claim. A count that looks bad sits in the same list as one that looks good, in the same markup. The page ends with one call to action: a link to `/start/` that carries the page's own name, such as `/start/?ref=how-we-test`.
 
-Enforced by: test "opens with what has not been measured yet, and the description, the blurb and llms.txt lead with it" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs), test "gives the false alarms and the quotes not found the same weight as the catches" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs) and test "ends with exactly one call to action, tagged for this page" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs).
+Enforced by: test "opens with the independent judge and the published counts, and does not claim a comparison" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs), test "gives the false alarms and the quotes not found the same weight as the catches" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs) and test "ends with exactly one call to action, tagged for this page" in [scripts/howWeTest.test.mjs](../scripts/howWeTest.test.mjs).
 
 A sentence that says the judge is from a different company keeps its condition: when Grill can tell which company wrote the plan. A page does not carry a claim about how good the judge is that has not been measured. A list of words not to say cannot catch a new claim in other words. So the whole text of `/how-we-test/` is kept in its test, and a sentence cannot be added to the page without that text being changed too.
 

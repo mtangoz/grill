@@ -501,6 +501,18 @@ describe("the endpoints", () => {
           headers: { "Content-Type": "text/plain" },
         },
         {
+          src: "^/mcp/\\.well-known/glama\\.json$",
+          dest: "/mcp/.well-known/glama.json",
+          check: true,
+          headers: { "Content-Type": "application/json" },
+        },
+        {
+          src: "^/\\.well-known/mcp/server-card\\.json$",
+          dest: "/.well-known/mcp/server-card.json",
+          check: true,
+          headers: { "Content-Type": "application/json" },
+        },
+        {
           src: "^/0fdf90c83b980b1b1f91d7ebf96d6806\\.txt$",
           dest: "/0fdf90c83b980b1b1f91d7ebf96d6806.txt",
           check: true,
@@ -526,6 +538,12 @@ describe("the endpoints", () => {
         },
         {
           src: "^/$",
+          has: [{ type: "query", key: "ref" }],
+          dest: "/api/hosted?__route=home",
+          headers: { Vary: "Accept" },
+        },
+        {
+          src: "^/$",
           dest: "/index.html",
           check: true,
           headers: { Vary: "Accept" },
@@ -547,7 +565,7 @@ describe("the endpoints", () => {
       ],
       crons: [{ path: "/api/hosted?__route=digest", schedule: "0 14 * * *" }],
       functions: {
-        "api/hosted.js": { maxDuration: 300, includeFiles: "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html}" },
+        "api/hosted.js": { maxDuration: 300, includeFiles: "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html,_site/index.html}" },
       },
     });
   });

@@ -105,14 +105,14 @@ describe("founding members", () => {
     const open = await handleStart(new Request("https://grillyour.ai/start"), { redis: command });
     assert.equal(open.status, 200);
     const openHtml = await open.text();
-    assert.match(openHtml, /Free: 100 checks a month\. No card\./);
+    assert.match(openHtml, /100 free checks a month\. No card\./);
     assert.doesNotMatch(openHtml, /free for life|spots left|founding spots/i);
     assert.match(openHtml, /Connect Grill to your AI/);
     assert.match(openHtml, /id="copy-starter"/);
     for (let i = 1; i <= FOUNDING_CAP; i += 1) await assignFoundingMember(command, `full${i}@example.com`);
     const full = await handleStart(new Request("https://grillyour.ai/start/"), { redis: command });
     const fullHtml = await full.text();
-    assert.match(fullHtml, /Free: 100 checks a month\. No card\./);
+    assert.match(fullHtml, /100 free checks a month\. No card\./);
     assert.doesNotMatch(fullHtml, /free for life|spots left|All 100 founding spots are taken/i);
   });
 
@@ -130,7 +130,7 @@ describe("founding members", () => {
     };
     const anon = await handlePricing(new Request("https://grillyour.ai/pricing"), { env, fetch: fetchImpl });
     const anonHtml = await anon.text();
-    assert.match(anonHtml, /Free: 100 checks a month\. No card\. Resets on the 1st\./);
+    assert.match(anonHtml, /100 free checks a month\. No card\. Resets on the 1st\./);
     assert.match(anonHtml, /100 checks for \$5/);
     assert.doesNotMatch(anonHtml, /founding member|\$9|Notify me|Grill Pro/);
     assert.equal(memory.command(["GET", PAID_INTENT_KEYS.pricing]), "1");
@@ -144,7 +144,7 @@ describe("founding members", () => {
       { env, fetch: fetchImpl },
     );
     const memberHtml = await member.text();
-    assert.match(memberHtml, /Free: 100 checks a month\. No card\. Resets on the 1st\./);
+    assert.match(memberHtml, /100 free checks a month\. No card\. Resets on the 1st\./);
     assert.doesNotMatch(memberHtml, /You don't need to pay|Founding member|Get Pro/);
     assert.equal(memberHtml.includes("<script"), false);
     const click = await handlePricing(

@@ -41,7 +41,7 @@ Ordered by effect on reach. Times are rough guesses of the owner's own time, not
 25. **State a choice on the web, and outcome buttons on the due list.** The new waiting line on Your grills tells people to say the choice in a chat where Grill is connected, so a /judge-only user still has no way to turn a waiting grill into a record. About 15 minutes to decide.
 26. **Refresh the 16-name vendor list when the router adds a company.** `AUTHOR_VENDORS` in `server/index.mjs` now decides exclusion: a real vendor outside the 16 names is ignored as an author. Check it against the live OpenRouter catalogue. About 15 minutes each time.
 27. **Confirm what Claude Desktop and Claude Code send as `clientInfo.name`** before release 0.2.0. If neither is recognised, every installed verdict there says "Independence not verified:". About 15 minutes. Status 2026-11-16: Claude Code sends `claude-code` and Claude Desktop chat sends `claude-ai`; both already mapped. Cowork sends `local-agent-mode-<extension id>`, which did not match and now maps to Anthropic. The namespaced clientInfo key is read as a fallback. `server/discover` stays unanswered. Done.
-28. **The business-model sentence "Grill is paid for by subscriptions only."** in docs/PRIVACY.md and site/contribute.html. Nothing is for sale today (STRATEGY.md, Money). Keep it as intent or reword it. About 10 minutes.
+28. **The business-model sentence** in docs/PRIVACY.md and site/contribute.html. Status 2026-12-01: reworded. It now says "Grill earns from paid plans and prepaid credit packs with optional auto top-up." CONTRIBUTING.md says the same. The privacy line before it is unchanged. Done.
 29. **The `server.json` description**, in the conditional independence form, at the next release. About 5 minutes. Status 2026-11-16: the description is the conditional form, within the registry length limit. Done.
 30. **Short unconditional "different AI" lines.** The home page description and JSON-LD say "A different AI argues the case against your plan", and the home lede says "from a different AI", with no condition. On a run where nobody is excluded the judge can be the same company's model. Tighten or keep. About 10 minutes.
 31. **Two counter choices.** Split the email arms in the outside counters, or leave them unread. Whether a look-back deleted before its day should stay in the count (today it does). About 15 minutes.
@@ -89,6 +89,7 @@ To say no to one row, revert the commit named in it, or reword that sentence alo
 | Personal calibration view | Medium, retention | A person has 30 resolved calls | Not met |
 | Markdown export of a verdict | Low, usage | 2+ users ask, or the share link is used | Not met |
 | Optional second judge | Medium, trust | Feedback says one judge is not enough, and cost allows | Not met |
+| Hosted persona panel (simulated customers) | Low, usage, unproven | A real user asks for one, and a measured run costs Grill under $0.30 | Not met |
 | Perplexity on the connect page | Low, usage | A tested connect, or a user asks | Not met |
 | Agent-to-agent harness | Medium, new market | After shared sessions, or a platform asks | Not met |
 | Pinned judge for agent audits (separate product) | Unknown, new market | A platform offers to pay, and the owner makes the values call | Not met |
@@ -284,6 +285,16 @@ Two judges, from two companies that are not the one that wrote the answer, with 
 Consider when: feedback says one judge is not enough, and the cost of a grill is well under the ~$40/month line at 100 real users. Both feedback and cost. (competitor-only, needs user signal)
 
 Status 2026-11-13: not now (STRATEGY.md). The four-arm comparison comes first.
+
+## Hosted persona panel (simulated customers)
+
+Impact: low, usage, unproven.
+
+A panel of AI personas, run on Grill's key, that reacts to a plan. It is one model playing many customers: the council STRATEGY.md lists as not now, and a second promise next to the judge (principle 10). A large panel (100 or more model calls) would draw about 40 to 150 checks, 0.4 to 1.5 times anyone's free month. Pro adds no checks. Grill's part is the outside check of the call a panel leads to, and the record and look-back of what the panel predicted. Research and the reply test: [persona-sim-icp-2026-11-28.md](persona-sim-icp-2026-11-28.md).
+
+Consider when: a real user asks for a panel, and a measured run costs Grill under $0.30. Not before.
+
+Status 2026-11-28: not now.
 
 ## Perplexity on the connect page
 

@@ -3,12 +3,36 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyticsSnippet } from "./siteAnalytics.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** The files a script loads from its own folder tree, by following its relative imports. */
+function withImports(entry, found = new Set()) {
+  if (found.has(entry)) return found;
+  found.add(entry);
+  const source = readFileSync(join(ROOT, entry), "utf8");
+  for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) {
+    withImports(join(dirname(entry), match[1]), found);
+  }
+  return found;
+}
+
+/** A scratch copy of everything the site build reads, so a build there writes its own _site/. */
+function scratchTree() {
+  const dir = mkdtempSync(join(tmpdir(), "grill-site-test-"));
+  cpSync(join(ROOT, "site"), join(dir, "site"), { recursive: true });
+  cpSync(join(ROOT, "data"), join(dir, "data"), { recursive: true });
+  for (const file of withImports("scripts/build-site.mjs")) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    cpSync(join(ROOT, file), join(dir, file));
+  }
+  return dir;
+}
 const page = readFileSync(join(ROOT, "site/page.html"), "utf8");
 // The home page stays short. The paste-and-look-back tool and the full privacy text have their own pages.
 const lookBack = readFileSync(join(ROOT, "site/look-back.html"), "utf8");
@@ -73,7 +97,7 @@ describe("site/page.html", () => {
     assert.match(page, /^<title>Grill: grill your AI before you send it to your boss<\/title>/);
     assert.match(page, /<h1>Grill your AI before you send it to your boss\.<\/h1>/);
     assert.doesNotMatch(page, /<h1>Get a second opinion before you decide\.<\/h1>/);
-    assert.match(page, /<p class="lede">Get the strongest case against your plan from a different AI, right in the chat you already use\. Then you decide\.<\/p>/);
+    assert.match(page, /<p class="lede">Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use\. Then you decide\.<\/p>/);
     // Line 2 is the Glama score badge, then a blank line, then the tagline.
     const line4 = readFileSync(join(ROOT, "README.md"), "utf8").split("\n")[3];
     assert.equal(line4, "**Hear the strongest case against your plan, then decide for yourself.**");
@@ -105,7 +129,8 @@ describe("site/page.html", () => {
     const privacy = readFileSync(join(ROOT, "docs/PRIVACY.md"), "utf8");
     assert.ok(privacy.includes(visits));
     assert.match(privacy, /does not track you unless you turn on optional anonymous usage stats/);
-    assert.match(privacy, /No ads\. No selling your data\. No training on your decisions\. Grill is paid for by subscriptions only\./);
+    assert.match(privacy, /No ads\. No selling your data\. No training on your decisions\. Grill earns from paid plans and prepaid credit packs with optional auto top-up\./);
+    assert.doesNotMatch(privacy, /subscriptions only|paid for by subscription/i);
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
     assert.match(readme, /docs\/PRIVACY\.md/);
     assert.doesNotMatch(readme, /saving copies/);
@@ -196,14 +221,14 @@ describe("site/page.html", () => {
     assert.ok(demo.includes(verdict), "the homepage verdict is the support-memo example on /demo");
     assert.ok(page.includes(verdict));
     assert.match(page, /Example \(made up\)/);
-    assert.match(page, /Free: 100 checks a month\. No card\./);
+    assert.match(page, /100 free checks a month\. No card\./);
     assert.match(page, /<a href="\/data-flow\/">Where your decision goes →<\/a>/);
     assert.match(page, /href="\/pricing"/);
     assert.match(page, /href="\/demo\/"/);
     const lede = page.indexOf('class="lede"');
     const example = page.indexOf("Example (made up)");
     const button = page.indexOf(">Add Grill to ChatGPT or Claude<");
-    const free = page.indexOf("Free: 100 checks a month. No card.");
+    const free = page.indexOf("100 free checks a month. No card.");
     const privacy = page.indexOf('id="privacy"');
     const where = page.indexOf('href="/data-flow/"');
     assert.ok(lede !== -1 && lede < example && example < button && button < free && free < privacy && privacy < where);
@@ -286,7 +311,8 @@ describe("the contribute page", () => {
     assert.match(contribute, /The judge is one model that did not write your plan\. When Grill can tell which AI did, the judge is from a different company\. When it cannot, the verdict says so\./);
     assert.match(contribute, /The judge stays one outside model, from a different company when Grill can tell which AI wrote the plan\./);
     assert.doesNotMatch(contribute, /one model, from a different company/);
-    assert.match(contribute, /no ads, no selling your data, and no training on your decisions\. Grill is paid for by subscriptions only\./);
+    assert.match(contribute, /no ads, no selling your data, and no training on your decisions\. Grill earns from paid plans and prepaid credit packs with optional auto top-up\./);
+    assert.doesNotMatch(contribute, /subscriptions only|paid for by subscription/i);
     assert.match(contribute, /<h2>Ways to help<\/h2>/);
     assert.match(contribute, /issues\/new\?template=idea\.yml/);
     assert.match(contribute, /label%3A%22good\+first\+issue%22/);
@@ -304,7 +330,8 @@ describe("the contribute page", () => {
     assert.match(contributing, /node --test scripts\/\*\.test\.mjs/);
     assert.match(contributing, /npm test/);
     assert.match(contributing, /docs\/PR-AUTOMATION\.md/);
-    assert.match(contributing, /No ads\. No selling your data\. No training on your decisions\. Grill is paid for by subscriptions only\./);
+    assert.match(contributing, /No ads\. No selling your data\. No training on your decisions\. Grill earns from paid plans and prepaid credit packs with optional auto top-up\./);
+    assert.doesNotMatch(contributing, /subscriptions only|paid for by subscription/i);
     assert.match(contributing, /different company than the assistant/);
     assert.match(contributing, /will not be merged/);
     assert.match(contributing, /template=idea\.yml/);
@@ -326,7 +353,7 @@ describe("the site build", () => {
     assert.match(html, /^<!doctype html>/);
     assert.match(head, /<title>Grill: grill your AI before you send it to your boss<\/title>/);
     assert.match(head, /<meta property="og:title" content="Grill: grill your AI before you send it to your boss">/);
-    assert.match(head, /<meta name="description" content="Grill your AI before you send it to your boss\. A different AI argues the case against your plan and names one cheap test\. Works with ChatGPT, Claude, Gemini and more\.">/);
+    assert.match(head, /<meta name="description" content="Grill your AI before you send it to your boss\. An independent judge that isn't grading its own work argues the case against your plan and names one cheap test\. Works with ChatGPT, Claude, Gemini and more\.">/);
     assert.match(head, /<link rel="canonical" href="https:\/\/grillyour\.ai\/">/);
     assert.match(head, /<meta name="color-scheme" content="light dark">/);
     assert.match(head, /<meta name="theme-color" content="#f7f4ef" media="\(prefers-color-scheme: light\)">/);
@@ -414,7 +441,7 @@ describe("the site build", () => {
       assert.match(llms, /^# Grill\n/);
       assert.match(
         llms,
-        /^> Grill your AI before you send it to your boss\. An outside judge gives the strongest case against a decision\. When Grill can tell which AI wrote the plan, the judge is from a different company\.\n/m,
+        /^> Grill your AI before you send it to your boss\. An independent judge that isn't grading its own work gives the strongest case against a decision\. When Grill can tell which AI wrote the plan, the judge is from a different company\.\n/m,
       );
       assert.match(llms, /https:\/\/grillyour\.ai\/mcp/);
       assert.match(llms, /Anyone can sign up and connect Grill to the AI they use at https:\/\/grillyour\.ai\/mcp\./);
@@ -589,18 +616,28 @@ describe("the site build", () => {
   it("names the live commit in every public page footer when the deploy provides one, and nothing otherwise", () => {
     // Every page the build just listed in the sitemap, the miss page included. A page added later
     // is read here with no edit to this test.
+    // It builds into its own scratch copy, not the shared _site/, so another test file building
+    // at the same time cannot swap the sitemap or a page out from under it.
     const build = (sha) => {
       const env = { ...process.env, GRILL_MISS: "1" };
       if (sha === undefined) delete env.VERCEL_GIT_COMMIT_SHA;
       else env.VERCEL_GIT_COMMIT_SHA = sha;
-      execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe", env });
-      const sitemap = readFileSync(join(ROOT, "_site/sitemap.xml"), "utf8");
+      const dir = scratchTree();
+      try {
+        execFileSync(process.execPath, [join(dir, "scripts/build-site.mjs")], { stdio: "pipe", env });
+        return builtPages(dir);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    const builtPages = (dir) => {
+      const sitemap = readFileSync(join(dir, "_site/sitemap.xml"), "utf8");
       const pages = [...sitemap.matchAll(/<loc>https:\/\/grillyour\.ai\/([^<]*)<\/loc>/g)].map((match) => `${match[1]}index.html`);
       assert.ok(pages.length >= 14, `the sitemap lists ${pages.length} pages`);
       for (const known of ["index.html", "terms/index.html", "contribute/index.html", "look-back/index.html", "privacy/index.html", "about/index.html", "contact/index.html", "miss/index.html", "faq/index.html", "start/index.html", "how-we-test/index.html", "data-flow/index.html"]) {
         assert.ok(pages.includes(known), `the sitemap lists ${known}`);
       }
-      return pages.map((p) => [p, readFileSync(join(ROOT, "_site", p), "utf8")]);
+      return pages.map((p) => [p, readFileSync(join(dir, "_site", p), "utf8")]);
     };
     const sha = "0123456789abcdef0123456789abcdef01234567";
     for (const [p, html] of build(sha)) {
@@ -838,7 +875,7 @@ describe("the /start page", () => {
     assert.match(other, /To connect Grill in Microsoft 365 Copilot, an admin has to add it first\. Copy and paste works without that\. Consumer Copilot's documented connectors don't include custom servers, so use copy and paste\./);
     assert.doesNotMatch(other, /Copilot into (Claude|ChatGPT|Grok)/);
     assert.doesNotMatch(other, /grillyour\.ai\/mcp|custom connector|Keep Activity|Connected Apps|Add a custom app|Should work|coming soon|Meta AI|RNdHSHmWCRJO40vd|US only|personal Google/i);
-    assert.match(start, /Free: 100 checks a month\. No card\./);
+    assert.match(start, /100 free checks a month\. No card\./);
     assert.doesNotMatch(start, /free for life|spots left|founding spots/i);
     assert.ok(start.indexOf('id="free-line"') < start.indexOf('id="tool-picker"'), "the free line comes before the tabs");
     assert.match(start, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
@@ -909,6 +946,33 @@ describe("the /start page", () => {
     assert.match(faq, /<strong>Planned\.<\/strong>/);
   });
 
+  // The Grok app's custom connector is not verified, so it is a README bullet only.
+  // /start keeps Grok Bot alone until a real add-and-grill passes.
+  it("lists the Grok app custom connector as not verified, between Grok Bot and Gemini, and keeps it off /start", () => {
+    const GROK_APP = "- **Grok app (grok.com)**: Copy and paste works today. No install, no key. Adding Grill as a custom connector in the Grok app is not verified. You can try it. xAI says connectors are available to all Grok users. On grok.com/connectors: New Connector, Custom, paste `https://grillyour.ai/mcp`, then sign in. On Grok Business or Enterprise, an admin adds it first.";
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const chat = readme.slice(readme.indexOf("### Grill in chat"), readme.indexOf("###", readme.indexOf("### Grill in chat") + 4));
+    const lines = chat.split("\n");
+    const bot = lines.findIndex((line) => line.startsWith("- **Grok Bot**"));
+    const app = lines.indexOf(GROK_APP);
+    const gemini = lines.findIndex((line) => line.startsWith("- **Gemini**"));
+    assert.ok(app !== -1, "the README has the Grok app bullet as written");
+    assert.match(lines[app], /is not verified\. You can try it\./);
+    assert.match(lines[app], /On grok\.com\/connectors: New Connector, Custom, paste `https:\/\/grillyour\.ai\/mcp`, then sign in\./);
+    assert.ok(bot !== -1 && bot < app, "the Grok app bullet comes after the Grok Bot bullet");
+    assert.ok(gemini > app, "the Grok app bullet comes before the Gemini bullet");
+    assert.equal(lines.filter((line) => line.startsWith("- **Grok app")).length, 1, "one Grok app bullet");
+    assert.match(lines[bot], /\*\*Grok Bot\*\*, verified working\./, "Grok Bot stays the verified Grok route");
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    const grok = start.slice(start.indexOf('id="grok-steps"'), start.indexOf('id="cursor-steps"'));
+    assert.ok(grok.length > 0, "the grok-steps panel is there");
+    for (const [name, text] of [["grok-steps", grok], ["start.html", start]]) {
+      assert.doesNotMatch(text, /grok\.com\/connectors/i, `${name} names the unverified Grok app connector`);
+      assert.doesNotMatch(text, /New Connector/i, `${name} names the unverified Grok app connector`);
+    }
+    assert.match(readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8"), /\| 2026-12-\d\d \| README lists the Grok app \(grok\.com\) custom connector as not verified/);
+  });
+
   it("the homepage button is the only way in, and the README keeps the other setups", () => {
     assert.match(page, /<a class="button" href="\/start\/\?ref=home"[^>]*>Add Grill to ChatGPT or Claude<\/a>/);
     assert.equal((page.match(/<a class="button"/g) || []).length, 1);
@@ -934,7 +998,9 @@ describe("the /start page", () => {
     assert.match(chat, /Anyone can sign up/);
     assert.match(chat, /Works on the web, the desktop app and the phone app\. The free plan allows only one custom connector\. On a Team plan, an owner adds Grill, then each person signs in to Grill themselves\./);
     assert.match(chat, /Works on the desktop app and the phone app\. Premium, Super and Ultra on The X Subscription include it\. Check your X plan includes Grok Bot\./);
-    assert.match(chat, /For now, a personal Google account, in the US, 18 or over, in English, with Keep Activity on\./);
+    assert.match(chat, /For now, a personal Google account, in the US, 18 or over, in English, with History on\./);
+    assert.doesNotMatch(readme, /Keep Activity/, "Google's help says Have History on");
+    assert.match(readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8"), /\| 2026-12-\d\d \| Gemini setup copy says History on, not Keep Activity on/);
     assert.match(chat, /\*\*Microsoft 365 Copilot\.\*\* To connect Grill in Microsoft 365 Copilot, an admin has to add it first\. Copy and paste works without that\. Consumer Copilot's documented connectors don't include custom servers, so use copy and paste\./);
     assert.match(chat, /Not yet verified end to end/);
     const setup = readme.slice(readme.indexOf("## Set up"), readme.indexOf("## What it costs"));
@@ -951,12 +1017,38 @@ describe("the /start page", () => {
     assert.match(hosted, /https:\/\/grillyour\.ai\/start\//);
   });
 
+  // The published ChatGPT plugin leads. The four by-hand steps stay underneath as the fallback.
+  it("leads ChatGPT with the published Grill plugin link on /start and in the README, not on the homepage", () => {
+    const PLUGIN = "https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5";
+    const start = readFileSync(startPath, "utf8");
+    const chatgpt = section(start, "chatgpt-steps", "claude-steps");
+    assert.ok(chatgpt.includes(`<a href="${PLUGIN}">Add Grill to ChatGPT</a>`), "the /start ChatGPT panel has the plugin link");
+    const linkAt = chatgpt.indexOf(PLUGIN);
+    const handAt = chatgpt.indexOf("Add custom MCP server");
+    assert.ok(linkAt !== -1 && handAt !== -1 && linkAt < handAt, "the plugin link comes before the by-hand steps");
+    assert.ok(chatgpt.indexOf("Works on chatgpt.com on a computer") < linkAt, "the limits note stays at the top");
+    const fallback = chatgpt.indexOf("<p class=\"note\">Link didn't open, or your workspace doesn't list it? Add it by hand:</p>");
+    assert.ok(fallback > linkAt && fallback < handAt, "the fallback note sits between the link and the steps");
+    assert.equal((chatgpt.match(/<li>/g) ?? []).length, 4, "the four by-hand steps stay");
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const bullet = readme.split("\n").find((line) => line.startsWith("- **ChatGPT**")) ?? "";
+    assert.ok(bullet.includes(`[Add Grill to ChatGPT](${PLUGIN})`), "the README ChatGPT bullet has the plugin link");
+    const mdLinkAt = bullet.indexOf(PLUGIN);
+    const mdHandAt = bullet.indexOf("Add custom MCP server");
+    assert.ok(mdLinkAt !== -1 && mdHandAt !== -1 && mdLinkAt < mdHandAt, "the README plugin link comes before the by-hand steps");
+    const mdFallback = bullet.indexOf("Link didn't open, or your workspace doesn't list it?");
+    assert.ok(mdFallback > mdLinkAt && mdFallback < mdHandAt, "the README fallback line sits between the link and the steps");
+    assert.ok(!page.includes(PLUGIN), "the homepage does not carry the plugin link");
+    const log = readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8");
+    assert.match(log, /\| 2026-12-\d\d \| \/start and the README lead ChatGPT with the published Grill plugin link/);
+  });
+
   it("builds to /start/ with the site's styles and is in the sitemap", () => {
     execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
     const built = readFileSync(join(ROOT, "_site/start/index.html"), "utf8");
     assert.match(built, /<title>Start using Grill<\/title>/);
     assert.match(built, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
-    assert.match(built, /Free: 100 checks a month\. No card\./);
+    assert.match(built, /100 free checks a month\. No card\./);
     assert.doesNotMatch(built, /free for life|spots left/i);
     assert.match(built, /<link rel="canonical" href="https:\/\/grillyour\.ai\/start\/">/);
     assert.match(built, /<meta name="description" content="Pick your AI, then connect Grill and paste one message\.">/);
@@ -1154,7 +1246,7 @@ describe("the /check-your-ai page", () => {
     assert.match(source, /href="\/start\/"/);
     assert.ok(source.includes(JUDGE_LINE));
     // The sentence before the judge line does not say different company on its own.
-    assert.ok(source.includes(`<p class="note">The assistant you drafted with is checking its own draft. A second AI is there to argue the other side. ${JUDGE_LINE}</p>`));
+    assert.ok(source.includes(`<p class="note">The assistant you drafted with is grading its own work. An independent judge that isn't is there to argue the other side. ${JUDGE_LINE}</p>`));
     assert.doesNotMatch(source, /A second AI from a different company/);
     assert.match(source, /Say [“"]grill this[”"]/);
     assert.match(source, /made-up/);
@@ -1208,7 +1300,7 @@ describe("the /check-your-ai page", () => {
     assert.equal(rest.match(/<script\b/gi)?.length ?? 0, 0, "/check-your-ai has a script of its own");
     assert.ok(md.includes(H1));
     assert.ok(md.includes(JUDGE_LINE));
-    assert.ok(md.includes(`A second AI is there to argue the other side. ${JUDGE_LINE}`), "the Markdown twin carries the same paragraph");
+    assert.ok(md.includes(`An independent judge that isn't is there to argue the other side. ${JUDGE_LINE}`), "the Markdown twin carries the same paragraph");
     assert.ok(md.includes("https://grillyour.ai/demo/"));
     assert.ok(md.includes("https://grillyour.ai/start/"));
     assert.doesNotMatch(md, /<script/i);
@@ -1299,7 +1391,7 @@ describe("the about and contact pages", () => {
     assert.match(text, /Hear the strongest case against your plan, then decide for yourself\./);
     assert.doesNotMatch(text, /Get a second opinion before you decide\./);
     // "A model from another company" said different company with no condition. The next line carries it.
-    assert.match(text, /An outside judge gives a verdict and one cheap test\./);
+    assert.match(text, /An independent judge that isn't grading its own work gives a verdict and one cheap test\./);
     assert.doesNotMatch(text, /A model from another company/);
     assert.ok(
       text.includes("The judge did not write your plan. When Grill can tell which AI did, the judge comes from a different company. When it cannot, the verdict says so."),
@@ -1500,8 +1592,8 @@ describe("anyone can sign up", () => {
     const md = readFileSync(join(ROOT, "_site/start/index.md"), "utf8");
     const { renderStartPage } = await import("../api/_start.mjs");
     const live = renderStartPage();
-    assert.match(live, /Free: 100 checks a month\. No card\./);
-    assert.match(md, /Free: 100 checks a month\. No card\./);
+    assert.match(live, /100 free checks a month\. No card\./);
+    assert.match(md, /100 free checks a month\. No card\./);
     assert.doesNotMatch(live, /free for life|spots left|founding spots/i);
     assert.doesNotMatch(md, /free for life|spots left|founding spots/i);
   });
@@ -1527,11 +1619,11 @@ describe("markdown for agents", () => {
     assert.doesNotMatch(md, /<!doctype|<html[\s>]|<script/i);
     const phrases = [
       "Grill your AI before you send it to your boss.",
-      "Get the strongest case against your plan from a different AI, right in the chat you already use. Then you decide.",
+      "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use. Then you decide.",
       "Example (made up)",
       "Shaky. It assumes the 30% saving survives handover and rework, and nothing in the memo checks that. Cheap test: ask the firm for a two-week paid pilot on one queue and compare cost per resolved ticket.",
       "Add Grill to ChatGPT or Claude",
-      "Free: 100 checks a month. No card.",
+      "100 free checks a month. No card.",
       "Where your decision goes",
       "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.",
     ];
@@ -1796,6 +1888,8 @@ describe("markdown for agents", () => {
     const answers = (route, pathname, accept) => {
       if (route.handle) return false;
       if (!new RegExp(route.src ?? route.source).test(pathname)) return false;
+      // A sitemap address has no query string, so a route that needs one (/?ref=) does not answer it.
+      if (route.has?.some((item) => item.type === "query")) return false;
       const source = acceptSource(route);
       if (source !== null && !new RegExp(source).test(accept)) return false;
       if (route.check && !fileExists(destFor(route, pathname) ?? "")) return false;

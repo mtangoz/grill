@@ -27,10 +27,10 @@ const URL_PATH = "how-we-test/";
 const CANONICAL = `https://grillyour.ai/${URL_PATH}`;
 const TITLE = "How Grill tests its judge | Grill";
 const H1 = "How Grill tests its judge.";
-const LEDE = "Not measured yet: whether an outside judge catches more than the same model starting fresh.";
-const DESCRIPTION = `${LEDE} What Grill has measured so far, as counts.`;
-const BLURB = `${LEDE} What has been measured, as counts: a weekly regression check, one held-out check of a candidate rule, and how many people use Grill.`;
-const RULE = "The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. When it cannot, the verdict says so.";
+const LEDE = "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published check are below.";
+const DESCRIPTION = "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published check, with caveats.";
+const BLURB = "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published weekly check, with caveats. Whether that judge catches more than the same model starting fresh is not a claim Grill makes.";
+const RULE = "Grill uses an independent judge that isn't grading its own work. The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. When it cannot, the verdict says so.";
 const CTA = '<p class="cta"><a class="button" href="/start/?ref=how-we-test">Connect Grill</a></p>';
 const SOURCE = "https://github.com/mtangoz/grill";
 
@@ -40,7 +40,7 @@ const SOURCE = "https://github.com/mtangoz/grill";
 // answer against the page source, so a new wording is changed there and here.
 const FAQ_SUMMARY = "How Grill differs from a pre-mortem, a decision matrix, asking the same AI again, and a crux finder. Where it works, and what has not been measured yet.";
 const FAQ_ANSWER =
-  "No. Whether an outside judge catches more than the same model starting fresh is not measured yet. Grill’s weekly check of its judge is a regression check on made-up cases. Those cases were used to write the judge’s instructions, so a full score says nothing about how good the judge is. The counts from that check, and what has not been measured, are at grillyour.ai/how-we-test/ (How Grill tests its judge). Examples on this site use invented numbers. They are not a benchmark.";
+  "No. The counts at grillyour.ai/how-we-test/ (How Grill tests its judge) are from a weekly regression check on made-up cases. Those cases were used to write the judge’s instructions, so a full catch score says nothing about how good the judge is, and the false-alarm sample is too small to say what the real rate is. Whether an independent judge catches more than the same model starting fresh is not a claim Grill makes. Examples on this site use invented numbers. They are not a benchmark.";
 
 /** An en dash or an em dash, built from code points so this file holds neither. */
 const LONG_DASH = new RegExp(`[${String.fromCharCode(0x2013, 0x2014)}]`);
@@ -94,11 +94,11 @@ const firstRecorded = () => ({
  */
 const FIRST_PAGE_TEXT = [
   "How Grill tests its judge.",
-  "Not measured yet: whether an outside judge catches more than the same model starting fresh.",
+  "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published check are below.",
   "What has not been measured yet",
-  "Grill sends your plan to an outside judge. We have not measured whether that judge catches more than the model that wrote the plan would, starting fresh with no chat behind it. Until that is measured, Grill does not claim it. This page shows what has been measured, as counts, and says what has not.",
+  "A measurement of whether that judge catches more than the model that wrote the plan would, starting fresh with no chat behind it, has not been published. Grill does not claim it. The counts below are from the latest published weekly check, with the caveats beside them.",
   "What is true by rule",
-  "The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. When it cannot, the verdict says so. That is a rule about who the judge is. It is not a result about how well it judges.",
+  "Grill uses an independent judge that isn't grading its own work. The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. When it cannot, the verdict says so. That is a rule about who the judge is. It is not a result about how well it judges.",
   "The comparison with the same model starting fresh",
   "Draft protocol, not run. Grill has written a plan for one measurement and has not run it. Any part of the plan can still change. It would give the same made-up write-ups to four ways of getting the case against a plan, and count how many planted flaws each one catches:",
   "The same chat. The model that wrote the plan is asked, in the same chat, to argue the other side.",
@@ -492,25 +492,26 @@ describe("the /how-we-test page", () => {
   });
 
   // (a)
-  it("opens with what has not been measured yet, and the description, the blurb and llms.txt lead with it", () => {
+  it("opens with the independent judge and the published counts, and does not claim a comparison", () => {
     for (const built of [today, first]) {
       const main = mainOf(built.html);
       assert.match(main, new RegExp(`<h1>${H1.replace(/\./g, "\\.")}</h1>\\s*<p class="lede">${LEDE.replace(/[.]/g, "\\.")}</p>`), "the lede is the first thing under the heading");
       assert.ok(built.md.startsWith(`# ${H1}\n\n${LEDE}\n\n## ${SECTIONS.notMeasured}\n`), "the twin opens the same way");
       const opening = textOf(htmlSection(built.html, SECTIONS.notMeasured));
-      assert.ok(opening.includes("We have not measured whether that judge catches more than the model that wrote the plan would, starting fresh with no chat behind it."));
-      assert.ok(opening.includes("Until that is measured, Grill does not claim it."));
-      assert.ok(mdSection(built.md, SECTIONS.notMeasured).includes("Until that is measured, Grill does not claim it."));
+      assert.ok(opening.includes("A measurement of whether that judge catches more than the model that wrote the plan would, starting fresh with no chat behind it, has not been published."));
+      assert.ok(opening.includes("Grill does not claim it."));
+      assert.ok(mdSection(built.md, SECTIONS.notMeasured).includes("Grill does not claim it."));
 
       const description = built.html.match(/<meta name="description" content="([^"]*)">/)?.[1];
       assert.equal(description, DESCRIPTION);
-      assert.ok(description.startsWith("Not measured yet"));
+      assert.ok(description.startsWith("An independent judge that isn't grading its own work."));
       assert.ok(description.length < 160, `the description is ${description.length} characters`);
       assert.ok(built.html.includes(`<meta property="og:description" content="${DESCRIPTION}">`));
 
       const line = built.llms.split("\n").filter((l) => l.includes(`](${CANONICAL})`));
       assert.deepEqual(line, [`- [How Grill tests its judge](${CANONICAL}): ${BLURB}`]);
-      assert.ok(BLURB.startsWith("Not measured yet"));
+      assert.ok(BLURB.startsWith("An independent judge that isn't grading its own work."));
+      assert.ok(BLURB.includes("is not a claim Grill makes"));
     }
   });
 
@@ -703,13 +704,13 @@ describe("the /how-we-test page", () => {
 
   it("puts no number at all in the comparison's block while it is a draft, on the page or in the twin", () => {
     const committed = committedResults();
-    // When the comparison has been measured, this page's opening is out of date. Rewrite the lede in
+    // When the comparison has been measured, the no-claim wording is out of date. Rewrite the lede in
     // site/how-we-test.html, the description and the blurb in scripts/build-site.mjs, and the FAQ
     // answer, in the pull request that commits the result. Then change this test to say what is true.
     assert.notEqual(
       committed.four_arm.status,
       "measured",
-      "the comparison has been measured: the page still opens with 'Not measured yet', so rewrite the opening, the description, the blurb and this test",
+      "the comparison has been measured: public copy still says that measurement has not been published, so rewrite the opening, the description, the blurb and this test",
     );
     for (const built of [today, first]) {
       const section = htmlSection(built.html, SECTIONS.comparison).replace(/<\/?h2>/g, "");
@@ -836,8 +837,8 @@ describe("the /how-we-test page", () => {
 //   - "When it cannot, the verdict says so." The installed tool and the hosted connector have
 //     to add a line that says independence was not verified when Grill could not tell who
 //     wrote the plan.
-//   - The button's label, ?ref=how-we-test. The weekly report reads a label only when it is
-//     in START_REF_LABELS.
+//   - The button's label, ?ref=how-we-test. The weekly report lists a label among the fixed
+//     ones, first and in order, only when it is in START_REF_LABELS.
 // Both come with the change to the hosted and installed code, which is made apart from this
 // page. While none of it is in this tree, neither holds and the page must not ship from it.
 // The test then runs as a to-do: it fails in the report without failing the run. Once any
@@ -875,7 +876,7 @@ describe("the way to /how-we-test/", () => {
 
     const faq = read("site/faq.html");
     assert.equal((faq.match(/href="\/how-we-test\/"/g) ?? []).length, 1);
-    assert.ok(today.out("faq/index.md").includes("are at [grillyour.ai/how-we-test/](https://grillyour.ai/how-we-test/) (How Grill tests its judge)."));
+    assert.ok(today.out("faq/index.md").includes("The counts at [grillyour.ai/how-we-test/](https://grillyour.ai/how-we-test/) (How Grill tests its judge) are from"));
     // The built FAQ says what has not been measured yet in its description and in its llms.txt
     // line, and llms.txt carries the answer an assistant will quote, with this page's address in it.
     assert.ok(today.out("faq/index.html").includes(`<meta name="description" content="Plain answers: ${FAQ_SUMMARY.replace("How Grill", "how Grill")}">`));
@@ -896,7 +897,7 @@ describe("the way to /how-we-test/", () => {
     const lineAt = today.llms.indexOf(`- [How Grill tests its judge](${CANONICAL}): `);
     assert.ok(pagesAt > 0 && lineAt > pagesAt && faqAt > lineAt);
     // Three places in llms.txt name the page: its own line, and the address and the name in the FAQ answer.
-    assert.ok(today.llms.slice(faqAt).includes("are at grillyour.ai/how-we-test/ (How Grill tests its judge)."));
+    assert.ok(today.llms.slice(faqAt).includes("The counts at grillyour.ai/how-we-test/ (How Grill tests its judge) are from"));
   });
 
   // Why the built FAQ is checked above and not in scripts/faq.test.mjs. That file builds into

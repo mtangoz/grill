@@ -1,7 +1,7 @@
 /**
  * Weekly counts that are not users. Paid-intent is views and Notify me clicks while paid
  * plans are off. Free-to-paid is accounts that reached a paid checkout, once each.
- * Waitlist is sign-ups. Founding members are how many of the 100 numbers are assigned. Start views and tagged /start?ref= counts are top-of-funnel, not users.
+ * Waitlist is sign-ups. Founding members are how many of the 100 numbers are assigned. Start views and tagged /start?ref= and /?ref= counts are top-of-funnel, not users.
  * Connect attempts and signed-in connects are MCP initialize calls between /start and a grill. They are not users.
  * The keys are the same strings the writers use. This file does not
  * import those writers, so the report can ship on its own.
@@ -31,7 +31,10 @@ export const START_VIEWS_KEY = "grill:metric:start_views";
 /** Same strings as hostedCore. An initialize with no sign-in, then one with a sign-in. */
 export const MCP_CONNECT_KEY = "grill:metric:mcp_connect";
 export const MCP_SIGNED_IN_KEY = "grill:metric:mcp_signed_in";
-/** Fixed channel labels for /start?ref=. No SCAN. Unknown tags stay unread. */
+/**
+ * Fixed channel labels for /start?ref= and /?ref=, always read and always listed first, in this
+ * order. Any other label with a count is found by one bounded SCAN and listed after them.
+ */
 export const START_REF_LABELS = Object.freeze([
   "home",
   "askgrill",
@@ -50,6 +53,48 @@ export const START_REF_LABELS = Object.freeze([
   "lobehub",
   "cursordir",
 ]);
+
+const START_REF_PREFIX = "grill:metric:start_ref:";
+/**
+ * Bounds of the SCAN that finds labels off the fixed list: the pattern, the keys the store looks
+ * at per call, the most calls, and the most labels read. A cap that is hit is printed.
+ */
+export const START_REF_SCAN = Object.freeze({ match: `${START_REF_PREFIX}*`, count: 1000, maxCalls: 100, maxLabels: 100 });
+const SCAN_NOTES = Object.freeze({
+  capped: " (label scan capped: some labels not read)",
+  failed: " (label scan failed: only the fixed labels read)",
+});
+
+/**
+ * True for a label the writers make: the same rule as normalizeRef in api/_start.mjs, applied
+ * to a key as stored. A key in capitals or with any other character is not a label.
+ */
+export function isRefLabel(label) {
+  return typeof label === "string" && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(label);
+}
+
+/**
+ * Labels off the fixed list that have a start_ref key, sorted. The scan stops after
+ * maxCalls calls, or once it holds more than maxLabels labels, and then says it was capped.
+ */
+export async function scanStartRefLabels(command, limits = START_REF_SCAN) {
+  const found = new Set();
+  const done = (state) => ({ labels: [...found].sort().slice(0, limits.maxLabels), state });
+  let cursor = "0";
+  for (let calls = 0; calls < limits.maxCalls; calls += 1) {
+    const reply = await command(["SCAN", cursor, "MATCH", limits.match, "COUNT", String(limits.count)]);
+    if (!Array.isArray(reply) || !Array.isArray(reply[1])) throw new Error("unexpected SCAN reply");
+    for (const key of reply[1]) {
+      const label = String(key).startsWith(START_REF_PREFIX) ? String(key).slice(START_REF_PREFIX.length) : "";
+      if (isRefLabel(label) && !START_REF_LABELS.includes(label)) found.add(label);
+    }
+    if (found.size > limits.maxLabels) return done("capped");
+    cursor = String(reply[0] ?? "0");
+    if (cursor === "0") return done("complete");
+  }
+  return done("capped");
+}
+
 /**
  * Installed tools that opted in to the usage ping and sent one, once per install. A number only.
  * api/_ping.mjs adds to it only while GRILL_PING_PEPPER is set, so 0 can mean "not set".
@@ -84,6 +129,16 @@ export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, 
     signupRefs[label] = await n(`grill:metric:signup_ref:${label}`);
     firstGrillRefs[label] = await n(`grill:metric:first_grill_ref:${label}`);
   }
+  // A label off the fixed list is listed only with a count. Its sign-ups and first grills are read
+  // too: the cookie carries any valid label, so those counts exist for it as well.
+  const scan = await scanStartRefLabels(command).catch(() => ({ labels: [], state: "failed" }));
+  for (const label of scan.labels) {
+    const starts = await n(`grill:metric:start_ref:${label}`);
+    if (starts <= 0) continue;
+    startRefs[label] = starts;
+    signupRefs[label] = await n(`grill:metric:signup_ref:${label}`);
+    firstGrillRefs[label] = await n(`grill:metric:first_grill_ref:${label}`);
+  }
   return {
     label: "Weekly metrics",
     // The UTC day of this reading, so two lines in metrics.jsonl can be told apart.
@@ -97,6 +152,7 @@ export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, 
     founding: await n(FOUNDING_COUNT_KEY),
     startViews: await n(START_VIEWS_KEY),
     startRefs,
+    startRefScan: scan.state,
     signupRefs,
     firstGrillRefs,
     connectAttempts: await n(MCP_CONNECT_KEY),
@@ -118,19 +174,22 @@ function foundingShown(report) {
   return Math.min(100, n);
 }
 
-/** Channel tags with a non-zero count, for one weekly line. */
+/** Channel tags with a non-zero count, for one weekly line: the fixed labels in order, then the rest sorted. */
 export function labeledRefLine(title, counts) {
+  const others = Object.keys(counts ?? {})
+    .filter((label) => isRefLabel(label) && !START_REF_LABELS.includes(label))
+    .sort();
   const parts = [];
-  for (const label of START_REF_LABELS) {
+  for (const label of [...START_REF_LABELS, ...others]) {
     const n = Math.floor(Number(counts?.[label]) || 0);
     if (n > 0) parts.push(`${label} ${n}`);
   }
   return parts.length ? `${title}: ${parts.join(" · ")}` : `${title}: none`;
 }
 
-/** Channel tags with a non-zero count, for the weekly line. */
-export function startRefLine(startRefs) {
-  return labeledRefLine("start refs", startRefs);
+/** Channel tags with a non-zero count, for the weekly line, and a short note when the label scan was capped or failed. */
+export function startRefLine(startRefs, scanState) {
+  return `${labeledRefLine("start refs", startRefs)}${Object.hasOwn(SCAN_NOTES, scanState) ? SCAN_NOTES[scanState] : ""}`;
 }
 
 /** The lines a person reads. The JSON line is the same numbers, for metrics.jsonl. */
@@ -143,7 +202,7 @@ export function weeklyMetricLines(report) {
     `waitlist: ${report.waitlist ?? 0}`,
     `founding members: ${foundingShown(report)}/100`,
     `start views: ${report.startViews ?? 0}`,
-    startRefLine(report.startRefs),
+    startRefLine(report.startRefs, report.startRefScan),
     labeledRefLine("signup refs", report.signupRefs),
     labeledRefLine("first grills", report.firstGrillRefs),
     `connect attempts: ${report.connectAttempts ?? 0}`,
