@@ -2,6 +2,7 @@
 
 | Date | Change |
 | --- | --- |
+| 2026-12-04 | Small text fixes from a presentation review. The records paragraph says the Monday email covers choices you saved and look-backs that are due, which is when it is sent. The README's first paragraph no longer holds lines written for an assistant; the run-note rule moved further down, for assistants. With records off, a stated choice gets a plain answer that it was not kept and where to turn records on, not an error. The homepage and /start privacy line links to /privacy/, not /terms; its words are unchanged. The judge prompt is unchanged. |
 | 2026-12-01 | /.well-known/mcp/server-card.json serves a static card for MCP scanners such as Smithery: the name grill, the title Grill and version 0.2.0, as hosted /mcp reports them on initialize, the endpoint https://grillyour.ai/mcp, and OAuth sign-in. It is application/json from the static build, with no auth and no redirect. /mcp and OAuth discovery are unchanged. The judge prompt is unchanged. |
 | 2026-12-01 | README lists the Grok app (grok.com) custom connector as not verified, you can try it, with xAI's steps (docs.grok.com/grok/connectors). Grok Bot stays the verified Grok route; /start is unchanged until a real add-and-grill passes. |
 | 2026-12-01 | Gemini setup copy says History on, not Keep Activity on, matching Google's help page for custom connected apps (support.google.com/gemini/answer/17209137). README and FAQ only. Connector status unchanged: not verified. |

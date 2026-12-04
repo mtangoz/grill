@@ -600,9 +600,9 @@ describe("the once-only line and the links that point at /data-flow/", () => {
     assert.equal((readme.match(/data-flow/g) ?? []).length, 2, "the link's words and its address, once");
   });
 
-  it("gives the home page's privacy line the anchor the old link named, and leaves both privacy lines as they were", () => {
+  it("gives the home page's privacy line the anchor the old link named, links it to /privacy/, and leaves both privacy lines as they were", () => {
     const page = read("site/page.html");
-    assert.ok(page.includes(`<p class="privacy" id="privacy"><a href="/terms">${PRIVACY_LINE}</a></p>`));
+    assert.ok(page.includes(`<p class="privacy" id="privacy"><a href="/privacy/">${PRIVACY_LINE}</a></p>`));
     assert.equal((page.match(/id="privacy"/g) ?? []).length, 1);
     assert.equal(
       RUN_PRIVACY_LINE,

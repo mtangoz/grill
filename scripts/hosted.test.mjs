@@ -296,6 +296,28 @@ describe("hosted Grill", { concurrency: false }, () => {
     }
   });
 
+  it("with records off, a stated choice gets a plain answer, not an error", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const ctx = world();
+      const deps = judgeDeps(fake);
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      const skip = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "grill", arguments: { subject: "Decision: skip the record.", keep_records: false, quality_check: false } } };
+      await postMcp(ctx, skip, { token, deps });
+      const decided = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grill_decided", arguments: { decided: "do it" } } };
+      const { json } = await postMcp(ctx, decided, { token, deps });
+      const result = json.result;
+      assert.notEqual(result.isError, true);
+      assert.equal(
+        result.content[0].text,
+        "Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at https://grillyour.ai/account.",
+      );
+      assert.equal(ctx.memory.command(["ZRANGE", `grill:hosted:records:${personOf(ctx)}`, "0", "-1"]).length, 0);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("an account made before Grill IDs is found again after the switch, through its starter-credit claim", async () => {
     const ctx = world();
     const emailHash = createHash("sha256").update("invitee@example.com").digest("hex");

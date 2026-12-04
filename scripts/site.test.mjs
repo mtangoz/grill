@@ -122,7 +122,7 @@ describe("site/page.html", () => {
     assert.ok(privacyPage.includes(tool));
     assert.ok(privacyPage.includes(launch));
     const PRIVACY_LINE = "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.";
-    assert.ok(page.includes(`<a href="/terms">${PRIVACY_LINE}</a>`), "the home page states the privacy line, linked to /terms");
+    assert.ok(page.includes(`<a href="/privacy/">${PRIVACY_LINE}</a>`), "the home page states the privacy line, linked to /privacy/");
     assert.doesNotMatch(page, /Nothing kept unless you choose/);
     assert.doesNotMatch(page, /keeps nothing/i);
     assert.doesNotMatch(page, /keeps none of your decisions/);
@@ -236,7 +236,7 @@ describe("site/page.html", () => {
     assert.doesNotMatch(page, /\b\d+\s+minutes?\b|a few clicks/i);
     assert.doesNotMatch(page, /Grill doesn't (see|keep)|Grill does not (see|keep)/i);
     const privacyLine = "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.";
-    assert.ok(page.includes(`<a href="/terms">${privacyLine}</a>`));
+    assert.ok(page.includes(`<a href="/privacy/">${privacyLine}</a>`));
   });
 
   it("defines its colours as tokens for light, dark-by-system and dark-by-choice", () => {
@@ -897,7 +897,7 @@ describe("the /start page", () => {
     assert.deepEqual(github, [PROMPT_LINK]);
     assert.doesNotMatch(start, /chatgpt\.com\/gpts|plugin directory|directory listing/i);
     assert.doesNotMatch(start, /<style/i);
-    assert.ok(start.includes(`<a href="/terms">${PRIVACY_LINE}</a>`));
+    assert.ok(start.includes(`<a href="/privacy/">${PRIVACY_LINE}</a>`));
     assert.doesNotMatch(start, /Nothing kept unless you choose|keeps nothing/i);
     const scripts = start.match(/<script\b/gi) ?? [];
     assert.equal(scripts.length, 1);
@@ -1799,7 +1799,7 @@ describe("markdown for agents", () => {
       assert.equal(start.includes("You hit the invite wall"), false);
       assert.ok(start.includes("Grill this: ChatGPT says I should move our launch up two weeks to beat a competitor. Should I tell my boss we can do it?"));
       assert.ok(start.includes("https://grillyour.ai/mcp"));
-      assert.ok(start.includes("https://grillyour.ai/terms"));
+      assert.ok(start.includes("https://grillyour.ai/privacy/"));
       assert.ok(start.includes("Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us."));
       const privacy = readFileSync(twinPath("https://grillyour.ai/privacy/"), "utf8");
       for (const line of [

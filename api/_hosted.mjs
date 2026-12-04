@@ -2530,7 +2530,7 @@ function matchesRef(item, ref) {
 }
 
 async function callDecided(args, account, deps) {
-  if (account.records !== "keep") return toolText("Decision records are off for this account, so there is nowhere to add that.", true);
+  if (account.records !== "keep") return toolText(`Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at ${SHARE_HOME}account.`);
   const decided = typeof args.decided === "string" ? args.decided.replace(/\s+/g, " ").trim() : "";
   if (!decided) return toolText("Add the decided line only in the person's own words. Grill will not invent one.", true);
   const confidence = typeof args.confidence === "string" ? args.confidence.replace(/\s+/g, " ").trim() : "";
