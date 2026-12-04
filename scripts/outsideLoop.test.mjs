@@ -15,6 +15,7 @@ import {
   NOT_TESTED,
   OUTSIDE_APPS,
   OUTSIDE_KEYS,
+  FIRST_CHOICE_LIVE_KEY,
   OUTSIDE_LIVE_KEY,
   OUTSIDE_PREFIX,
   OUTSIDE_SEEN_KEY,
@@ -577,7 +578,8 @@ describe("outside loop readout: what it prints", () => {
       firstGrills: ["2026-11-21", "2", "2026-11-25", "1", "2026-12-10", "4"],
       firstGrillApp: { claude: "4", chatgpt: "2", other: "1", "not-an-app": "9" },
       cameBack: { "2026-11-21": 1, "2026-12-10": 2 },
-      firstChoice: { "2026-11-21": 2, "2026-12-10": 3 },
+      firstChoice: { "2026-11-21": 2, "2026-11-25": 1, "2026-12-10": 3 },
+      firstChoiceLive: "2026-11-25",
       recordsOn: { "2026-11-21": 3, "2026-12-10": 2 },
       recordsOff: { "2026-11-25": 2 },
       choices: { "2026-11-22": 4, "2026-12-11": 5 },
@@ -594,7 +596,7 @@ describe("outside loop readout: what it prints", () => {
       "Outside people who grilled: 7",
       "First grilled 14 or more days ago: 3",
       "Of those, came back: 1 of 3",
-      "Of those, saved a first choice within 14 days: 2 of 3",
+      "First grilled on or after 2026-11-25 and 14 or more days ago, saved a first choice within 14 days: 1 of 1",
       "Records question: yes 5, no 2",
       "Choices logged: 9",
       "First grills by app: claude 4 · chatgpt 2 · other 1",
@@ -745,8 +747,8 @@ describe("outside loop readout: the script", () => {
         seen,
       ),
     });
-    assert.deepEqual(seen, [...Object.values(OUTSIDE_KEYS).map((key) => ["HGETALL", key]), ["GET", OUTSIDE_LIVE_KEY], ["GET", OUTSIDE_SEEN_KEY]]);
-    assert.equal(seen.length, 13);
+    assert.deepEqual(seen, [...Object.values(OUTSIDE_KEYS).map((key) => ["HGETALL", key]), ["GET", OUTSIDE_LIVE_KEY], ["GET", OUTSIDE_SEEN_KEY], ["GET", FIRST_CHOICE_LIVE_KEY]]);
+    assert.equal(seen.length, 14);
     assert.deepEqual(lines.slice(0, 10), [
       "Outside loop readout (UTC day 2026-12-20)",
       "Counting since: 2026-11-20",
@@ -754,7 +756,7 @@ describe("outside loop readout: the script", () => {
       "Outside people who grilled: 6",
       "First grilled 14 or more days ago: 2",
       "Of those, came back: 1 of 2",
-      "Of those, saved a first choice within 14 days: 0 of 2",
+      "Saved a first choice within 14 days: not counted yet",
       "Records question: yes 4, no 0",
       "Choices logged: 3",
       "First grills by app: claude 5 · cursor 1",
@@ -763,7 +765,7 @@ describe("outside loop readout: the script", () => {
     assert.equal(lineOf(lines, "Cohort people:"), "Cohort people: 2");
     // Every key the reader asks for is one the writers use.
     const raw = await readOutsideCounters(async ([op, key]) => (op === "GET" ? key : [key, "1"]));
-    assert.deepEqual(Object.keys(raw).sort(), [...Object.keys(OUTSIDE_KEYS), "live", "seen"].sort());
+    assert.deepEqual(Object.keys(raw).sort(), [...Object.keys(OUTSIDE_KEYS), "live", "seen", "firstChoiceLive"].sort());
     assert.equal(raw.seen, OUTSIDE_SEEN_KEY);
   });
 

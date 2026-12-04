@@ -226,6 +226,7 @@ import {
   storeFeedback,
 } from "../scripts/feedbackCore.mjs";
 import {
+  FIRST_CHOICE_LIVE_KEY,
   OUTSIDE_LIVE_KEY,
   OUTSIDE_SEEN_KEY,
   cameBackOps,
@@ -631,6 +632,7 @@ async function outsideGate(account, deps) {
   if (!outsideLiveNoted) {
     try {
       await redis(deps, ["SET", OUTSIDE_LIVE_KEY, today, "NX"]);
+      await redis(deps, ["SET", FIRST_CHOICE_LIVE_KEY, today, "NX"]);
       outsideLiveNoted = true;
     } catch {
       // Tried again on the next event. A missed mark does not stop the count.

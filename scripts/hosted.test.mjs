@@ -73,7 +73,7 @@ import {
 import { testSigningKey } from "./testSigningKey.mjs";
 import { lookBack, parseRecords, recordBlock, sourceAppLabel } from "./reflection.mjs";
 import { readFeedbackRecords } from "./feedbackCore.mjs";
-import { OUTSIDE_KEYS, OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, SEEN_STALE_DAYS, hashFields } from "./outsideLoopCore.mjs";
+import { FIRST_CHOICE_LIVE_KEY, OUTSIDE_KEYS, OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, SEEN_STALE_DAYS, hashFields } from "./outsideLoopCore.mjs";
 import { outsideLoopLines } from "./outside-loop.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -4673,6 +4673,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
       // counting is on, and each day an event was handled with it set, so the readout can show the last one.
       assert.deepEqual(outsideWrites(ctx), [
         ["SET", OUTSIDE_LIVE_KEY, "2026-01-01", "NX"],
+        ["SET", FIRST_CHOICE_LIVE_KEY, "2026-01-01", "NX"],
         ["SET", OUTSIDE_SEEN_KEY, "2026-01-01"],
         ["SET", OUTSIDE_SEEN_KEY, "2026-01-02"],
       ]);
@@ -4987,6 +4988,6 @@ describe("outside counters, written when the event happens", { concurrency: fals
     assert.doesNotMatch(counters, /One more key holds/);
     for (const text of [setting, notes, counters]) assert.doesNotMatch(text, /[–—]/);
     // Both keys sit under the prefix that row names.
-    for (const key of [OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY]) assert.ok(key.startsWith("grill:metric:outside:"), key);
+    for (const key of [OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, FIRST_CHOICE_LIVE_KEY]) assert.ok(key.startsWith("grill:metric:outside:"), key);
   });
 });

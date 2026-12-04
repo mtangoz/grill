@@ -38,6 +38,13 @@ export const OUTSIDE_KEYS = Object.freeze({
 export const OUTSIDE_LIVE_KEY = `${OUTSIDE_PREFIX}live`;
 
 /**
+ * A plain string: the UTC day the first-choice counter began. Someone who first grilled before
+ * it began may have saved their first choice before it could be counted, so the readout reads
+ * first choices only for people who first grilled on or after this day.
+ */
+export const FIRST_CHOICE_LIVE_KEY = `${OUTSIDE_PREFIX}first_choice_live`;
+
+/**
  * A plain string: the last UTC day the server handled an event with the internal list set.
  * The readout runs away from the server and cannot see the list. If the list is unset later,
  * counting stops without a trace in the counters. This day stops moving too, and that shows.
@@ -416,6 +423,7 @@ export function outsideReading(raw = {}, today) {
   const apps = hashCounts(raw.firstGrillApp);
   const byApp = OUTSIDE_APPS.map((app) => [app, apps[app] || 0]).filter(([, n]) => n > 0);
   const live = isDay(raw.live) ? raw.live : "";
+  const firstChoiceSince = isDay(raw.firstChoiceLive) ? raw.firstChoiceLive : "";
   const seen = isDay(raw.seen) ? raw.seen : "";
   const seenAge = seen ? Math.round((dayStart(today) - dayStart(seen)) / DAY_MS) : null;
   const anything = Object.values(counters).some((hash) => total(hash) > 0) || byApp.length > 0;
@@ -434,7 +442,15 @@ export function outsideReading(raw = {}, today) {
     grilledOld,
     // A missed write must not show more people back than people who started.
     cameBackOld: Math.min(total(counters.cameBack, oldEnough), grilledOld),
-    firstChoiceOld: Math.min(total(counters.firstChoice, oldEnough), grilledOld),
+    firstChoiceSince,
+    // Only people who first grilled once this counter had begun, and at least 14 days ago.
+    grilledSinceOld: firstChoiceSince ? total(counters.firstGrills, (day) => day >= firstChoiceSince && oldEnough(day)) : 0,
+    firstChoiceOld: firstChoiceSince
+      ? Math.min(
+          total(counters.firstChoice, (day) => day >= firstChoiceSince && oldEnough(day)),
+          total(counters.firstGrills, (day) => day >= firstChoiceSince && oldEnough(day)),
+        )
+      : 0,
     recordsOn: total(counters.recordsOn),
     recordsOff: total(counters.recordsOff),
     choices: total(counters.choices),
@@ -522,7 +538,9 @@ export function outsideLines(reading) {
     `Outside people who grilled: ${reading.grilled}`,
     `First grilled ${CAME_BACK_AGE_DAYS} or more days ago: ${reading.grilledOld}`,
     `Of those, came back: ${reading.cameBackOld} of ${reading.grilledOld}`,
-    `Of those, saved a first choice within ${FIRST_CHOICE_WITHIN_DAYS} days: ${reading.firstChoiceOld} of ${reading.grilledOld}`,
+    reading.firstChoiceSince
+      ? `First grilled on or after ${reading.firstChoiceSince} and ${CAME_BACK_AGE_DAYS} or more days ago, saved a first choice within ${FIRST_CHOICE_WITHIN_DAYS} days: ${reading.firstChoiceOld} of ${reading.grilledSinceOld}`
+      : "Saved a first choice within 14 days: not counted yet",
     `Records question: yes ${reading.recordsOn}, no ${reading.recordsOff}`,
     `Choices logged: ${reading.choices}`,
     `First grills by app: ${apps}`,
