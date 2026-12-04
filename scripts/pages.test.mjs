@@ -1298,7 +1298,8 @@ describe("a grill that is waiting for a choice", () => {
       assert.equal((await exportedRows(ctx, JAN)).length, 1);
       // Nothing is left for a later choice to pick up.
       const late = await chat(ctx, fake, "grill_decided", { decided: "Hire the contractor." }, JAN);
-      assert.equal(late.isError, true);
+      assert.match(late.text, /^Decision records are off for this account, so Grill did not keep that choice\./);
+      assert.equal((await exportedRows(ctx, JAN)).length, 1, "the late choice is not saved");
     } finally {
       await fake.close();
     }

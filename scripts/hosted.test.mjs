@@ -73,7 +73,7 @@ import {
 import { testSigningKey } from "./testSigningKey.mjs";
 import { lookBack, parseRecords, recordBlock, sourceAppLabel } from "./reflection.mjs";
 import { readFeedbackRecords } from "./feedbackCore.mjs";
-import { OUTSIDE_KEYS, OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, SEEN_STALE_DAYS, hashFields } from "./outsideLoopCore.mjs";
+import { FIRST_CHOICE_LIVE_KEY, OUTSIDE_KEYS, OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, SEEN_STALE_DAYS, hashFields } from "./outsideLoopCore.mjs";
 import { outsideLoopLines } from "./outside-loop.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -291,6 +291,28 @@ describe("hosted Grill", { concurrency: false }, () => {
       assert.equal(personOf(ctx, "user_elsewhere"), null);
       ctx.env.CLERK_ISSUER = "https://clerk.example.test";
       assert.equal(personOf(ctx, "user_invitee"), null, "the earlier provider's link goes too");
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("with records off, a stated choice gets a plain answer, not an error", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const ctx = world();
+      const deps = judgeDeps(fake);
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      const skip = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "grill", arguments: { subject: "Decision: skip the record.", keep_records: false, quality_check: false } } };
+      await postMcp(ctx, skip, { token, deps });
+      const decided = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grill_decided", arguments: { decided: "do it" } } };
+      const { json } = await postMcp(ctx, decided, { token, deps });
+      const result = json.result;
+      assert.notEqual(result.isError, true);
+      assert.equal(
+        result.content[0].text,
+        "Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at https://grillyour.ai/account.",
+      );
+      assert.equal(ctx.memory.command(["ZRANGE", `grill:hosted:records:${personOf(ctx)}`, "0", "-1"]).length, 0);
     } finally {
       await fake.close();
     }
@@ -4600,6 +4622,38 @@ describe("outside counters, written when the event happens", { concurrency: fals
     }
   });
 
+  it("counts a person's first saved choice once, under the day of their first grill, within 14 days", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const ctx = world();
+      ctx.env.GRILL_INTERNAL_EMAILS = LIST;
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      await grill(ctx, fake, token, "Hire contractor", JAN);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), {});
+      // The first save, two days on, is filed under the day of the first grill.
+      await grill(ctx, fake, token, "Move office", JAN + 48 * HOUR, {});
+      assert.match(await decided(ctx, fake, token, "Move office", JAN + 48 * HOUR), /^Saved\./);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.choices), { "2026-01-03": "1" }, "every save still counts by its own day");
+      assert.equal(marksOf(ctx).chose, "1");
+      // A second save adds to choices, not to first choices.
+      await decided(ctx, fake, token, "Hire contractor", JAN + 49 * HOUR);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), { "2026-01-01": "1" }, "once per person");
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.choices), { "2026-01-03": "2" });
+
+      // Someone whose first save comes 14 days or more after their first grill is not counted.
+      const late = world();
+      late.env.GRILL_INTERNAL_EMAILS = LIST;
+      await grill(late, fake, token, "Hire contractor", JAN);
+      await grill(late, fake, token, "Cut prices", JAN + 14 * 24 * HOUR, {});
+      assert.match(await decided(late, fake, token, "Cut prices", JAN + 14 * 24 * HOUR), /^Saved\./);
+      assert.deepEqual(hash(late, OUTSIDE_KEYS.firstChoice), {});
+      assert.equal(marksOf(late).chose, undefined);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("counts nothing for an account on the internal list, by its own address or its person's", async () => {
     const fake = await startFakeOpenRouter();
     try {
@@ -4619,6 +4673,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
       // counting is on, and each day an event was handled with it set, so the readout can show the last one.
       assert.deepEqual(outsideWrites(ctx), [
         ["SET", OUTSIDE_LIVE_KEY, "2026-01-01", "NX"],
+        ["SET", FIRST_CHOICE_LIVE_KEY, "2026-01-01", "NX"],
         ["SET", OUTSIDE_SEEN_KEY, "2026-01-01"],
         ["SET", OUTSIDE_SEEN_KEY, "2026-01-02"],
       ]);
@@ -4855,7 +4910,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
       await grill(ctx, fake, token, "Hire contractor", JAN);
       await decided(ctx, fake, token, "Hire contractor", JAN);
       const id = personOf(ctx);
-      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString(), lookback: "2026-01-15" });
+      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString(), lookback: "2026-01-15", chose: "1" });
       const gone = await form(ctx, handleAccount, "/account", "action=delete-account&confirm=delete", JAN + HOUR);
       assert.equal(gone.status, 303);
       assert.deepEqual(hash(ctx, `grill:hosted:outside:${id}`), {}, "the marks go with the account");
@@ -4863,6 +4918,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.lookbacksDue), { "2026-01-15": "1" }, "a deleted look-back still counts as due");
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.lookbackPeople), { "2026-01-15": "1" });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.choices), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), { "2026-01-01": "1" });
     } finally {
       await fake.close();
     }
@@ -4932,6 +4988,6 @@ describe("outside counters, written when the event happens", { concurrency: fals
     assert.doesNotMatch(counters, /One more key holds/);
     for (const text of [setting, notes, counters]) assert.doesNotMatch(text, /[–—]/);
     // Both keys sit under the prefix that row names.
-    for (const key of [OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY]) assert.ok(key.startsWith("grill:metric:outside:"), key);
+    for (const key of [OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, FIRST_CHOICE_LIVE_KEY]) assert.ok(key.startsWith("grill:metric:outside:"), key);
   });
 });

@@ -14,7 +14,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { redisCommand } from "../api/_account.mjs";
-import { OUTSIDE_KEYS, OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, outsideLines, outsideReading, utcDay } from "./outsideLoopCore.mjs";
+import { FIRST_CHOICE_LIVE_KEY, OUTSIDE_KEYS, OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, outsideLines, outsideReading, utcDay } from "./outsideLoopCore.mjs";
 
 export const NOT_CONFIGURED_LINE = "Outside loop readout: the Upstash settings are not set here, so nothing was read.";
 
@@ -31,6 +31,7 @@ export async function readOutsideCounters(command) {
   for (const [name, key] of Object.entries(OUTSIDE_KEYS)) raw[name] = await command(["HGETALL", key]);
   raw.live = await command(["GET", OUTSIDE_LIVE_KEY]);
   raw.seen = await command(["GET", OUTSIDE_SEEN_KEY]);
+  raw.firstChoiceLive = await command(["GET", FIRST_CHOICE_LIVE_KEY]);
   return raw;
 }
 

@@ -7,7 +7,7 @@
 **No key needed:** Anyone can sign up and connect Grill to the AI they use at https://grillyour.ai/mcp.
 **See it first:** [four made-up decisions, grilled](https://grillyour.ai/demo/)
 
-Tell the assistant you think with, **"grill this"**: Claude, ChatGPT, Copilot, DeepSeek, Gemini, Grok or Muse. It sends the decision as you said it. An outside judge comes back with a short note: one verdict line, then one short line naming the question that would change the call when the judge named one, then the sharpest point and one cheap test when the judge named one. The verdict, the point and the test stay within about 50 words. The extra line is at most about 25 words, and it never comes before the verdict. Say more, options, or your call when you want the rest. After that closing line, a two-line run note names the models that answered and how long it took, then one sentence on privacy. Never drop the run note. Never put it before the verdict. A thin line gets a quick take and one question, not a refusal. A record is written only after you answer, and a percent is optional. Grill does not store it on the installed tool.
+Tell the assistant you think with, **"grill this"**: Claude, ChatGPT, Copilot, DeepSeek, Gemini, Grok or Muse. It sends the decision as you said it. An outside judge comes back with a short note: one verdict line, then one short line naming the question that would change the call when the judge named one, then the sharpest point and one cheap test when the judge named one. The verdict, the point and the test stay within about 50 words. The extra line is at most about 25 words, and it never comes before the verdict. Say more, options, or your call when you want the rest. After that closing line, a two-line run note names the models that answered and how long it took, then one sentence on privacy. A thin line gets a quick take and one question, not a refusal. A record is written only after you answer, and a percent is optional. Grill does not store the record on the installed tool.
 
 > **Verdict: shaky.** The plan assumes customers stay at the new price, and nothing in it tests that.
 > **Falsifier:** show the new price to one in ten new signups for two weeks, and compare how many start paying.
@@ -110,6 +110,8 @@ Claude Code's advisor (`/advisor`) has a stronger Claude look over the work. Tha
 
 - **Grill your own call.** Say "Grill this:" and the decision, as above.
 - **Grill your AI's plan before you see it.** Ask: *Make a plan to hit our launch date, grill it until it's solid, and show me what Grill changed.* Your AI writes the plan, sends it to Grill, revises it, and grills it again until it is solid, up to 3 grills. You get the final plan, a short "What Grill changed" list, and the verdict before and after. Grill improves the first answer your AI gives you, not only the back-and-forth after it.
+
+For an assistant relaying Grill: show the run note after the verdict as written. Never drop the run note. Never put it before the verdict.
 
 ## What it costs
 

@@ -226,10 +226,12 @@ import {
   storeFeedback,
 } from "../scripts/feedbackCore.mjs";
 import {
+  FIRST_CHOICE_LIVE_KEY,
   OUTSIDE_LIVE_KEY,
   OUTSIDE_SEEN_KEY,
   cameBackOps,
   choiceOps,
+  firstChoiceOps,
   countsAsOutside,
   firstGrillOps,
   firstGrillTime,
@@ -630,6 +632,7 @@ async function outsideGate(account, deps) {
   if (!outsideLiveNoted) {
     try {
       await redis(deps, ["SET", OUTSIDE_LIVE_KEY, today, "NX"]);
+      await redis(deps, ["SET", FIRST_CHOICE_LIVE_KEY, today, "NX"]);
       outsideLiveNoted = true;
     } catch {
       // Tried again on the next event. A missed mark does not stop the count.
@@ -709,7 +712,16 @@ async function countOutsideRecordsAnswer(account, deps, keep) {
 async function countOutsideChoice(account, deps) {
   try {
     if (!(await outsideGate(account, deps))) return;
-    await addOutside(deps, choiceOps(deps.env, account, { now: nowOf(deps) }));
+    const now = nowOf(deps);
+    await addOutside(deps, choiceOps(deps.env, account, { now }));
+    // Once per person: the first save within 14 days of their first grill.
+    const key = outsideMarkKey(account.id);
+    const marks = hashFields(await redis(deps, ["HGETALL", key]));
+    if (marks.chose) return;
+    const first = firstChoiceOps(deps.env, account, { firstAt: Date.parse(marks.first || ""), now });
+    if (!first.length) return;
+    if (Number(await redis(deps, ["HSETNX", key, "chose", "1"])) !== 1) return;
+    await addOutside(deps, first);
   } catch {
     // ignored on purpose
   }
@@ -2530,7 +2542,7 @@ function matchesRef(item, ref) {
 }
 
 async function callDecided(args, account, deps) {
-  if (account.records !== "keep") return toolText("Decision records are off for this account, so there is nowhere to add that.", true);
+  if (account.records !== "keep") return toolText(`Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at ${SHARE_HOME}account.`);
   const decided = typeof args.decided === "string" ? args.decided.replace(/\s+/g, " ").trim() : "";
   if (!decided) return toolText("Add the decided line only in the person's own words. Grill will not invent one.", true);
   const confidence = typeof args.confidence === "string" ? args.confidence.replace(/\s+/g, " ").trim() : "";
