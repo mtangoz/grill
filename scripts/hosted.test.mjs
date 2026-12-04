@@ -4622,6 +4622,38 @@ describe("outside counters, written when the event happens", { concurrency: fals
     }
   });
 
+  it("counts a person's first saved choice once, under the day of their first grill, within 14 days", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const ctx = world();
+      ctx.env.GRILL_INTERNAL_EMAILS = LIST;
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      await grill(ctx, fake, token, "Hire contractor", JAN);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), {});
+      // The first save, two days on, is filed under the day of the first grill.
+      await grill(ctx, fake, token, "Move office", JAN + 48 * HOUR, {});
+      assert.match(await decided(ctx, fake, token, "Move office", JAN + 48 * HOUR), /^Saved\./);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.choices), { "2026-01-03": "1" }, "every save still counts by its own day");
+      assert.equal(marksOf(ctx).chose, "1");
+      // A second save adds to choices, not to first choices.
+      await decided(ctx, fake, token, "Hire contractor", JAN + 49 * HOUR);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), { "2026-01-01": "1" }, "once per person");
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.choices), { "2026-01-03": "2" });
+
+      // Someone whose first save comes 14 days or more after their first grill is not counted.
+      const late = world();
+      late.env.GRILL_INTERNAL_EMAILS = LIST;
+      await grill(late, fake, token, "Hire contractor", JAN);
+      await grill(late, fake, token, "Cut prices", JAN + 14 * 24 * HOUR, {});
+      assert.match(await decided(late, fake, token, "Cut prices", JAN + 14 * 24 * HOUR), /^Saved\./);
+      assert.deepEqual(hash(late, OUTSIDE_KEYS.firstChoice), {});
+      assert.equal(marksOf(late).chose, undefined);
+    } finally {
+      await fake.close();
+    }
+  });
+
   it("counts nothing for an account on the internal list, by its own address or its person's", async () => {
     const fake = await startFakeOpenRouter();
     try {
@@ -4877,7 +4909,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
       await grill(ctx, fake, token, "Hire contractor", JAN);
       await decided(ctx, fake, token, "Hire contractor", JAN);
       const id = personOf(ctx);
-      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString(), lookback: "2026-01-15" });
+      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString(), lookback: "2026-01-15", chose: "1" });
       const gone = await form(ctx, handleAccount, "/account", "action=delete-account&confirm=delete", JAN + HOUR);
       assert.equal(gone.status, 303);
       assert.deepEqual(hash(ctx, `grill:hosted:outside:${id}`), {}, "the marks go with the account");
@@ -4885,6 +4917,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.lookbacksDue), { "2026-01-15": "1" }, "a deleted look-back still counts as due");
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.lookbackPeople), { "2026-01-15": "1" });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.choices), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstChoice), { "2026-01-01": "1" });
     } finally {
       await fake.close();
     }

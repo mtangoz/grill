@@ -24,6 +24,7 @@ export const OUTSIDE_KEYS = Object.freeze({
   firstGrills: `${OUTSIDE_PREFIX}first_grills`,
   firstGrillApp: `${OUTSIDE_PREFIX}first_grill_app`,
   cameBack: `${OUTSIDE_PREFIX}came_back`,
+  firstChoice: `${OUTSIDE_PREFIX}first_choice`,
   recordsOn: `${OUTSIDE_PREFIX}records_on`,
   recordsOff: `${OUTSIDE_PREFIX}records_off`,
   choices: `${OUTSIDE_PREFIX}choices`,
@@ -63,6 +64,8 @@ export const DONE_SHORT_DAYS = 7;
 export const BACKSTOP_DAY = "2027-02-28";
 export const LAST_EMAIL_DAY = "2027-01-25";
 export const CAME_BACK_AGE_DAYS = 14;
+/** A first saved choice counts when it comes this many days or fewer after the first grill. */
+export const FIRST_CHOICE_WITHIN_DAYS = 14;
 
 export const NOT_COUNTED_LINE = "not counted: internal list not set";
 export const NOT_TESTED = "not tested: the constraint is reach";
@@ -163,6 +166,17 @@ export function recordsAnswerOps(env, account, { keep, now }) {
 export function choiceOps(env, account, { now }) {
   if (!countsAsOutside(account, env)) return [];
   return [[OUTSIDE_KEYS.choices, utcDay(now), 1]];
+}
+
+/**
+ * A person's first saved choice, filed under the day of their first grill, so it reads against
+ * the same people as first grills and come-backs. Counts only when the save comes less than 14
+ * days after the first grill. The caller runs this once per account.
+ */
+export function firstChoiceOps(env, account, { firstAt, now }) {
+  if (!countsAsOutside(account, env) || !Number.isFinite(firstAt) || !Number.isFinite(now)) return [];
+  if (now - firstAt >= FIRST_CHOICE_WITHIN_DAYS * DAY_MS) return [];
+  return [[OUTSIDE_KEYS.firstChoice, utcDay(firstAt), 1]];
 }
 
 /**
@@ -390,6 +404,7 @@ export function outsideReading(raw = {}, today) {
   const counters = {
     firstGrills: dayCounts(raw.firstGrills),
     cameBack: dayCounts(raw.cameBack),
+    firstChoice: dayCounts(raw.firstChoice),
     recordsOn: dayCounts(raw.recordsOn),
     recordsOff: dayCounts(raw.recordsOff),
     choices: dayCounts(raw.choices),
@@ -419,6 +434,7 @@ export function outsideReading(raw = {}, today) {
     grilledOld,
     // A missed write must not show more people back than people who started.
     cameBackOld: Math.min(total(counters.cameBack, oldEnough), grilledOld),
+    firstChoiceOld: Math.min(total(counters.firstChoice, oldEnough), grilledOld),
     recordsOn: total(counters.recordsOn),
     recordsOff: total(counters.recordsOff),
     choices: total(counters.choices),
@@ -506,6 +522,7 @@ export function outsideLines(reading) {
     `Outside people who grilled: ${reading.grilled}`,
     `First grilled ${CAME_BACK_AGE_DAYS} or more days ago: ${reading.grilledOld}`,
     `Of those, came back: ${reading.cameBackOld} of ${reading.grilledOld}`,
+    `Of those, saved a first choice within ${FIRST_CHOICE_WITHIN_DAYS} days: ${reading.firstChoiceOld} of ${reading.grilledOld}`,
     `Records question: yes ${reading.recordsOn}, no ${reading.recordsOff}`,
     `Choices logged: ${reading.choices}`,
     `First grills by app: ${apps}`,

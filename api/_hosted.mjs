@@ -230,6 +230,7 @@ import {
   OUTSIDE_SEEN_KEY,
   cameBackOps,
   choiceOps,
+  firstChoiceOps,
   countsAsOutside,
   firstGrillOps,
   firstGrillTime,
@@ -709,7 +710,16 @@ async function countOutsideRecordsAnswer(account, deps, keep) {
 async function countOutsideChoice(account, deps) {
   try {
     if (!(await outsideGate(account, deps))) return;
-    await addOutside(deps, choiceOps(deps.env, account, { now: nowOf(deps) }));
+    const now = nowOf(deps);
+    await addOutside(deps, choiceOps(deps.env, account, { now }));
+    // Once per person: the first save within 14 days of their first grill.
+    const key = outsideMarkKey(account.id);
+    const marks = hashFields(await redis(deps, ["HGETALL", key]));
+    if (marks.chose) return;
+    const first = firstChoiceOps(deps.env, account, { firstAt: Date.parse(marks.first || ""), now });
+    if (!first.length) return;
+    if (Number(await redis(deps, ["HSETNX", key, "chose", "1"])) !== 1) return;
+    await addOutside(deps, first);
   } catch {
     // ignored on purpose
   }

@@ -20,6 +20,7 @@ import {
   OUTSIDE_SEEN_KEY,
   addDays,
   cameBackOps,
+  firstChoiceOps,
   choiceOps,
   cohortOf,
   countsAsOutside,
@@ -62,6 +63,7 @@ function everyWrite(env, account) {
     ...recordsAnswerOps(env, account, { keep: true, now }),
     ...recordsAnswerOps(env, account, { keep: false, now }),
     ...choiceOps(env, account, { now }),
+    ...firstChoiceOps(env, account, { firstAt: now - 30 * HOUR, now }),
     ...lookbackDateChange(env, account, { counted: "", review: "2026-12-15", done: false, now }).ops,
     ...lookbackDoneOps(env, account, { first: true, counted: "2026-12-15", now }),
     ...lookbackPeopleChange(env, account, { mark: "", days: ["2026-12-15"], left: "", now }).ops,
@@ -74,6 +76,7 @@ function counters(extra = {}) {
     firstGrills: {},
     firstGrillApp: {},
     cameBack: {},
+    firstChoice: {},
     recordsOn: {},
     recordsOff: {},
     choices: {},
@@ -148,6 +151,16 @@ describe("outside counters: grills, records and choices", () => {
     for (const app of OUTSIDE_APPS) assert.equal(outsideApp(app), app);
     for (const app of ["unknown", "", undefined, "Some New Client", "meta"]) assert.equal(outsideApp(app), "other");
     assert.equal(outsideApp("Claude-Code"), "claude-code");
+  });
+
+  it("counts a person's first saved choice once, under the first-grill day, only within 14 days of it", () => {
+    const first = at("2026-12-01T23:30:00Z");
+    assert.equal(core.FIRST_CHOICE_WITHIN_DAYS, 14);
+    assert.deepEqual(firstChoiceOps(LIST, OUTSIDER, { firstAt: first, now: first }), [[OUTSIDE_KEYS.firstChoice, "2026-12-01", 1]]);
+    assert.deepEqual(firstChoiceOps(LIST, OUTSIDER, { firstAt: first, now: first + 14 * 24 * HOUR - 1 }), [[OUTSIDE_KEYS.firstChoice, "2026-12-01", 1]]);
+    assert.deepEqual(firstChoiceOps(LIST, OUTSIDER, { firstAt: first, now: first + 14 * 24 * HOUR }), []);
+    assert.deepEqual(firstChoiceOps(LIST, OUTSIDER, { firstAt: Number.NaN, now: first }), []);
+    assert.deepEqual(firstChoiceOps({}, OUTSIDER, { firstAt: first, now: first }), [], "fail closed with the list unset");
   });
 
   it("counts a come-back only 20 hours or more after the first grill, under the first-grill day", () => {
@@ -564,6 +577,7 @@ describe("outside loop readout: what it prints", () => {
       firstGrills: ["2026-11-21", "2", "2026-11-25", "1", "2026-12-10", "4"],
       firstGrillApp: { claude: "4", chatgpt: "2", other: "1", "not-an-app": "9" },
       cameBack: { "2026-11-21": 1, "2026-12-10": 2 },
+      firstChoice: { "2026-11-21": 2, "2026-12-10": 3 },
       recordsOn: { "2026-11-21": 3, "2026-12-10": 2 },
       recordsOff: { "2026-11-25": 2 },
       choices: { "2026-11-22": 4, "2026-12-11": 5 },
@@ -580,6 +594,7 @@ describe("outside loop readout: what it prints", () => {
       "Outside people who grilled: 7",
       "First grilled 14 or more days ago: 3",
       "Of those, came back: 1 of 3",
+      "Of those, saved a first choice within 14 days: 2 of 3",
       "Records question: yes 5, no 2",
       "Choices logged: 9",
       "First grills by app: claude 4 · chatgpt 2 · other 1",
@@ -731,14 +746,15 @@ describe("outside loop readout: the script", () => {
       ),
     });
     assert.deepEqual(seen, [...Object.values(OUTSIDE_KEYS).map((key) => ["HGETALL", key]), ["GET", OUTSIDE_LIVE_KEY], ["GET", OUTSIDE_SEEN_KEY]]);
-    assert.equal(seen.length, 12);
-    assert.deepEqual(lines.slice(0, 9), [
+    assert.equal(seen.length, 13);
+    assert.deepEqual(lines.slice(0, 10), [
       "Outside loop readout (UTC day 2026-12-20)",
       "Counting since: 2026-11-20",
       "Last day the server handled an event with the list set: 2026-12-18",
       "Outside people who grilled: 6",
       "First grilled 14 or more days ago: 2",
       "Of those, came back: 1 of 2",
+      "Of those, saved a first choice within 14 days: 0 of 2",
       "Records question: yes 4, no 0",
       "Choices logged: 3",
       "First grills by app: claude 5 · cursor 1",
