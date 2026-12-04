@@ -39,8 +39,8 @@ export const OUTSIDE_LIVE_KEY = `${OUTSIDE_PREFIX}live`;
 
 /**
  * A plain string: the UTC day the first-choice counter began. Someone who first grilled before
- * it began may have saved their first choice before it could be counted, so the readout reads
- * first choices only for people who first grilled on or after this day.
+ * it began, or earlier that same day, may have saved their first choice before it could be
+ * counted, so the readout reads first choices only for people who first grilled after this day.
  */
 export const FIRST_CHOICE_LIVE_KEY = `${OUTSIDE_PREFIX}first_choice_live`;
 
@@ -443,12 +443,13 @@ export function outsideReading(raw = {}, today) {
     // A missed write must not show more people back than people who started.
     cameBackOld: Math.min(total(counters.cameBack, oldEnough), grilledOld),
     firstChoiceSince,
-    // Only people who first grilled once this counter had begun, and at least 14 days ago.
-    grilledSinceOld: firstChoiceSince ? total(counters.firstGrills, (day) => day >= firstChoiceSince && oldEnough(day)) : 0,
+    // Only people who first grilled after the day this counter began (a person who grilled and
+    // saved earlier that same day was not counted), and at least 14 days ago.
+    grilledSinceOld: firstChoiceSince ? total(counters.firstGrills, (day) => day > firstChoiceSince && oldEnough(day)) : 0,
     firstChoiceOld: firstChoiceSince
       ? Math.min(
-          total(counters.firstChoice, (day) => day >= firstChoiceSince && oldEnough(day)),
-          total(counters.firstGrills, (day) => day >= firstChoiceSince && oldEnough(day)),
+          total(counters.firstChoice, (day) => day > firstChoiceSince && oldEnough(day)),
+          total(counters.firstGrills, (day) => day > firstChoiceSince && oldEnough(day)),
         )
       : 0,
     recordsOn: total(counters.recordsOn),
@@ -539,7 +540,7 @@ export function outsideLines(reading) {
     `First grilled ${CAME_BACK_AGE_DAYS} or more days ago: ${reading.grilledOld}`,
     `Of those, came back: ${reading.cameBackOld} of ${reading.grilledOld}`,
     reading.firstChoiceSince
-      ? `First grilled on or after ${reading.firstChoiceSince} and ${CAME_BACK_AGE_DAYS} or more days ago, saved a first choice within ${FIRST_CHOICE_WITHIN_DAYS} days: ${reading.firstChoiceOld} of ${reading.grilledSinceOld}`
+      ? `First grilled after ${reading.firstChoiceSince} and ${CAME_BACK_AGE_DAYS} or more days ago, saved a first choice within ${FIRST_CHOICE_WITHIN_DAYS} days: ${reading.firstChoiceOld} of ${reading.grilledSinceOld}`
       : "Saved a first choice within 14 days: not counted yet",
     `Records question: yes ${reading.recordsOn}, no ${reading.recordsOff}`,
     `Choices logged: ${reading.choices}`,
