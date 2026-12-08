@@ -1728,6 +1728,14 @@ describe("hosted Grill", { concurrency: false }, () => {
       assert.equal(parsed[0].confidence, "70%");
       assert.equal(parsed[0].source_app, "chatgpt");
       assert.equal(record.includes(ASK), false, record);
+      const list = await handleDecisions(
+        new Request("https://grillyour.ai/decisions?__route=decisions", { headers: { cookie: `__session=${session}` } }),
+        ctx,
+      );
+      assert.equal(list.status, 200);
+      const listHtml = await list.text();
+      assert.match(listHtml, /Your grills/);
+      assert.equal(listHtml.includes(ASK), false, listHtml);
 
       const oauth = await postMcp(ctx, grill(5), {
         token: signJwt(claims({ redirect_uri: "https://chatgpt.com/backend-api/aip/connectors/mcp/oauth_callback" })),
