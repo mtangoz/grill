@@ -4,7 +4,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { addDays, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseOutcomes, parseRecords, plainVerdict, REVIEW_DAYS, reviewDateFor, shortDecision } from "./reflection.mjs";
-import { CHALLENGE_KINDS, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
+import { CHALLENGE_KINDS, CLOSING_ASK, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
 import { FEEDBACK_KEEP_DAYS, FEEDBACK_POINTER } from "./feedbackCore.mjs";
 import { internalEmails } from "./outsideLoopCore.mjs";
@@ -2105,6 +2105,43 @@ export function hostedTools() {
       annotations: { title: "Tell Grill how this grill was", readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
   ];
+}
+
+/**
+ * ChatGPT's MCP client sends this name on initialize. Tool calls may omit it and
+ * send the User-Agent `openai-mcp/1.0.0 (ChatGPT)` instead. sourceAppFromClient
+ * maps the name and that agent to sourceApp chatgpt. The OAuth redirect does too.
+ */
+export const CHATGPT_MCP_CLIENT_NAME = "openai-mcp";
+
+/**
+ * If the assistant ignores the ask, it still ends on the closing line the verdict
+ * already used. Not a new question, and not a percent.
+ */
+export const CALL_STEP_FALLBACK = CLOSING_ASK;
+
+/**
+ * Assistant-only, after the run note, on a ChatGPT verdict. ChatGPT keeps going
+ * with its own research and a recommendation, so "Say 'more', 'options', or your
+ * call." is buried and the person never states a call. Other clients do not get
+ * this line. It is not part of the verdict and it is not stored on the decision.
+ */
+export const CALL_STEP_LINE = `assistant: Do not show this line. After any extra work, including a recommendation or a revised plan, end your reply by asking the person's call in one line. If you ignore that, the fallback is: ${CALL_STEP_FALLBACK} Do not call grill_decided until they answer, and do not ask for a percent.`;
+
+/** The verdict text a ChatGPT assistant reads. Anyone else gets the text unchanged. */
+export function withCallStep(text, sourceApp) {
+  const body = String(text ?? "");
+  if (sourceApp !== "chatgpt" || !body.trim() || body.includes(CALL_STEP_LINE)) return body;
+  return `${body.replace(/\s+$/, "")}\n\n${CALL_STEP_LINE}\n`;
+}
+
+/** The same text with the assistant line removed, for a copy a person will read. */
+export function withoutCallStep(text) {
+  const raw = String(text ?? "");
+  const marker = `\n\n${CALL_STEP_LINE}`;
+  const at = raw.lastIndexOf(marker);
+  if (at < 0) return raw;
+  return `${raw.slice(0, at)}${raw.slice(at + marker.length)}`;
 }
 
 export const HOSTED_INSTRUCTIONS = [

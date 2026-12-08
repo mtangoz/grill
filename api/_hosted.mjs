@@ -205,6 +205,8 @@ import {
   serviceFailureText,
   signInUrl,
   sourceAppFromClient,
+  withCallStep,
+  withoutCallStep,
   allotGrill,
   allowanceLine,
   autoChargeNote,
@@ -2113,6 +2115,8 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
   const gapLine = independenceLine({ author, sourceApp, servedModel: model });
   if (gapLine) text = `${text}\n${gapLine}`;
   if (await firstDisclosure(account, deps)) text = `${onceDisclosureFor(author)}\n\n${text}`;
+  // ChatGPT only. The line sits after the run note, outside the verdict and the draft.
+  text = withCallStep(text, sourceApp);
   creditCache.delete(account.id);
   return {
     text: `${text.trim()}\n`,
@@ -4595,7 +4599,7 @@ function personVerdict(text) {
   if (/^Still grilling \(job /.test(raw)) {
     return "The judge is still working, and this page has nothing to copy yet. Wait a minute, then press the button again with the same decision.";
   }
-  return raw.replace(/\n*follow:\s*\S+\s*$/g, "").trim();
+  return withoutCallStep(raw).replace(/\n*follow:\s*\S+\s*$/g, "").trim();
 }
 
 /** The records note as HTML, with its address as a link. The words are the ones the chat shows. */
