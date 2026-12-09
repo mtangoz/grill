@@ -76,7 +76,7 @@ Each step, and where it is read. Nothing here is sent to anyone or put on a dash
 | Choice logged | `Choices logged`. |
 | Look-back | `Done within 14 days: K of N`, in the kill threshold block of the same readout. |
 
-The outside readout counts nobody until `GRILL_INTERNAL_EMAILS` is set in production. Until then it prints `not counted: internal list not set`. Installed-tool reach is the `opt-in install pings` line of the weekly metrics, which counts only people who turned usage stats on.
+`GRILL_INTERNAL_EMAILS` has been set in production since 2026-11-13, and the outside readout has counted since 2026-11-14. If it is ever unset, the readout counts nobody and prints `not counted: internal list not set`. Installed-tool reach is the `opt-in install pings` line of the weekly metrics, which counts only people who turned usage stats on.
 
 ## Kill threshold for the record bet
 

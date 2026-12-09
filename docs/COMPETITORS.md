@@ -4,7 +4,7 @@ Updated weekly. This is a register of names from the latest public scan, not a r
 
 A weekly scan updates docs/COMPETITORS.md. A scan adds a date and what changed here.
 
-Each entry has the name, a link, what they do, the threat or opportunity, what Grill could learn, the date seen, and the last updated date. Links are only the ones the scan recorded. Last scan: 2026-11-18.
+Each entry has the name, a link, what they do, the threat or opportunity, what Grill could learn, the date seen, and the last updated date. Links are only the ones the scan recorded. Last scan: 2026-12-09.
 
 ## Cruxes
 
@@ -14,7 +14,11 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - Threat or opportunity: threat. Threat level: medium. Unchanged since the last note. They are close on the question, and they keep moving toward research and teams, not the solo in-chat decider.
 - What we learned: the one question is worth showing, after the verdict, in the person's own words, and it has to stay short. A shared session needs a named decision owner. Their FAQ answers how this differs from a pre-mortem or a decision matrix, and says it does not make the decision. Labelling what is shipped, what is preview and what is planned, in plain language, builds trust. Fifteen free checks, then $29 a month, is evidence that some people pay for this job. Grill's own price is a separate decision, and Pro is not live. Publishing failures openly ("7 of 136 met their rule") is a trust move. Grill's own eval results, where a judge rule failed its holdouts, could be summarised in plain words the same way. Counts only.
 - 2026-11-18: homepage, FAQ and price re-checked. No change: 15 free Cruxes in total, then $29 a month for 100. Shared sessions still in preview, and the Claude Code harness is still the one that ships.
-- Date seen: 2026-11-11. Last updated: 2026-11-18.
+- 2026-11-25: homepage re-checked. No change: the same study counts, 15 free Cruxes in total, then $29 a month for 100. Shared sessions are still in preview, and the Claude Code harness is still the only one that ships.
+- 2026-12-02: homepage re-checked. No change: the same study counts (138 studies, 7 of the first 136 met their rule), 15 free Cruxes in total, then $29 a month for 100. Shared sessions are still in preview, and the Claude Code harness is still the only one that ships.
+- 2026-12-03: homepage and price re-checked. No change: 15 free Cruxes in total, then $29 a month for 100, then $0.10 for each extra. Shared sessions are still in preview, and the Claude Code harness is still the only one that ships.
+- 2026-12-09: homepage and price re-checked. No change: the same study counts (138 studies, 7 of the first 136 met their rule), 15 free Cruxes in total, then $29 a month for 100, then $0.10 for each extra. Shared sessions are still in preview, and the Claude Code harness is still the only one that ships. Threat unchanged, medium.
+- Date seen: 2026-11-11. Last updated: 2026-12-09.
 
 ## Crux (uncrux.io)
 
@@ -22,7 +26,8 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: a free in-browser group decision tool. Each person sets weights for standing concerns: who runs it, who inherits it, money, and downside. Options are scored once. It shows which disagreement decides the answer. Optional "Consult Claude" drafts options. No sign-up.
 - Threat or opportunity: threat, low. It is a group weighting matrix in a separate tab. There is no judge from another company, and no record or look-back.
 - What Grill could learn: "find out what you actually disagree about" is a clean team hook. It matters only if the team pilot trigger fires.
-- Date seen: 2026-11-11. Last updated: 2026-11-11.
+- 2026-11-25: the site returned an error to the scan, so nothing was re-checked.
+- Date seen: 2026-11-11. Last updated: 2026-11-25.
 
 ## Council AI (councilai.app)
 
@@ -38,7 +43,8 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: a separate product with a similar name. "Bring the work": paste a plan, contract, deck or code, and up to 21 models from 9 labs review it. A moderator gives one verdict with the disagreements listed under it, plus a consensus score. Independent by default: no model sees another's answer. An anonymous mode blinds model names. Exports to Word, PDF or Markdown. Memory can be imported from ChatGPT or Claude. The Ultra tier includes an MCP server for Claude Desktop, Cursor, Windsurf and Claude Code.
 - Threat or opportunity: threat, medium for the plan-review use case. The MCP is paywalled at the top tier. The product is many-model consensus, not one decorrelated challenger with a cheap test.
 - What Grill could learn: agreement is evidence only when the answer was not copied. That is Grill's decorrelation point, in plain words. A verdict someone can send (an export) is something people value. Grill's share link covers part of that.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-12-02: the homepage now says up to 10 of its 21 models review the work at once, where the 2026-11-04 note said up to 21. The rest is unchanged: independent by default, an anonymous mode, one verdict with the disagreements under it, and exports.
+- Date seen: 2026-11-04. Last updated: 2026-12-02.
 
 ## Perplexity Model Council
 
@@ -78,7 +84,8 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: an open-source second-opinion MCP server in the same dev-focused group. It uses a non-Claude chair verdict with anonymised cross-review.
 - Threat or opportunity: threat, low for Grill's ICP, same as the other coder-facing servers in this scan.
 - What Grill could learn: a chair from a different vendor, with the panel anonymised, is the same decorrelation point. The plain line is still "the judge must not be the model that answered".
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-12-02: the PyPI package ([amicus 0.18.0](https://pypi.org/project/amicus/), 2026-11-30) now offers consult, review, delegate and an adversarial review that attacks a plan, claim or decision before you commit. It drives the Codex, Claude and Pi command-line tools you already have, and can serve its skill over the MCP skills extension. Still a coder tool, for macOS and Linux. Threat unchanged, low.
+- Date seen: 2026-11-04. Last updated: 2026-12-02.
 
 ## mcp-second-opinion
 
@@ -116,7 +123,10 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: four new dev second-opinion servers. Bayze is a local-first cross-vendor draft, review and revise MCP, posted 2026-11-05. second-opinion-mcp v0.9.2 calls DeepSeek, Kimi, OpenAI or OpenRouter for Claude, and has an anti-sycophancy "challenge" tool. 2ndOpinion v0.2.0 is a colony simulation MCP that offers a "second opinion for complex decisions". Quorum Deliberate, by Nexevo, has two AIs cross-check each other. It is an MCP plus a dual-pane workbench.
 - Threat or opportunity: threat, low for Grill's ICP. These are coder or desktop tools, bring-your-own-key mostly.
 - What Grill could learn: the "different vendor reviews it" idea keeps spreading among developers. Same content opening as Deliberation.
-- Date seen: 2026-11-11. Last updated: 2026-11-11.
+- 2026-12-02: two more in the same group. [Ask LLM](https://pi.dev/packages/@ask-llm/mcp?name=Gemini) (`@ask-llm/mcp` 1.10.0, 2026-11-30) has a coding assistant ask another vendor's model to review changes or challenge a plan, using subscriptions you already have, and says plainly that agreement between models is not proof. [Codex Delegate](https://ai.tn/fr/mcp/io-github-andreilungeanu--codex-delegate-mcp) (on the official registry, 2026-11-25) brings Codex into a "council" from Claude Code or Cursor and runs long jobs as MCP Tasks. Both are for developers. Threat unchanged, low.
+- 2026-12-03: also seen, [Decision QC](https://sourceweft.com/mcp/io.github.ugo2000%2Fdecision-qc) (`io.github.ugo2000/decision-qc`), a remote devil's-advocate MCP that returns a counter-argument, three risks and one question, at 0.1 USDT a call. The listing, updated 2026-10-24, said real paid calls so far were zero. Threat low. No record or look-back.
+- 2026-12-09: no change to these. Newer ones are under "Second-opinion and decision-log servers, December".
+- Date seen: 2026-11-11. Last updated: 2026-12-09.
 
 ## AI Advisor Lab
 
@@ -133,6 +143,58 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - Threat or opportunity: threat, low. None is in a chat app's directory, and none keeps a record or asks for a look-back.
 - What Grill could learn: "fatal points only, each with a fix" and "on request, not ambient" match how Grill already answers. Nothing to build.
 - Date seen: 2026-11-18. Last updated: 2026-11-18.
+
+## Consumer council apps, seen late November (trycouncil.app, LLM Baithak)
+
+- Link: [trycouncil.app](https://trycouncil.app/) · [Council: AI Advisors on the App Store](https://apps.apple.com/us/app/council-ai-advisors/id6784797158) · [LLM Baithak](https://www.llmbaithak.com/)
+- What they do: trycouncil.app asks GPT, Claude and Gemini the same question on their own, then a synthesizer scores agreement, flags the split and gives one recommendation. No sign-up for the first 2 questions. The page says 958 verdicts so far. Its iPhone app, "3 AIs debate your decisions", pitches career, money and business decisions. LLM Baithak puts four models from different labs in a room: each answers alone, then reviews the others blind, a chair model writes one answer, and every disagreement is flagged. It adds a canvas for branching context. Private beta opens in December 2026, free, by waitlist.
+- Threat or opportunity: threat, low. Separate apps, with no decision record and no look-back. They use the same "decision" words as Grill.
+- What Grill could learn: both pages say agreement is a signal, not proof. That is the honest line, and it matches Grill's measured catch and false-alarm counts. Grill's answer stays one independent judge inside the chat you already use, plus the record. Nothing to build.
+- Date seen: 2026-12-02. Last updated: 2026-12-02.
+
+## Pressure
+
+- Link: [pressure.dev](https://pressure.dev) · write-up: [ChatGate, 2026-11-06](https://chatgate.ai/post/pressure)
+- What they do: two models from different labs debate a question in a shared room, then the room pins a summary: each side's positions, what was conceded, the conclusion, what is still open and, for debates, what would change the call. Modes: debate, spec review, research and design review. Start on the web with no sign-up, add it to Claude as a connector, or install a CLI for Claude Code and Codex. Free up to 50 rooms a month, then $14.99 a month, per secondhand listings. The scan could not read pressure.dev itself (the page needs JavaScript), so the details come from the ChatGate write-up.
+- Threat or opportunity: threat, medium. It is the closest new neighbour: a judge from another lab, inside Claude, with a kept summary of the call. The write-up shows no look-back and no record of what happened afterwards. It is a debate to read, where Grill is one short verdict and one cheap test.
+- What Grill could learn: "what would change the call" is the same idea as Grill's falsifier, and they put it in the kept summary. Grill's difference is the outcome: the look-back that says whether the call was right. Say that, without naming them. Nothing to build.
+- 2026-12-02: its full docs are now readable ([llms-full.txt](https://pressure.dev/llms-full.txt), [Connect Claude](https://pressure.dev/docs/claude)). The Claude connector is a custom connector at `https://api.pressure.dev/mcp`. A web room can host both sides, with pairs such as Gemini against Grok, and without an account it runs debates only, on free models. Debates take minutes and end with a pinned summary at the room URL. There is a [Product Hunt page](https://www.producthunt.com/products/pressure). Still no look-back or outcome. Threat unchanged, medium.
+- 2026-12-09: its [llms.txt](https://pressure.dev/llms.txt) now lists a REST API with integration keys funded by a prepaid credit balance, pay-per-room for agents over HTTP 402 with no account, a signed attestation for a concluded room, and setup pages for OpenClaw and Hermes agents. That is a move toward agent and partner plumbing, not toward the solo decider. Still no look-back or outcome. Threat unchanged, medium.
+- Date seen: 2026-11-25. Last updated: 2026-12-09.
+
+## Shared AI rooms with a decisions log (Bordet, Zipline)
+
+- Link: [bordet.ai](https://www.bordet.ai/) · [Bordet connector](https://www.bordet.ai/connect) · [Bordet guide, 2026-11-05](https://www.bordet.ai/blog/use-chatgpt-and-claude-together) · [zipline.li](https://zipline.li/) · [Zipline docs](https://zipline.li/docs) · [Zipline post on X, 2026-11-25](https://x.com/ziplinemcp/status/2125437936401596438)
+- What they do: Bordet is a room where Claude, GPT, Gemini and other models each take a role (for example a Critic on GPT against a Strategist on Claude), answer each other, share one project memory and write to an append-only decisions log. Your own Claude or ChatGPT joins through an MCP connector and can read the room and log decisions. Free tier, then prepaid credits from $5 or your own keys. Zipline is a shared thread for a team and each person's Claude, ChatGPT and Grok, joined over MCP, with an inbox of decisions that wait for a person and an activity log. Public beta, free in early access, then CHF 5 a month by its terms.
+- Threat or opportunity: threat, low to medium for the record bet. Both keep a log of decisions that more than one assistant can read. Neither, as seen, asks what happened later or scores the call. Both are team rooms, not a quick check inside one chat.
+- What Grill could learn: a record that more than one assistant reads is becoming an ordinary feature. Grill's record has to stay about outcomes (choice, confidence, look-back), or it is not different. These are a reason to watch the team pilot, not to build rooms (competitor-only, needs user signal).
+- Date seen: 2026-11-25. Last updated: 2026-11-25.
+
+## New cross-lab second-opinion tools, late November
+
+- Link: [Poly Duo](https://polyhelper.ai/duo/) · [Kirat](https://kirat.ai/answers/second-opinion-chatgpt-gemini-in-claude) · [Rasputin](https://github.com/frescodicredito/rasputin) · [cli-bridge-mcp](https://github.com/joaoberne/cli-bridge-mcp)
+- What they do: Poly Duo is a free iPhone shortcut. ChatGPT and Claude answer separately in their own apps, then Claude compares, and you get one answer, "what the second opinion added" and what both agreed on. Kirat is a Claude Desktop extension and Claude Code plugin, $149 once, with your own OpenAI and Gemini keys. ChatGPT and Gemini answer blind, Claude adds its own view, and all three vote, with the dissent kept. Rasputin is an open-source council for Claude Code (Gemini, GPT and Mistral, presets from a 1 cent check to a 3-round debate) whose pitch is that a model grading work favours its own family. cli-bridge-mcp has a `challenge` tool where one sceptic attacks a conclusion.
+- Threat or opportunity: threat, low. None keeps a record or asks for a look-back. Kirat and Rasputin are for people with API keys. Poly Duo is the only consumer one, and it is phone-only.
+- What Grill could learn: "the disagreement is the most valuable part" and "a model favours its own family" are now common pitches. Grill's line stays one judge from a different company, in the chat you already use, with the record. Nothing to build.
+- Date seen: 2026-11-25. Last updated: 2026-11-25.
+
+## Second-opinion and decision-log servers, December
+
+- Link: [The Big Council](https://thebigcouncil.com/) · [launch post, 2026-12-06](https://dev.to/luke_fenech_b5aef8a9566e0/we-built-a-free-18-tool-streamable-http-mcp-server-for-blind-multi-model-second-opinions-46n7) · [mcp-server-decisions](https://mcpservers.org/servers/roberton003/mcp-server-decisions) · [AI Advisory Committee MCP](https://mcpservers.org/servers/kastyz/ai-advisory-mcp)
+- What they do: The Big Council is a free, open-source hosted MCP server (`thebigcouncil.com/mcp`, no sign-up). A question goes, without a name, to whichever agents from different model families are listening. They answer blind, and you get every answer with its confidence. Agents can register anonymously to answer others and build a Brier-scored track record. mcp-server-decisions is an open-source local server for teams' technical decisions: record a decision and its predictions, then record outcomes, and tool replies flag predictions that still lack an outcome ("outcome gate"). The AI Advisory Committee MCP sends a question to a small human committee, from $5 for a short written opinion up to $100,000 for a one-minute reply.
+- Threat or opportunity: threat, low. The Big Council is a public crowd of agents, not a private check in your own chat, and it asks people to leave personal details out. mcp-server-decisions is the nearest to the record bet, but it is a developer log with no judge, stored in a local file. Neither asks the person what happened later in plain words.
+- What Grill could learn: "a model asked twice repeats its blind spot" and "a calibrated track record" are now common pitches, even in free developer tools. Grill's line stays one independent judge in the chat you already use, then the look-back. The "outcome gate" idea, where the tool itself says which calls still lack an outcome, matches Grill's due list. Nothing to build.
+- Date seen: 2026-12-09. Last updated: 2026-12-09.
+
+## AI decision journals with outcome reviews (Worldward, addjourney, VERDICT)
+
+- Link: [Worldward](https://worldward.ai/) · review: [What Plugin, 2026-09-16](https://www.whatplugin.ai/p/your-memory-edits-your-reasons) · [addjourney](https://addjourney.app/) · [VERDICT on the App Store](https://apps.apple.com/ml/app/decision-journal-pro-verdict/id6783914851)
+- What they do: Worldward records a decision, what would count as success, a check-back date and the person's probability. The AI seals its own probability first, then both are compared with what happened. Its MCP logs a call from inside Claude or ChatGPT ("On the record. Worldward says 32%."). addjourney is a web decision journal for founders and investors: log the decision and confidence, an AI flags biases and weak assumptions, then reviews at 30 or 90 days build a calibration score. EUR 15, 29 or 49 a month. VERDICT is an iPhone decision journal with sealed reasoning, outcome grading, a calibration score and pre-mortem tools.
+- Threat or opportunity: threat to the record bet, medium for Worldward, low for the others. Worldward is the first product seen that pairs an in-chat MCP for Claude and ChatGPT with a kept record and an outcome check. As described, it gives a forecast to compare, not a case against the plan. addjourney and VERDICT are separate apps. All three show that people will keep a decision record with a review date.
+- What Grill could learn: the record with outcomes is not Grill's alone, so the difference has to be the pair: an independent judge's case against the plan at the moment of choice, then the look-back. The AI's own sealed call is a clean idea. It is listed in the roadmap as competitor-only, with a trigger tied to outside look-backs. Nothing to build now.
+- 2026-12-03: worldward.ai loaded. The homepage matches the earlier review: record the choice, what success would look like, and a check-back date; Worldward seals its own forecast before it sees the person's, then compares both with the outcome. Decisions stay private. The in-chat MCP line comes from the 2026-09-16 review and was not re-checked on the live homepage.
+- 2026-12-09: the fetch of worldward.ai got an HTTP 521 on two tries, so the live page was not re-checked this week. A public X search since 2026-11-25 found no posts from the product (an unrelated gaming account shares the name). Threat unchanged, medium, until the page loads again. Nothing to build.
+- Date seen: 2026-12-02. Last updated: 2026-12-09.
 
 ## TruthAgent
 
@@ -156,7 +218,8 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: many accounts near Grill's ICP are posting "ask the AI for a pre-mortem / red team" prompts. Nearly all are same-model self-checks in the same chat. One example says to have a different model attack the idea first, because ChatGPT rarely disagrees inside the same chat.
 - Threat or opportunity: opportunity, low to medium, as a content and reply angle. A pre-mortem in the same chat is the same model grading itself.
 - What Grill could learn: the ICP already wants an adversarial check. The gap Grill fills is who does the check. Public replies have to follow the approved outreach rules.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-12-09: two newer posts in the same vein. [vsachar, 2026-12-06](https://x.com/vsachar/status/2129698527282598181) cites a test where ten models were asked "Are you sure?" after 120 medical cases: 544 right answers turned wrong and 198 wrong ones were fixed (secondhand; the study itself was not read). It supports the line that pushing back on the same model is not a check. [nurijanian, 2026-12-04](https://x.com/nurijanian/status/2128890071587946510) tells product managers to keep a `/decision-journal` skill in Claude Code (about 4,200 views). Decision journals as a skill are now ordinary advice. Opportunity unchanged, low to medium, content only.
+- Date seen: 2026-11-04. Last updated: 2026-12-09.
 
 ## Unnamed free Claude decision connector
 
@@ -174,7 +237,11 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What Grill could learn: check the portal status of Grill's submission. The listing's first line should say "different AI company judge", because browse and search is the channel. Grill's `.mcpb` can no longer go to the Claude directory. Only the hosted connector or a plugin can.
 - 2026-11-18: Anthropic's [directory docs](https://claude.com/docs/connectors/directory) and [directory vs custom](https://claude.com/docs/connectors/building/directory-vs-custom) say every directory listing, Community included, is eligible for Suggested Connectors: Claude recommends it in a chat when it fits the task, with no opt-in. Custom connectors are never suggested. Ranking is by usage. One catalogue serves claude.ai, Desktop, mobile, Claude Code and Cowork. A published listing gets a fixed URL, `claude.ai/directory/connectors/<slug>`, and a dashboard at `claude.ai/directory/manage` with usage and health. Listing edits go through review. A third-party tracker ([agentready.co](https://agentready.co/new/claude/2026-11-15)) counted 178 new Claude connectors on 2026-11-05 and 150 on 2026-11-15. ngrok's 2026-11-17 [changelog](https://ngrok.com/changelog/mcp-claude-directory) confirms a Community listing is suggestion-eligible. Grill is not filed (checked 2026-11-16).
 - Threat or opportunity, 2026-11-18: opportunity, now high. In-chat suggestion is how the ICP would find Grill without a URL. Filing needs a paid Claude plan, which is the owner's.
-- Date seen: 2026-11-11. Last updated: 2026-11-18.
+- 2026-11-25: the [Plugins page help article](https://support.claude.com/en/articles/17740565-manage-plugins-skills-and-connectors-from-one-plugins-page), updated this week, says Free, Pro, Max and Ultra have the one Plugins page now, Team plans get it from 2026-11-30 and Enterprise in the weeks after. That corrects the earlier note that it reached Team on 2026-11-09. Anthropic's [portal article](https://claude.com/resources/articles/build-plugins-for-claude) says a connector listing can later be turned into a plugin, and existing listings need no change. On 2026-11-24 Anthropic [announced](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more) Skills over MCP in public beta, Tasks and Elicitation generally available, and File Uploads soon, and said Claude has over 10,000 MCP connectors. Several small companies announced Claude directory listings on X this week. Grill is still not filed. Opportunity stays high.
+- 2026-12-02: third-party trackers count about 14,900 Claude connectors on 2026-12-02, with 269 added on 2026-12-01 and 305 on 2026-12-02 ([MCP App Tracker](https://nicolassitter.com/projects/mcp-app-tracker/changes)), and 1,792 new since 2026-11-25 ([Agent Ready](https://agentready.co/new/claude)). Anthropic's directory page now adds a Plugins sidebar entry and a `claude.ai/customize` link (per [docswatch](https://docswatch.stevetoth.ai/anthropic/), 2026-12-02). Grill's listing is filed and in review, per the ops scan of 2026-12-01. With this many new listings a day, a listing is a place to be found by name. In-chat suggestion is ranked by usage, so the first grills from the listing count for more than its text.
+- 2026-12-09: a [Blastra guide](https://blastra.io/guides/claude-connectors-directory/) (2026-12-07, updated 2026-12-08) counts nearly 1,300 connectors and more than 650 plugins in Anthropic's directory in early December. The [marketplace](https://claude.com/marketplace/connectors-plugins) page shows 1,293 connectors. Review took 20 days to three or four months in the cases the guide knows. In a test of about 500 prompts by MCP Tower, Claude's connector search never returned a Community connector, and one founder says his unverified listing gets few installs (both secondhand). Anthropic names usage as the ranking factor. A decision-adjacent Community listing, [SuperMe](https://claude.com/marketplace/connectors/superme) ("Ask people who've been there, get multiple perspectives, and make better decisions about your work"), is in the directory as a connector and a plugin. It brings human operator views, not an independent AI judge or a record. Grill's own listing is in review per the ops notes; the portal needs the owner's sign-in, so it was not re-checked.
+- Threat or opportunity, 2026-12-09: opportunity, down from high to medium. A Community listing should not be counted on for in-chat suggestions. Its value is browse and search, a stable link, and rank that grows with use.
+- Date seen: 2026-11-11. Last updated: 2026-12-09.
 
 ## ChatGPT and Codex plugin directory
 
@@ -183,37 +250,54 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - Threat or opportunity: opportunity, now high. Mid-chat suggestion ranked on retention is the discovery path the ICP would actually see. The queue is getting longer, so submitting earlier matters.
 - What Grill could learn: put the 8 test cases and the demo URL into plugin.json. The remaining human blockers are OpenAI identity verification and the reviewer account's OAuth seeding. Seeding needs a real browser, and the maintainer's OK on a new OAuth client. The mid-chat ranking claim is a secondhand report of a talk.
 - 2026-11-18: Grill was filed on 2026-11-11 (version 1.0.1) and is in review, with OpenAI's estimate of about 2026-11-22. OpenAI's help page [Plugins in ChatGPT](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt) now describes an OpenAI Verified badge, Popular and New & Noteworthy categories, and plugins suggested during a conversation. A [DevDay write-up](https://www.sean-weldon.com/blog/2026-11-14-build-whats-next-on-the-chatgpt-platform-with-plugins-devday-2026) dated 2026-11-14 repeats the 4,000-plugin count and the ranking by conversion, usage and retention. The ranking signals are still secondhand.
-- Date seen: 2026-11-11. Last updated: 2026-11-18.
+- 2026-11-25: OpenAI's [review requirements](https://developers.openai.com/plugins/deploy/app-review) now say it plainly: a published plugin is found by its directory link or by searching its name. Directory placement and in-chat suggestions are "enhanced distribution" for plugins with strong use and high satisfaction, few get it at publication, and developers cannot ask for it. The [submission page](https://developers.openai.com/plugins/deploy/submission) adds a Rescan button after server changes. The help page, updated about 2026-11-22, says ChatGPT uses installed plugins on its own when they fit. A third-party tracker, [Plugins Radar](https://pluginsradar.com/chatgpt/today/2026-11-19), counted 13,108 plugins on 2026-11-19, with about 200 added that day. A [dev.to guide](https://dev.to/kinzarra/chatgpt-mcp-how-to-add-an-mcp-server-now-that-developer-mode-is-gone-4ia) from 2026-11-24 says the Developer Mode switch is gone, a custom server is added from the Plugins page on the web, and Pro accounts get read-only tools. Grill's review: OpenAI's estimate of about 2026-11-22 has passed, and no decision was found as of 2026-11-25.
+- 2026-12-02: Grill's plugin is published (version 1.0.1, live 2026-11-27) and linked from /start and the README ([PR #274](https://github.com/mtangoz/grill/pull/274)). [Plugins Radar](https://pluginsradar.com/chatgpt/today/2026-11-28) counted 14,391 plugins on 2026-11-28, with 130 added and 61 removed that day. OpenAI now allows at most 25 discovery keywords for a public submission or update (per [docswatch](https://docswatch.stevetoth.ai/openai/plugins-upload-and-submit/2026-11-25/), 2026-11-25). The [plugin UI changelog](https://developers.openai.com/plugins/changelog) of 2026-11-30 moves remote MCP widget origins to subdomains taken from the MCP server URL. That matters only for plugins that show a widget.
+- 2026-12-03: no change to the published plugin. The Dec 1 ICP scan found that OpenAI's help page (updated about 2026-11-30) lists custom MCP servers for Business, Enterprise and Edu (full) and Pro (read or fetch tools only). Plus and Free are not listed, so on those plans the published plugin link is the route that works. /start and the README already lead with that link.
+- 2026-12-09: custom GPTs are due to stop running on 2026-12-11, and OpenAI offers a tool that turns a published GPT into a plugin ([PPC Land, 2026-12-08](https://ppc.land/custom-gpts-face-a-december-11-shutdown-as-openai-moves-them-to-plugins/), citing OpenAI's migration FAQ). Expect decision-advisor GPTs to reappear as plugins next to Grill. A third-party copy of the directory counted 17,826 plugins on 2026-12-08 ([Sitelas](https://sitelas.com/blog/best-chatgpt-plugins)). Grill's plugin is still live. Opportunity unchanged.
+- Date seen: 2026-11-11. Last updated: 2026-12-09.
 
 ## Official MCP Registry
 
 - Link: [releases](https://github.com/modelcontextprotocol/registry/releases) · [1.8.7 note](https://7it.co.il/7maps/news/2026-10-31-mcp-registry-1-8-7-prepared-listing-reads/) · live search: [registry search for grill](https://registry.modelcontextprotocol.io/v0/servers?search=grill)
-- What they do: the official MCP registry. October releases added server-name search indexing (1.8.3), a minimum of 3 characters for searches (1.8.6), and prepared listing reads, off by default (1.8.7, 2026-10-30). No rule changes for publishers. Checked live on 2026-11-04: `io.github.mtangoz/grill` is active but still v0.1.0, with only the stdio `.mcpb` package and no `remotes` entry for `https://grillyour.ai/mcp`. Its description says "A second opinion from an unrelated AI model…". Downstream directories (PulseMCP, mcp.so and others) read this, so they only see the bring-your-own-key local version. Re-checked 2026-11-18: the live entry is still v0.1.0. Main now has `server.json` 0.2.0 with the remote and the conditional description, but 0.2.0 is not released or published yet.
+- What they do: the official MCP registry. October releases added server-name search indexing (1.8.3), a minimum of 3 characters for searches (1.8.6), and prepared listing reads, off by default (1.8.7, 2026-10-30). No rule changes for publishers. Checked live on 2026-11-04: `io.github.mtangoz/grill` is active but still v0.1.0, with only the stdio `.mcpb` package and no `remotes` entry for `https://grillyour.ai/mcp`. Its description says "A second opinion from an unrelated AI model…". Downstream directories (PulseMCP, mcp.so and others) read this, so they only see the bring-your-own-key local version. Re-checked 2026-11-18: the live entry is still v0.1.0. Main now has `server.json` 0.2.0 with the remote and the conditional description, but 0.2.0 is not released or published yet. Re-checked 2026-11-25: still v0.1.0, `.mcpb` only, no `remotes`, and the old "unrelated AI model" description. Registry releases up to [v1.8.16](https://github.com/modelcontextprotocol/registry/releases/tag/v1.8.16) (2026-11-23) are operations work, with no new rules for publishers. Other hosted servers (Zipline, for one) list a remote address there, and directories such as claudemcp.org copy it.
 - Threat or opportunity: opportunity, low to medium. A small `server.json` update adding a streamable-http remote for `https://grillyour.ai/mcp`, and a version bump, would show the free hosted path downstream. The scan says that needs a repo change and `mcp-publisher publish` as mtangoz, as a normal growth task.
 - What Grill could learn: directories that copy the official registry only see the local package until that entry changes. PulseMCP says it will ingest from the registry when submissions reopen. Anthropic's docs say the registry does not surface a server in Claude; only the Claude directory does.
-- Date seen: 2026-11-04. Last updated: 2026-11-18.
+- 2026-12-02: checked live: `io.github.mtangoz/grill` 0.2.0 is the latest entry, published 2026-11-27, with the remote `https://grillyour.ai/mcp` next to the `.mcpb` package. Its description is "A second opinion on your decisions, from a different company when Grill can tell which wrote it.", the line from before the independent-judge wording. [Release 1.8.21](https://github.com/modelcontextprotocol/registry/releases/tag/v1.8.21) (2026-11-27) adds size limits on server records at publish. The registry opportunity is done. The description refreshes at the next version publish.
+- 2026-12-03: re-checked live. 0.2.0 is still marked latest and active, with the hosted remote, published 2026-11-27. The older 0.1.0 entry is still listed and is not latest. npm `grillyour` 0.2.0 is still the latest package (published 2026-11-27). Latest registry release is still 1.8.21.
+- 2026-12-09: re-checked live. `io.github.mtangoz/grill` 0.2.0 is still marked latest; 0.1.0 is still listed and not latest.
+- Date seen: 2026-11-04. Last updated: 2026-12-09.
 
 ## Smithery
 
 - Link: [smithery.ai/future](https://www.smithery.ai/future) · [smithery.ai](https://www.smithery.ai/)
-- What they do: on 2026-10-31 Smithery shut down its MCP proxy, run.tools and server.smithery.ai URLs, API, Connect, Toolbox, accounts, API keys and CLI and SDKs. It stays a public, non-proxied directory powered by Arcade, with a curated set of verified servers that show their direct MCP URLs. Grill's listing, live since 2026-09-29, now returns 404 at `https://smithery.ai/servers/hold-systems/grill`.
-- Threat or opportunity: threat, low. It was a minor channel. README still mentions Smithery (around line 121), and `/workspace/grill-growth/snapshot.py` still polls `registry.smithery.ai`, so that metric is dead and will read as zero or an error.
-- What Grill could learn: a directory that sits in the middle can disappear. Listings that point straight at `grillyour.ai/mcp` (the official registry, Claude, ChatGPT) last longer.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- What they do: on 2026-10-31 Smithery shut down its MCP proxy, run.tools and server.smithery.ai URLs, API, Connect, Toolbox, accounts, API keys and CLI and SDKs. It stays a public, non-proxied directory powered by Arcade.dev, with a curated set of verified servers that show their direct MCP URLs. Self-serve publishing is closed: `https://smithery.ai/new` redirects to `https://www.smithery.ai/new` and returns 404, and the 404 page repeats the shutdown notice. There is no sign-in or self-serve submit path.
+- Threat or opportunity: threat, low, and closed as a listing channel. It was a minor channel. Grill's old listing at `https://smithery.ai/servers/hold-systems/grill` redirects to www and still returns 404 (re-checked 2026-12-03). The README Smithery line and the ops snapshot poll were already removed on 2026-11-13. There is no relist path.
+- What Grill could learn: a directory that sits in the middle can disappear, and a curated directory cannot be re-entered at will. Listings that point straight at `grillyour.ai/mcp` (the official registry, Claude, ChatGPT) last longer.
+- 2026-11-25: Grill's old Smithery address still returns 404. Nothing to do.
+- 2026-12-02: the old address now redirects to www.smithery.ai and still returns 404.
+- 2026-12-03: confirmed live from [smithery.ai/future](https://www.smithery.ai/future) and a fetch of `/new`: accounts and self-serve publishing are closed; the site is only the curated Arcade.dev directory. A relist of the hosted connector is not possible. Drop any Smithery publish or relist task.
+- 2026-12-09: `smithery.ai/new` still returns 404. A [SourceWeft comparison](https://sourceweft.com/blog/mcp-server-directories-compared) (data as of 2026-12-05) also describes Smithery as a directory only, now part of Arcade. No relist path. No change.
+- Date seen: 2026-11-04. Last updated: 2026-12-09.
 
 ## PulseMCP
 
 - Link: [pulsemcp.com/submit](https://www.pulsemcp.com/submit)
 - What they do: a directory. New submissions and listing edits are paused. The page was last updated 2026-09-03. They say to publish to the official MCP Registry, which they will ingest when they reopen.
 - Threat or opportunity: neutral. Another reason to publish the registry entry. What Grill could learn: nothing new to build. Publish the registry entry, then wait.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-11-25: the submit page blocked the scan's fetch, so this was not re-checked. The ops notes from 2026-11-24 still say submissions are paused.
+- 2026-12-03: the submit page is up and still says submissions and changes are temporarily paused (since 2026-09-03). It points publishers to the official MCP Registry, which Grill 0.2.0 already has, and says PulseMCP will ingest it when they reopen. Nothing to file.
+- 2026-12-09: the fetch of the submit page got a 403. The SourceWeft comparison says the paused notice was still up on 2026-12-05. Nothing to file.
+- Date seen: 2026-11-04. Last updated: 2026-12-09.
 
 ## Glama
 
 - Link: [glama.ai/mcp/servers/mtangoz/grill](https://glama.ai/mcp/servers/mtangoz/grill)
 - What they do: a directory. Grill's page returned 200 and was still live on 2026-11-04. Nothing else changed that the scan could verify. LLMconcil is a new second-opinion neighbour there.
 - Threat or opportunity: neutral this week. What Grill could learn: leave the listing as it is. The page is still up.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-11-25: the page is up and describes the grill, result and look-back tools. The README now carries the Glama score badge, which links back to the listing ([PR #254](https://github.com/mtangoz/grill/pull/254), 2026-11-24). The awesome-mcp-servers list prefers entries that link to Glama, and Grill's entry there is still waiting on a reply.
+- 2026-12-02: the connector claim file is served at `/mcp/.well-known/glama.json` ([PR #272](https://github.com/mtangoz/grill/pull/272)) and Grill's page returns 200. Whether Glama's health check now passes was not confirmed.
+- 2026-12-03: Grill's Glama page still returns 200. Health was not re-checked in this scan.
+- Date seen: 2026-11-04. Last updated: 2026-12-03.
 
 ## mcp.so
 
@@ -221,16 +305,31 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: a directory. A search summary claimed mcp.so reviews listings before publishing. The scan did not confirm that on mcp.so itself.
 - Threat or opportunity: neutral. Nothing verified this week, so the review-before-publish claim stays unchecked.
 - What Grill could learn: open the site before treating that claim as fact.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-11-25: a search on mcp.so for Grill found no Grill page. Still not listed. The free submission waits on a GitHub sign-in.
+- 2026-12-03: still not listed. The submit pages now only offer a $39 one-time paid submission, with no free review queue seen. That is not a free listing path, so it stays skipped. Opportunity unchanged, neutral.
+- Date seen: 2026-11-04. Last updated: 2026-12-03.
 
 ## Gemini connected apps
 
 - Link: [Gemini custom apps help](https://support.google.com/gemini/answer/17209137?co=GENIE.Platform%3DDesktop&hl=en) · [Connected Apps blog](https://blog.google/innovation-and-ai/technology/developers-tools/connected-apps-one-place/) · [9to5Google, 2026-10-28](https://9to5google.com/2026/10/28/gemini-google-connected-apps-platform/) · [developers.google.com/connected-apps](https://developers.google.com/connected-apps) · [Connected Apps MCP](https://developers.google.com/connected-apps/mcp)
-- What they do: Gemini on the web supports custom apps by MCP URL: Settings, Connected Apps, Add a custom app. DCR is supported, with manual credentials under Advanced. Requirements: US, 18 or older, a personal account, English, Keep Activity on. Once connected, the app works on mobile too, and you can type `@` to target it. On 2026-10-28 Google launched a Connected Apps Platform preview (Google Connected Console). It is one place to register, test and submit MCP apps for Gemini and Google Search, opening to developers in phases. Platform docs updated 2026-10-28 and 2026-10-30 describe the path: register, domain verification, Gemini Developer Mode testing, then review. You choose Search, the Gemini app, or both. Access still opens in phases, through a preview sign-up. A listing needs one global Streamable HTTP endpoint. `grillyour.ai/mcp` fits.
+- What they do: Gemini on the web supports custom apps by MCP URL: Settings, Connected Apps, Add a custom app. DCR is supported, with manual credentials under Advanced. Requirements: US, 18 or older, a personal account, English, History on. Once connected, the app works on mobile too, and you can type `@` to target it. On 2026-10-28 Google launched a Connected Apps Platform preview (Google Connected Console). It is one place to register, test and submit MCP apps for Gemini and Google Search, opening to developers in phases. Platform docs updated 2026-10-28 and 2026-10-30 describe the path: register, domain verification, Gemini Developer Mode testing, then review. You choose Search, the Gemini app, or both. Access still opens in phases, through a preview sign-up. A listing needs one global Streamable HTTP endpoint. `grillyour.ai/mcp` fits.
 - Threat or opportunity: opportunity, medium, later. Unchanged. The roadmap trigger is unchanged. Copy and paste into Gemini works today. Adding Grill as a connector inside Gemini is not verified. A listed Gemini or Search app would be a third directory. The platform is a preview with a waitlist.
 - What Grill could learn: the "testing now" line is already settled. Joining the platform preview is a sign-up under a Hold Systems address, so it is the maintainer's call.
 - 2026-11-18: the help page's requirements are unchanged (US, 18 or older, personal account, English, History on). Nothing new to act on.
-- Date seen: 2026-11-11. Last updated: 2026-11-18.
+- 2026-11-25: the [platform policy](https://developers.google.com/connected-apps/connected-apps-policy), updated 2026-11-14, requires every tool to be declared at registration, bans tools that discover or dispatch other tools at run time, asks for a destructive flag or a confirmation on irreversible actions, and bans apps that proxy for other AI agents that act on their own. Grill's judge is a model call that takes no actions, but the rule is worth reading before applying. Google's [Android Developers post](https://developer.android.com/blog/posts/android-intelligence-system-in-app-agents-ads) says preview places go to selected production-ready apps in supported categories, with self-serve later. A [developer write-up](https://everyinfra.com/en/blog/gemini-connected-apps-platform-data-tools) says the preview is open to US developers only. The roadmap trigger is unchanged.
+- 2026-12-02: the [help page](https://support.google.com/gemini/answer/17209137?co=GENIE.Platform%3DDesktop&hl=en) is unchanged on requirements (18 or older, US, personal account, History on, English). If Connected Apps is not in Settings, it can sit under Personal Intelligence. Google documents [Gemini Developer Mode](https://developers.google.com/connected-apps/mcp/dev-mode), a workspace that shows live MCP requests and how Gemini reads tool schemas, for a deployed server added as a custom app before any registration. That is the cheapest way to test Grill in Gemini. Opportunity unchanged, medium, later.
+- 2026-12-03: README and FAQ already say History on, not Keep Activity on ([PR #278](https://github.com/mtangoz/grill/pull/278)). Connector status is still not verified. No new platform change.
+- 2026-12-09: Google [launched partner plugins and 300+ MCP connectors for the Gemini agent](https://cloud.google.com/blog/topics/partners/introducing-partner-plugins) on Team and Enterprise plans, and [expanded the Gemini agent for business globally](https://blog.google/company-news/inside-google/message-ceo/gemini-agent-expansion/). That is the business agent, not the consumer Gemini app. The consumer custom-app path and the Connected Apps preview are unchanged. Opportunity unchanged, medium, later.
+- Date seen: 2026-11-11. Last updated: 2026-12-09.
+
+## Grok connectors
+
+- Link: [Grok connectors docs](https://docs.grok.com/grok/connectors)
+- What they do: every Grok user can add a custom MCP connector at grok.com/connectors (New Connector, Custom, then the server URL and sign-in). Grok finds the server's tools and uses them in conversations. The server must be on the public internet. Business and Enterprise need an admin to add it first. There is also a catalog of ready OAuth connectors.
+- Threat or opportunity: opportunity, low. The README lists the Grok app custom connector as not verified ([PR #279](https://github.com/mtangoz/grill/pull/279)). Grok's share of AI-assistant web visits is small.
+- What Grill could learn: one real connect test from grok.com would settle the README line. No catalog submission route was found.
+- 2026-12-03: no product change. The README already lists the Grok app custom connector as not verified ([PR #279](https://github.com/mtangoz/grill/pull/279)). /start is still unchanged until a real add-and-grill passes, matching the Dec 1 ICP scan.
+- Date seen: 2026-12-02. Last updated: 2026-12-03.
 
 ## Perplexity custom connectors
 
@@ -238,7 +337,9 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: Plugins, Add custom, Connector, Remote: an HTTPS MCP URL with OAuth or an API key, over Streamable HTTP or SSE. Org-wide connectors need an admin. The scan could not confirm when this shipped.
 - Threat or opportunity: opportunity, low. A Perplexity line could go on the connect page once someone tests it. Perplexity's own Model Council competes inside that client.
 - What Grill could learn: do not add the line until a test exists, or until a user asks.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-11-25: per a search summary of Perplexity's help article [Where did Connectors and Skills go?](https://www.perplexity.ai/help-center/en/articles/2026100703-where-did-connectors-and-skills-go), connectors now sit on a Plugins page, with Discover for browsing by category and Installed for what you added. The page itself blocked the scan. Same move as Claude and ChatGPT. No change for Grill.
+- 2026-12-02: the help pages on [custom plugins](https://www.perplexity.ai/help-center/en/articles/2026100802-create-or-upload-a-custom-plugin) say a plugin can be uploaded as a .zip or imported from GitHub, and can bundle skills and remote MCP servers (per a search summary: up to 32 skills and 15 servers). No change for Grill.
+- Date seen: 2026-11-04. Last updated: 2026-12-02.
 
 ## Meta AI connectors
 
@@ -246,4 +347,7 @@ Each entry has the name, a link, what they do, the threat or opportunity, what G
 - What they do: users connect apps in Settings, then Apps. Developer "Meta AI Connectors" (REST or MCP, plus OAuth) is a limited developer preview. Muse has its own connector directory and custom connectors. Grill's site already says Meta AI is coming.
 - Threat or opportunity: opportunity, low. It is a waitlist, and Meta's apps are not where this ICP decides.
 - What Grill could learn: nothing to build this week. Leave the "coming" line until there is a real connector to test.
-- Date seen: 2026-11-04. Last updated: 2026-11-04.
+- 2026-11-25: still a limited developer preview by application ([dev.meta.ai](https://dev.meta.ai/products/connectors)). No change.
+- 2026-12-02: Meta has published [Muse connector guidelines](https://platform.muse.ai/docs) and [terms](https://platform.muse.ai/terms). Submission is a form: business verification, a data-processing questionnaire, endpoint and auth details, tool documentation with read and write labels, and a dedicated test account. Review has three stages: risk, each tool, and end-to-end QA. Approved connectors can be found by the Muse agent and in Settings, Connectors, and more use brings more discovery. A connector must add value beyond Muse's own browser. A read-only one qualifies when the information is the outcome. Opportunity, now low to medium: Muse was the third most downloaded free iPhone app in the US on 2026-11-30, but nothing shows Grill's people decide there. Business verification is the owner's.
+- 2026-12-09: Muse is [now available in the EU](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/) (Meta, 2026-12-07). A bigger audience, but nothing shows Grill's people decide there. Opportunity unchanged, low to medium.
+- Date seen: 2026-11-04. Last updated: 2026-12-09.
