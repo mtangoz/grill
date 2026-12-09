@@ -1051,11 +1051,11 @@ describe("the /start page", () => {
     assert.match(log, /\| 2026-12-\d\d \| \/start and the README lead ChatGPT with the published Grill plugin link/);
   });
 
-  // ChatGPT can answer as Grill without calling it. The check is the verdict footer, and it
-  // stays on the ChatGPT setup only: the shared prompt panel is also shown for Claude and Grok.
+  // ChatGPT can answer as Grill without calling it. The reliable signal is a Grill tool call.
+  // A note naming the judge and the time is a hint. The line stays on the ChatGPT setup only.
   it("tells ChatGPT setup how to check Grill really ran, on /start and in the README", () => {
     const LINE =
-      "Check it ran: a Grill verdict ends with a footer naming the judge model and the time. No footer means ChatGPT answered on its own; add or pick the Grill app and ask again.";
+      "Check it ran: look for a Grill tool call in the chat; a real verdict usually ends with a note naming the judge model and the time. If you see neither, ChatGPT answered on its own; add or pick the Grill app and ask again.";
     const start = readFileSync(startPath, "utf8");
     const chatgpt = section(start, "chatgpt-steps", "claude-steps");
     assert.ok(chatgpt.includes(LINE), "the /start ChatGPT steps say how to check Grill ran");
@@ -1070,6 +1070,9 @@ describe("the /start page", () => {
     assert.ok(bullet.indexOf("and sign in.") < bullet.indexOf(LINE), "the README check follows the setup steps");
     const ux = readFileSync(join(ROOT, "docs/UX.md"), "utf8");
     assert.ok(ux.includes(LINE), "docs/UX.md still describes the ChatGPT check on /start");
+    for (const [name, text] of [["/start", chatgpt], ["README", bullet], ["docs/UX.md", ux]]) {
+      assert.equal(text.includes("No footer means"), false, `${name} does not treat a missing footer as proof`);
+    }
   });
 
   it("builds to /start/ with the site's styles and is in the sitemap", () => {
