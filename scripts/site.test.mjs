@@ -100,11 +100,17 @@ describe("site/page.html", () => {
     assert.match(page, /<p class="lede">Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use\. Then you decide\.<\/p>/);
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
     const lines = readme.split("\n");
-    assert.equal(lines[0], "Grill is an independent judge that isn't grading its own work.");
-    assert.equal(lines[1], "[Try the demo](https://grillyour.ai/demo/)");
-    assert.equal(lines[2], "[Connect](#set-up)");
+    assert.match(lines[0], /^# /);
+    assert.match(lines[0], /Grill: grill your AI before you send it to your boss/);
+    assert.match(lines[1], /\[!\[mtangoz\/grill MCP server\]\(https:\/\/glama\.ai\/mcp\/servers\/mtangoz\/grill\/badges\/score\.svg\)\]\(https:\/\/glama\.ai\/mcp\/servers\/mtangoz\/grill\)/);
+    assert.match(lines[1], /\[!\[CI\]\(https:\/\/github\.com\/mtangoz\/grill\/actions\/workflows\/ci\.yml\/badge\.svg\)\]\(https:\/\/github\.com\/mtangoz\/grill\/actions\/workflows\/ci\.yml\)/);
+    assert.equal(lines[2], "");
+    assert.equal(
+      lines[3],
+      "Grill is an independent judge that isn't grading its own work. [Try the demo](https://grillyour.ai/demo/) · [Connect](#set-up)",
+    );
+    assert.equal(lines.filter((line) => line === "## Set up").length, 1, "one setup heading, so the GitHub slug is set-up");
     assert.ok(lines.includes("**Hear the strongest case against your plan, then decide for yourself.**"));
-    assert.match(lines.find((line) => line.startsWith("# ")) ?? "", /Grill: grill your AI before you send it to your boss/);
     assert.match(readme, /https:\/\/grillyour\.ai\/demo\//);
   });
 

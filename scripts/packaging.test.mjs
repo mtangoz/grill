@@ -421,25 +421,22 @@ function serverClosure() {
 }
 
 describe("Glama listing files", () => {
-  it("the README opens with what Grill is, then the CI badge, and the Glama score badge stays directly under the title", () => {
+  it("the README title is line 1, both badges share line 2, and the intro is one line", () => {
     const lines = readFileSync(join(ROOT, "README.md"), "utf8").split("\n");
-    assert.deepEqual(lines.slice(0, 3), [
-      "Grill is an independent judge that isn't grading its own work.",
-      "[Try the demo](https://grillyour.ai/demo/)",
-      "[Connect](#set-up)",
-    ]);
+    const glama =
+      "[![mtangoz/grill MCP server](https://glama.ai/mcp/servers/mtangoz/grill/badges/score.svg)](https://glama.ai/mcp/servers/mtangoz/grill)";
+    const ci =
+      "[![CI](https://github.com/mtangoz/grill/actions/workflows/ci.yml/badge.svg)](https://github.com/mtangoz/grill/actions/workflows/ci.yml)";
+    assert.match(lines[0], /^# /, "line 1 is the title");
+    assert.match(lines[0], /Grill: grill your AI before you send it to your boss/);
+    assert.equal(lines[1], `${glama} ${ci}`);
+    assert.equal(lines[2], "");
     assert.equal(
-      lines[4],
-      "[![CI](https://github.com/mtangoz/grill/actions/workflows/ci.yml/badge.svg)](https://github.com/mtangoz/grill/actions/workflows/ci.yml)",
+      lines[3],
+      "Grill is an independent judge that isn't grading its own work. [Try the demo](https://grillyour.ai/demo/) · [Connect](#set-up)",
     );
-    const title = lines.findIndex((line) => line.startsWith("# "));
-    assert.ok(title > 4, "the title follows the intro");
-    assert.match(lines[title], /Grill: grill your AI before you send it to your boss/);
-    assert.equal(
-      lines[title + 1],
-      "[![mtangoz/grill MCP server](https://glama.ai/mcp/servers/mtangoz/grill/badges/score.svg)](https://glama.ai/mcp/servers/mtangoz/grill)",
-    );
-    assert.doesNotMatch(lines.slice(0, title).join("\n"), /price|subscription|\$|\bPro\b|\bcost/i);
+    assert.equal(lines.filter((line) => line === "## Set up").length, 1, "one setup heading, so the GitHub slug is set-up");
+    assert.doesNotMatch(lines[3], /price|subscription|\$|\bPro\b|\bcost/i);
   });
 
   it("glama.json names the maintainer who can claim the listing, and the image starts the server", async () => {
