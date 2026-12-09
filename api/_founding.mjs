@@ -92,7 +92,7 @@ function timeOf(value) {
  * People already let in, oldest first. An account's createdAt is when they
  * first signed in. A waitlist approval time is when they were let in before
  * they had an account. Someone with neither time sorts after those with one.
- * Excluded addresses (Tony's own accounts) are not numbered. They are passed
+ * Excluded addresses (the maintainer's own accounts) are not numbered. They are passed
  * in by the operator and are not stored in the repository.
  */
 export function foundingBackfillOrder(people, exclude = []) {

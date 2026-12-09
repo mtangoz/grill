@@ -1,6 +1,6 @@
 # Strategy
 
-Written 16 October 2026. Rewritten in place on 13 November 2026 to follow the strategy review ([reports/Grill strategy and defensible moat.md](../reports/Grill%20strategy%20and%20defensible%20moat.md)). Review it when Grill reaches 100 real users, or on 16 January 2027, whichever comes first.
+Written 16 October 2026. Rewritten in place on 13 November 2026 to follow the strategy review. Review it when Grill reaches 100 real users, or on 16 January 2027, whichever comes first.
 
 [PRINCIPLES.md](PRINCIPLES.md) says what Grill will and won't do. This file says where Grill is going, and why. If the two ever disagree, PRINCIPLES.md wins.
 
@@ -111,8 +111,8 @@ This section sets no price and names no paid feature.
 
 1. **Count the 100.** Record the current number of real users and evidenced look-backs here, from the sources PRINCIPLES.md already names. Update it monthly. Every later step depends on it. Look-backs saved on Grill accounts are counted by the outside readout, under that name, and never added to the 100.
 2. **Talk to every real user.** At under 100 users, a conversation teaches more than a dashboard. For each person, ask: what did you grill, did you come back, and what would make you come back? Keep only dated counts and themes with no decision content in this repo.
-3. **Close the independence gap.** When Grill cannot tell which company wrote the plan, say so on the verdict, or ask for the company, instead of silently excluding Anthropic. Done in part on 2026-11-13: every such route now says "Independence not verified:". Asking the assistant for its company, and Grill CI on an unknown author, are parked for the owner ([ROADMAP.md](ROADMAP.md), "Waiting on the owner").
-4. **Hold any paid plan until the record bet has been read.** Pro stays parked. Its bar in [ROADMAP.md](ROADMAP.md) stays: 100 real users, and at least 20 evidenced look-backs from people other than the maintainers. That bar is not read before the kill threshold above reaches rule 3. Do not sell calibration, and do not sell what is already free.
+3. **Close the independence gap.** When Grill cannot tell which company wrote the plan, say so on the verdict, or ask for the company, instead of silently excluding Anthropic. Done in part on 2026-11-13: every such route now says "Independence not verified:". Asking the assistant for its company, and Grill CI on an unknown author, are parked for the owner.
+4. **Hold any paid plan until the record bet has been read.** Pro stays parked. Its bar stays: 100 real users, and at least 20 evidenced look-backs from people other than the maintainers. That bar is not read before the kill threshold above reaches rule 3. Do not sell calibration, and do not sell what is already free.
 5. **Name the buyer.** Use the conversations in step 2 to find who would pay. Likely candidates: founders who report to a board, product managers, investors. Write the Pro page for one of them.
 6. **Run one team pilot.** Invite one small team that already makes decisions together to use in-chat Grill for a month. Watch whether a shared record keeps them coming back, and whether they would pay for it.
 7. **Make the verdict easy to share, later.** A verdict and its test make a good screenshot. Add an opt-in, masked share card only after step 1 shows people coming back. Spreading a product people don't return to doesn't help.

@@ -30,7 +30,7 @@ Split into two, because a tap alone could rise while real use falls (from the gr
 
 - **Keep** if the sent group's return rate is at least the held-out rate and activity is not lower, with the guardrail OK.
 - **Change the copy or cadence** if sent is below held out on activity, or clicks are near zero.
-- **Pause now** if the guardrail trips. Stopping is a decision for Tony.
+- **Pause now** if the guardrail trips. Stopping is a decision for the maintainer.
 
 ## Guardrails
 
@@ -45,7 +45,7 @@ Split into two, because a tap alone could rise while real use falls (from the gr
 
 ## How it touches the kill threshold
 
-The kill threshold for the record bet ([STRATEGY.md](../STRATEGY.md)) counts look-backs from both groups. The outside counters do not record which group an account is in, so the threshold cannot be read by group today. Splitting them is an owner choice ([ROADMAP.md](../ROADMAP.md), "Waiting on the owner"). Look-backs due after the last send (25 Jan 2027) are reported apart, because no Monday note can reach them. What follows 25 Jan 2027, and whether the email becomes opt-in, is also on that list.
+The kill threshold for the record bet ([STRATEGY.md](../STRATEGY.md)) counts look-backs from both groups. The outside counters do not record which group an account is in, so the threshold cannot be read by group today. Splitting them is an owner choice. Look-backs due after the last send (25 Jan 2027) are reported apart, because no Monday note can reach them. What follows 25 Jan 2027, and whether the email becomes opt-in, is an owner choice too.
 
 ## Where to read it
 

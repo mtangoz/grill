@@ -59,20 +59,20 @@ describe("founding members", () => {
     assert.equal(foundingSpotsLine(100), "All 100 founding spots are taken.");
   });
 
-  it("backfills invitees and testers by first access and skips Tony's own addresses", async () => {
+  it("backfills invitees and testers by first access and skips the maintainer's own addresses", async () => {
     const people = [
-      { email: "tony.keeper@example.com", at: "2026-01-01T00:00:00.000Z" },
+      { email: "maintainer.keeper@example.com", at: "2026-01-01T00:00:00.000Z" },
       { email: "Later@Example.com", at: "2026-03-02T00:00:00.000Z" },
       { email: "early@example.com", at: "2026-02-01T00:00:00.000Z" },
       { email: "early@example.com", at: "2026-04-01T00:00:00.000Z" },
       { email: "nodate@example.com" },
       { email: "owner@example.com", at: "2026-01-02T00:00:00.000Z" },
     ];
-    const order = foundingBackfillOrder(people, ["Tony.Keeper@example.com", "owner@example.com"]);
+    const order = foundingBackfillOrder(people, ["Maintainer.Keeper@example.com", "owner@example.com"]);
     assert.deepEqual(order.map((row) => row.email), ["early@example.com", "later@example.com", "nodate@example.com"]);
 
     const { command } = commandFor();
-    const assigned = await backfillFoundingMembers(command, people, ["tony.keeper@example.com", "owner@example.com"]);
+    const assigned = await backfillFoundingMembers(command, people, ["maintainer.keeper@example.com", "owner@example.com"]);
     assert.deepEqual(
       assigned.map((row) => [row.email, row.number]),
       [
@@ -81,7 +81,7 @@ describe("founding members", () => {
         ["nodate@example.com", 3],
       ],
     );
-    const second = await backfillFoundingMembers(command, people, ["tony.keeper@example.com", "owner@example.com"]);
+    const second = await backfillFoundingMembers(command, people, ["maintainer.keeper@example.com", "owner@example.com"]);
     assert.deepEqual(second.map((row) => row.number), [1, 2, 3]);
     assert.equal(await readFoundingCount(command), 3);
   });
@@ -89,11 +89,11 @@ describe("founding members", () => {
   it("documents the backfill order and the weekly line", () => {
     const hosted = readFileSync(join(ROOT, "docs/HOSTED.md"), "utf8");
     assert.match(hosted, /first access/);
-    assert.match(hosted, /Tony/);
+    assert.match(hosted, /The maintainer's own accounts are left out/);
     assert.match(hosted, /not stored in the repository/);
-    const icp = readFileSync(join(ROOT, "docs/ICP.md"), "utf8");
-    assert.match(icp, /The public spots offer is closed/);
-    assert.match(icp, /Someone who already has a founding number keeps it/);
+    const strategy = readFileSync(join(ROOT, "docs/STRATEGY.md"), "utf8");
+    assert.match(strategy, /The public spots offer is closed/);
+    assert.match(strategy, /Someone who already has a founding number keeps Grill free for them/);
     const report = { paidIntentPricing: 0, paidIntentCheckout: 0, paidIntentNotify: 0, freeToPaid: 0, waitlist: 0, founding: 7 };
     assert.ok(weeklyMetricLines(report).includes("founding members: 7/100"));
     assert.ok(weeklyMetricLines({ ...report, founding: 140 }).includes("founding members: 100/100"));

@@ -12,7 +12,7 @@ Simple, confident, open. Less is more.
 
 ## Who we speak to
 
-People already making real decisions with AI who distrust an AI checking its own work. They include founders, PMs, indie builders and ops leads. They want a verdict from an AI company different from the one that helped them, one cheap test, and control of the decision. See [ICP.md](ICP.md) for the approved audience and outreach rules.
+People already making real decisions with AI who distrust an AI checking its own work. They include founders, PMs, indie builders and ops leads. They want a verdict from an AI company different from the one that helped them, one cheap test, and control of the decision.
 
 ## Look
 

@@ -161,7 +161,7 @@ A founding member does not have to pay for the old checkout. Checkout says "You 
 
 `/start` and `/redeem` do not advertise founding spots. After a code works, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life."
 
-People already let in are numbered by first access. First access is the earliest time on record: the account's `createdAt` (the first sign-in), or the waitlist row's `approvedAt` when they were approved before they had an account. Someone with no time sorts after those with one, then by email. The same email keeps the earliest time. Tony's own accounts are left out. The operator passes those addresses to the backfill. They are not stored in the repository. An allowlist email that has never signed in gets a number the next time they are admitted. An invite-code grant is only a hash, so it cannot be turned back into an email.
+People already let in are numbered by first access. First access is the earliest time on record: the account's `createdAt` (the first sign-in), or the waitlist row's `approvedAt` when they were approved before they had an account. Someone with no time sorts after those with one, then by email. The same email keeps the earliest time. The maintainer's own accounts are left out. The operator passes those addresses to the backfill. They are not stored in the repository. An allowlist email that has never signed in gets a number the next time they are admitted. An invite-code grant is only a hash, so it cannot be turned back into an email.
 
 ```
 node scripts/founding-backfill.mjs --file people.json --exclude person@example.com

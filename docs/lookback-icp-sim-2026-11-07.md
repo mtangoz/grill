@@ -1,6 +1,6 @@
 # Look-back engagement, simulated against the ICP
 
-Date of the simulation: 7 November 2026. Read against [ICP.md](ICP.md), approved 1 November 2026. The people and the decisions are invented. No real account was read. A skeptical critic, written as a person who already ignores reminders, argues why each persona would skip the look-back. The critic is not a vote. The scores are.
+Date of the simulation: 7 November 2026. The audience it was read against was approved 1 November 2026. The people and the decisions are invented. No real account was read. A skeptical critic, written as a person who already ignores reminders, argues why each persona would skip the look-back. The critic is not a vote. The scores are.
 
 A category is worth encouraging only when three things are true for most of its decisions:
 

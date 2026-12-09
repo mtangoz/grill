@@ -12,7 +12,7 @@ Anyone can ask to be removed at any time by emailing support@grillyour.ai. Revoc
 
 ## Tagged in a public X post
 
-Being @-tagged in a public X post needs its own explicit yes. Consent to appear on the site is not consent to be tagged. Tony approves every public post.
+Being @-tagged in a public X post needs its own explicit yes. Consent to appear on the site is not consent to be tagged. The maintainer approves every public post.
 
 We can delete X posts, but we can't recall them. Someone may already have seen the post, copied it, or shared it.
 

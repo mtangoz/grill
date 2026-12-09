@@ -2,7 +2,7 @@
 /**
  * Number people already let in, oldest first access first.
  * First access is the earliest of an account createdAt and a waitlist approvedAt.
- * Tony's addresses are --exclude arguments. They are not stored in this repository.
+ * The maintainer's addresses are --exclude arguments. They are not stored in this repository.
  *
  *   node scripts/founding-backfill.mjs --file people.json --exclude person@example.com
  *   node scripts/founding-backfill.mjs --file people.json --exclude person@example.com --apply

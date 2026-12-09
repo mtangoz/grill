@@ -4,7 +4,7 @@ What to file with the Claude Connectors Directory and the ChatGPT plugin directo
 
 **Submit the hosted connector, not the plugin.** The connector at `https://grillyour.ai/mcp` is the version both directories can list: it needs no key, and it is the code this kit's test cases run against. The Claude directory no longer accepts a local `.mcpb`. The installed tool you can download today is release 0.1.1 from 29 September 2026, which asks for your OK before it sends and differs from what this kit describes (see "The installed tool" on [grillyour.ai/data-flow](https://grillyour.ai/data-flow/)).
 
-The directory requirements below come from scan notes in [ROADMAP.md](ROADMAP.md) and [COMPETITORS.md](COMPETITORS.md), dated 2026-11-04 and 2026-11-11, and some of them are secondhand. Read both directories' current policy pages on the day you file.
+The directory requirements below come from scan notes dated 2026-11-04 and 2026-11-11, and some of them are secondhand. Competitor notes from that scan are in [COMPETITORS.md](COMPETITORS.md). Read both directories' current policy pages on the day you file.
 
 ## Listing copy
 
