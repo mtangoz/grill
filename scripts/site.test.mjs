@@ -1051,6 +1051,27 @@ describe("the /start page", () => {
     assert.match(log, /\| 2026-12-\d\d \| \/start and the README lead ChatGPT with the published Grill plugin link/);
   });
 
+  // ChatGPT can answer as Grill without calling it. The check is the verdict footer, and it
+  // stays on the ChatGPT setup only: the shared prompt panel is also shown for Claude and Grok.
+  it("tells ChatGPT setup how to check Grill really ran, on /start and in the README", () => {
+    const LINE =
+      "Check it ran: a Grill verdict ends with a footer naming the judge model and the time. No footer means ChatGPT answered on its own; add or pick the Grill app and ask again.";
+    const start = readFileSync(startPath, "utf8");
+    const chatgpt = section(start, "chatgpt-steps", "claude-steps");
+    assert.ok(chatgpt.includes(LINE), "the /start ChatGPT steps say how to check Grill ran");
+    assert.ok(chatgpt.indexOf("</ol>") < chatgpt.indexOf(LINE), "the check follows the four steps");
+    assert.equal((chatgpt.match(/<li>/g) ?? []).length, 4, "the check is not a fifth step");
+    assert.equal(section(start, "claude-steps", "grok-steps").includes(LINE), false, "Claude steps do not carry the ChatGPT check");
+    const shared = start.slice(start.indexOf('id="try-grill"'), start.indexOf("</fieldset>"));
+    assert.equal(shared.includes(LINE), false, "the shared prompt panel does not carry the ChatGPT check");
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const bullet = readme.split("\n").find((line) => line.startsWith("- **ChatGPT**")) ?? "";
+    assert.ok(bullet.includes(LINE), "the README ChatGPT setup says how to check Grill ran");
+    assert.ok(bullet.indexOf("and sign in.") < bullet.indexOf(LINE), "the README check follows the setup steps");
+    const ux = readFileSync(join(ROOT, "docs/UX.md"), "utf8");
+    assert.ok(ux.includes(LINE), "docs/UX.md still describes the ChatGPT check on /start");
+  });
+
   it("builds to /start/ with the site's styles and is in the sitemap", () => {
     execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
     const built = readFileSync(join(ROOT, "_site/start/index.html"), "utf8");
