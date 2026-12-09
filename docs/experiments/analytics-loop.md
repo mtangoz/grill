@@ -32,7 +32,7 @@ Vercel Hobby can read pageviews, but **custom events return 402**. PostHog (Gril
 - **Activation leak:** start views rise but `funnel_grills` / outside evidenced users do not → fix connect steps, not ads.
 - **Pro interest:** paid-intent pricing flat while visits rise → leave pricing alone until activation moves.
 
-5. Read the "Waiting on the owner" list at the top of [ROADMAP.md](../ROADMAP.md). Most of what moves reach now is on it.
+5. Most of what moves reach now is waiting on the owner.
 
 ## Queued experiments (not shipped; each needs the owner's yes)
 

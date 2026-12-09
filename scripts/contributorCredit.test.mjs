@@ -30,7 +30,7 @@ describe("contributor credit", () => {
     assert.match(doc, /being named on the site/);
     assert.match(doc, /being @-tagged in a public X post/);
     assert.match(doc, /Credit is for feedback, never decisions\./);
-    assert.match(doc, /Tony approves every public post\./);
+    assert.match(doc, /The maintainer approves every public post\./);
     assert.match(doc, /removing them from the site within a day/);
     assert.match(doc, /We can delete X posts, but we can't recall them\./);
     assert.match(doc, /support@grillyour\.ai/);

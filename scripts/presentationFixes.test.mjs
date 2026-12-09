@@ -19,6 +19,7 @@ describe("presentation fixes", () => {
     const readme = read("README.md");
     const opening = readme.split("\n").find((line) => line.startsWith("Tell the assistant you think with"));
     assert.ok(opening, "the opening paragraph is there");
+    assert.ok(readme.indexOf(opening) > readme.indexOf("## What Grill promises"), "the word-count and record caveats sit below the promises");
     assert.doesNotMatch(opening, /Never drop the run note|Never put it before the verdict/);
     assert.match(opening, /Grill does not store the record on the installed tool\./);
   });

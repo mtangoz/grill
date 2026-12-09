@@ -1,3 +1,9 @@
+Grill is an independent judge that isn't grading its own work.
+[Try the demo](https://grillyour.ai/demo/)
+[Connect](#set-up)
+
+[![CI](https://github.com/mtangoz/grill/actions/workflows/ci.yml/badge.svg)](https://github.com/mtangoz/grill/actions/workflows/ci.yml)
+
 # <img src="https://raw.githubusercontent.com/mtangoz/grill/main/site/brand/logo-256.png" alt="" width="40" height="40" align="top"> Grill: grill your AI before you send it to your boss
 [![mtangoz/grill MCP server](https://glama.ai/mcp/servers/mtangoz/grill/badges/score.svg)](https://glama.ai/mcp/servers/mtangoz/grill)
 
@@ -6,8 +12,6 @@
 **Setup guide:** [grillyour.ai](https://grillyour.ai)
 **No key needed:** Anyone can sign up and connect Grill to the AI they use at https://grillyour.ai/mcp.
 **See it first:** [four made-up decisions, grilled](https://grillyour.ai/demo/)
-
-Tell the assistant you think with, **"grill this"**: Claude, ChatGPT, Copilot, DeepSeek, Gemini, Grok or Muse. It sends the decision as you said it. An outside judge comes back with a short note: one verdict line, then one short line naming the question that would change the call when the judge named one, then the sharpest point and one cheap test when the judge named one. The verdict, the point and the test stay within about 50 words. The extra line is at most about 25 words, and it never comes before the verdict. Say more, options, or your call when you want the rest. After that closing line, a two-line run note names the models that answered and how long it took, then one sentence on privacy. A thin line gets a quick take and one question, not a refusal. A record is written only after you answer, and a percent is optional. Grill does not store the record on the installed tool.
 
 > **Verdict: shaky.** The plan assumes customers stay at the new price, and nothing in it tests that.
 > **Falsifier:** show the new price to one in ten new signups for two weeks, and compare how many start paying.
@@ -21,6 +25,8 @@ Grill uses OpenRouter's Auto Router, and it does not pin models.
 What leaves your machine is what your assistant puts in a Grill tool call: the decision and, at most, a few sentences of context. On copy and paste, nothing leaves until you paste it.
 Every promise, and the code and test that enforce it: [docs/PRINCIPLES.md](docs/PRINCIPLES.md).
 What has been measured about the judge, and what has not: [grillyour.ai/how-we-test](https://grillyour.ai/how-we-test/).
+
+Tell the assistant you think with, **"grill this"**: Claude, ChatGPT, Copilot, DeepSeek, Gemini, Grok or Muse. It sends the decision as you said it. An outside judge comes back with a short note: one verdict line, then one short line naming the question that would change the call when the judge named one, then the sharpest point and one cheap test when the judge named one. The verdict, the point and the test stay within about 50 words. The extra line is at most about 25 words, and it never comes before the verdict. Say more, options, or your call when you want the rest. After that closing line, a two-line run note names the models that answered and how long it took, then one sentence on privacy. A thin line gets a quick take and one question, not a refusal. A record is written only after you answer, and a percent is optional. Grill does not store the record on the installed tool.
 
 ## Set up
 

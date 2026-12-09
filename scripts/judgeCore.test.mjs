@@ -2284,7 +2284,6 @@ describe("hosts show the run note after the verdict", () => {
     "README.md",
     "CHANGELOG.md",
     "docs/PRINCIPLES.md",
-    "docs/ICP.md",
     "docs/PRIVACY.md",
   ];
 

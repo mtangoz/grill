@@ -281,10 +281,4 @@ describe("weekly metrics", () => {
     assert.match(snapshot, /weekly-metrics\.mjs >> metrics\.jsonl/);
   });
 
-  it("the outreach call to action is /start plus an invite code", () => {
-    const icp = readFileSync(join(ROOT, "docs/ICP.md"), "utf8");
-    assert.match(icp, /\/start\/\?ref=askgrill/);
-    assert.match(icp, /single-use invite code/);
-    assert.match(icp, /A direct message does not carry a decision or a verdict/);
-  });
 });

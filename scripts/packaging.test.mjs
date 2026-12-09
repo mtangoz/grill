@@ -421,13 +421,25 @@ function serverClosure() {
 }
 
 describe("Glama listing files", () => {
-  it("the README links back to its Glama listing with the score badge, directly under the title", () => {
+  it("the README opens with what Grill is, then the CI badge, and the Glama score badge stays directly under the title", () => {
     const lines = readFileSync(join(ROOT, "README.md"), "utf8").split("\n");
-    assert.match(lines[0], /^# /, "line 1 is the title");
+    assert.deepEqual(lines.slice(0, 3), [
+      "Grill is an independent judge that isn't grading its own work.",
+      "[Try the demo](https://grillyour.ai/demo/)",
+      "[Connect](#set-up)",
+    ]);
     assert.equal(
-      lines[1],
+      lines[4],
+      "[![CI](https://github.com/mtangoz/grill/actions/workflows/ci.yml/badge.svg)](https://github.com/mtangoz/grill/actions/workflows/ci.yml)",
+    );
+    const title = lines.findIndex((line) => line.startsWith("# "));
+    assert.ok(title > 4, "the title follows the intro");
+    assert.match(lines[title], /Grill: grill your AI before you send it to your boss/);
+    assert.equal(
+      lines[title + 1],
       "[![mtangoz/grill MCP server](https://glama.ai/mcp/servers/mtangoz/grill/badges/score.svg)](https://glama.ai/mcp/servers/mtangoz/grill)",
     );
+    assert.doesNotMatch(lines.slice(0, title).join("\n"), /price|subscription|\$|\bPro\b|\bcost/i);
   });
 
   it("glama.json names the maintainer who can claim the listing, and the image starts the server", async () => {

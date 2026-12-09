@@ -98,11 +98,13 @@ describe("site/page.html", () => {
     assert.match(page, /<h1>Grill your AI before you send it to your boss\.<\/h1>/);
     assert.doesNotMatch(page, /<h1>Get a second opinion before you decide\.<\/h1>/);
     assert.match(page, /<p class="lede">Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use\. Then you decide\.<\/p>/);
-    // Line 2 is the Glama score badge, then a blank line, then the tagline.
-    const line4 = readFileSync(join(ROOT, "README.md"), "utf8").split("\n")[3];
-    assert.equal(line4, "**Hear the strongest case against your plan, then decide for yourself.**");
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    assert.match(readme.split("\n")[0], /Grill: grill your AI before you send it to your boss/);
+    const lines = readme.split("\n");
+    assert.equal(lines[0], "Grill is an independent judge that isn't grading its own work.");
+    assert.equal(lines[1], "[Try the demo](https://grillyour.ai/demo/)");
+    assert.equal(lines[2], "[Connect](#set-up)");
+    assert.ok(lines.includes("**Hear the strongest case against your plan, then decide for yourself.**"));
+    assert.match(lines.find((line) => line.startsWith("# ")) ?? "", /Grill: grill your AI before you send it to your boss/);
     assert.match(readme, /https:\/\/grillyour\.ai\/demo\//);
   });
 
@@ -912,11 +914,11 @@ describe("the /start page", () => {
     assert.match(log, /\/start/);
     assert.match(log, /\| 2026-11-08 \| \/start also offers Grok Bot, Cursor \/ VS Code, and Other AI\. Grok Bot uses its verified connector line\. Cursor and VS Code use the documented npx setup\. Other AI is copy and paste for Copilot, Gemini, Muse, Grok and more\. \|/);
     assert.match(log, /\| 2026-11-09 \| Muse setup copy matches Meta's current custom-connector flow: ask Muse in chat, URL https:\/\/grillyour\.ai\/mcp, Client ID only if Muse asks\. Not yet verified end to end\. \|/);
-    assert.match(log, /\| 2026-11-09 \| Tony approved on 2026-11-09: Other AI and the paste route list DeepSeek\. DeepSeek is copy-and-paste only; its consumer chat cannot add a remote connector\. The prompt pairs DeepSeek with Claude, ChatGPT, Gemini or Grok\. \|/);
+    assert.match(log, /\| 2026-11-09 \| The maintainer approved on 2026-11-09: Other AI and the paste route list DeepSeek\. DeepSeek is copy-and-paste only; its consumer chat cannot add a remote connector\. The prompt pairs DeepSeek with Claude, ChatGPT, Gemini or Grok\. \|/);
     assert.match(log, /\| 2026-11-09 \| Homepage Connect links to \/start\/\?ref=home\. Every \/start view increments grill:metric:start_views\. Weekly metrics print start views and start refs\. cta_connect is on the event allowlist\. The \/start API page sends no client analytics\. Plan: docs\/experiments\/analytics-loop\.md\. \|/);
-    assert.match(log, /\| 2026-11-11 \| Tony approved on 2026-11-11: ChatGPT setup copy no longer says the phone app runs Grill\. Custom connectors work on chatgpt\.com, and in the desktop app where that is supported, in the account or workspace where they were added\. The iPhone and Android apps cannot run them\. Developer Mode is not required\. The start page says to pick @Grill, and that an answer "as Grill" with no Grill tool call has not grilled anything\. \|/);
+    assert.match(log, /\| 2026-11-11 \| The maintainer approved on 2026-11-11: ChatGPT setup copy no longer says the phone app runs Grill\. Custom connectors work on chatgpt\.com, and in the desktop app where that is supported, in the account or workspace where they were added\. The iPhone and Android apps cannot run them\. Developer Mode is not required\. The start page says to pick @Grill, and that an answer "as Grill" with no Grill tool call has not grilled anything\. \|/);
     assert.match(log, /\| 2026-11-11 \| Setup copy names each app's limit before you hit it, and how to check Grill ran: when Grill is connected, most apps show a Grill tool call when it runs; if yours shows none and the answer still claims to be Grill's, Grill didn't run\. Claude works on the web, desktop and phone; the free plan allows only one custom connector; on a Team plan an owner adds Grill, then each person signs in themselves\. Gemini stays a personal Google account, in the US, 18 or over, in English, with Keep Activity on\. To connect Grill in Microsoft 365 Copilot, an admin has to add it first; copy and paste works without that\. Consumer Copilot's documented connectors don't include custom servers, so use copy and paste\. Cursor desktop and Cloud Agent sign-ins are separate\. Codex cloud authentication is checked separately\. Grok Bot works on desktop and phone\. Premium, Super and Ultra on The X Subscription include it\. Check your X plan includes Grok Bot\. Muse stays not yet verified\. \|/);
-    assert.match(log, /\| 2026-11-11 \| Tony approved on 2026-11-11: the line that checks Grill ran is no longer absolute\. On \/start, in the README, and in docs\/UX\.md it now ends: if yours shows none and the answer still claims to be Grill's, Grill may not have run\. \|/);
+    assert.match(log, /\| 2026-11-11 \| The maintainer approved on 2026-11-11: the line that checks Grill ran is no longer absolute\. On \/start, in the README, and in docs\/UX\.md it now ends: if yours shows none and the answer still claims to be Grill's, Grill may not have run\. \|/);
     const ux = readFileSync(join(ROOT, "docs/UX.md"), "utf8");
     assert.match(ux, /ChatGPT shows four short steps/);
     assert.match(ux, /Claude shows a pre-filled add-connector link/);

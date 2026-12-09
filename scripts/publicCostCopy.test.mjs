@@ -17,7 +17,7 @@ import { renderCheckoutError, renderWelcome } from "../api/_pro.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER = join(ROOT, "server/index.mjs");
 
-// Phrases Tony asked to take off customer-facing copy, and the same kind of
+// Phrases the maintainer asked to take off customer-facing copy, and the same kind of
 // per-check or per-key dollar cost. A pack price such as "$5" does not match.
 const FORBIDDEN = [
   [/\$\d+(?:\.\d+)? of judge spend/i, "a dollar amount of judge spend"],
