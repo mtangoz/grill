@@ -142,6 +142,10 @@ Enforced by: test "states the rule in its conditional shape, and no sentence say
 
 Enforced by: test "says these lines and no others, on the page and in its Markdown twin" in [scripts/dataFlow.test.mjs](../scripts/dataFlow.test.mjs), test "has no long dash and none of the words Grill does not say, and every different-company sentence keeps its condition" in [scripts/dataFlow.test.mjs](../scripts/dataFlow.test.mjs) and test "points the once-only line at /data-flow/ in all four places, and keeps the unverified form built from it" in [scripts/dataFlow.test.mjs](../scripts/dataFlow.test.mjs).
 
+`/chatgpt/` is a short page for someone looking for Grill in ChatGPT. The one button is the published plugin link, with no query string. The iPhone and Android note, the by-hand steps and the check-it-ran line are the ChatGPT setup already on `/start`. It links to `/demo/`, `/privacy/` and `/data-flow/`. The ChatGPT option on `/start` links to it.
+
+Enforced by: test "is built, listed for people and agents, links the plugin, and uses none of the banned phrases" in [scripts/site.test.mjs](../scripts/site.test.mjs).
+
 A new page is looked at 390 px wide, in light and in dark, before it ships.
 
 Enforced by: prompt text + review.

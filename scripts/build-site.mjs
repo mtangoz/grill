@@ -3,7 +3,7 @@
  * Build the public onboarding site. The home page's one source is site/page.html. Every other page
  * is a file in site/ that one writePage call below registers, and it borrows the home page's styles.
  * Today those are terms, contribute, look-back, start, privacy, about, contact, support, demo, faq,
- * check-your-ai, how-we-test and data-flow, plus miss when GRILL_MISS=1. The writePage calls are the list:
+ * check-your-ai, how-we-test, data-flow and chatgpt, plus miss when GRILL_MISS=1. The writePage calls are the list:
  * this comment is not.
  *
  * site/page.html is a page body (title, styles, markup, script) with no document skeleton, so the
@@ -562,6 +562,13 @@ writePage("check-your-ai.html", {
   name: "Check your AI's work",
   blurb: "Four quick checks before you send an AI draft to your boss.",
 });
+writePage("chatgpt.html", {
+  description: "Add the Grill plugin to ChatGPT and get the strongest case against your plan from an independent judge that isn't grading its own work. Then you decide.",
+  url: `${SITE_URL}chatgpt/`,
+  outDir: "chatgpt",
+  name: "Grill in ChatGPT",
+  blurb: "Add the Grill plugin to ChatGPT. An independent judge that isn't grading its own work gives the strongest case against your plan. Then you decide.",
+});
 // The description, the blurb and so the llms.txt line open with the independent judge and the published counts.
 writePage("how-we-test.html", {
   description: "An independent judge that isn't grading its own work. Catch and false-alarm counts from the latest published check, with caveats.",
@@ -726,4 +733,4 @@ writeBuilt(
     "",
   ].join("\n"),
 );
-console.log(`built _site/index.html and the terms, contribute, look-back, start, privacy and demo pages, plus about, contact, support, faq, check-your-ai, how-we-test and data-flow${process.env.GRILL_MISS === "1" ? " and _site/miss/index.html" : ""}, plus llms.txt`);
+console.log(`built _site/index.html and the terms, contribute, look-back, start, privacy and demo pages, plus about, contact, support, faq, check-your-ai, how-we-test, data-flow and chatgpt${process.env.GRILL_MISS === "1" ? " and _site/miss/index.html" : ""}, plus llms.txt`);
