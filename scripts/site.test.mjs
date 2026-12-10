@@ -1353,6 +1353,144 @@ describe("the /check-your-ai page", () => {
   });
 });
 
+// /chatgpt/ is a short landing page for someone looking for a ChatGPT plugin.
+// It reuses the ChatGPT setup already on /start and in the README. It adds no new claim.
+describe("the /chatgpt page", () => {
+  const sourcePath = join(ROOT, "site/chatgpt.html");
+  const PLUGIN = "https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5";
+  const CANONICAL = "https://grillyour.ai/chatgpt/";
+  const TITLE = "Grill in ChatGPT | Grill";
+  const H1 = "Grill in ChatGPT";
+  const DESCRIPTION =
+    "Add the Grill plugin to ChatGPT and get the strongest case against your plan from an independent judge that isn't grading its own work. Then you decide.";
+  const BLURB =
+    "Add the Grill plugin to ChatGPT. An independent judge that isn't grading its own work gives the strongest case against your plan. Then you decide.";
+  const TAGLINE = "Grill your AI before you send it to your boss.";
+  const LIMITS =
+    "On chatgpt.com, and in the desktop app where that is supported, in the same account or workspace where you add it. The iPhone and Android apps can't run custom connectors.";
+  const CHECK =
+    "Check it ran: look for a Grill tool call in the chat; a real verdict usually ends with a note naming the judge model and the time. If you see neither, ChatGPT answered on its own; add or pick the Grill app and ask again.";
+  const WHAT =
+    "Ask in your chat to grill a plan. An independent judge that isn't grading its own work argues the other side. ChatGPT then asks your call. The call stays yours.";
+  const PRIVACY =
+    "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.";
+  // claims.test.mjs: BANNED, then WORDING_RULES, then the public-only word "guarantee".
+  // "a different company catches more" is the comparison this page must not make.
+  const BANNED = [
+    "blind spot",
+    "shares your",
+    "correlated with",
+    "biased one",
+    "measurably better",
+    "catches what",
+    "commercial interest",
+    "never comes from",
+    "always from a different company",
+    "does not answer to the same company",
+    "sees none of your chat",
+    "has no memory of you",
+    "if you say no, nothing is kept",
+    "in memory only",
+    "nothing is kept",
+    "guarantee",
+    "a different company catches more",
+  ];
+
+  function flatten(text) {
+    return String(text)
+      .toLowerCase()
+      .replace(/[‘’]/g, "'")
+      .replace(/\s+/g, " ");
+  }
+
+  function bannedIn(text) {
+    const raw = flatten(text);
+    const plain = flatten(String(text).replace(/<[^>]+>/g, " "));
+    return BANNED.filter((phrase) => raw.includes(phrase) || plain.includes(phrase));
+  }
+
+  function bodyWords(html) {
+    const start = html.indexOf("<h1>");
+    const end = html.indexOf('<div class="footer">');
+    assert.ok(start > 0 && end > start, "the body sits between the h1 and the footer");
+    return html
+      .slice(start, end)
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(" ")
+      .filter(Boolean);
+  }
+
+  it("is built, listed for people and agents, links the plugin, and uses none of the banned phrases", () => {
+    execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
+    const builtPath = join(ROOT, "_site/chatgpt/index.html");
+    const mdPath = join(ROOT, "_site/chatgpt/index.md");
+    assert.ok(existsSync(builtPath), "_site/chatgpt/index.html exists");
+    assert.ok(existsSync(mdPath), "the markdown twin exists");
+    assert.ok(existsSync(sourcePath), "site/chatgpt.html exists");
+    const source = readFileSync(sourcePath, "utf8");
+    const built = readFileSync(builtPath, "utf8");
+    const md = readFileSync(mdPath, "utf8");
+    const sitemap = readFileSync(join(ROOT, "_site/sitemap.xml"), "utf8");
+    const llms = readFileSync(join(ROOT, "_site/llms.txt"), "utf8");
+
+    assert.match(source, new RegExp(`^<title>${TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</title>`));
+    assert.equal((source.match(/<h1>/g) ?? []).length, 1);
+    assert.ok(source.includes(`<h1>${H1}</h1>`));
+    assert.ok(source.includes(TAGLINE));
+    assert.doesNotMatch(source, /<!doctype|<html[\s>]|<head[\s>]|<style[\s>]|<script/i);
+    assert.ok(!source.includes("—") && !source.includes("–"), "no em dash or en dash");
+    assert.equal((source.match(/<a class="button"/g) ?? []).length, 1, "one primary button");
+    assert.ok(source.includes(`<a class="button" href="${PLUGIN}">Add Grill to ChatGPT</a>`), "the button is the published plugin link");
+    assert.equal(new URL(PLUGIN).search, "", "chatgpt.com does not take a ref query");
+    assert.equal(source.includes(`${PLUGIN}?`), false, "the plugin link has no query string");
+    assert.ok(source.includes(LIMITS));
+    assert.ok(source.includes("Link didn't open, or your workspace doesn't list it? Add it by hand:"));
+    assert.equal((source.match(/<li>/g) ?? []).length, 4, "the by-hand fallback is four steps");
+    assert.ok(source.includes("Plugins → + → Add custom MCP server."));
+    assert.ok(source.includes("https://grillyour.ai/mcp"));
+    assert.ok(source.includes("Authentication: OAuth."));
+    assert.ok(source.includes(CHECK));
+    assert.ok(source.includes(WHAT));
+    assert.ok(source.includes(`<a href="/privacy/">${PRIVACY}</a>`));
+    assert.match(source, /href="\/demo\/"/);
+    assert.match(source, /href="\/data-flow\/"/);
+    assert.equal(source.split('<span>Made at <a href="https://hold.quest">Hold</a>').length - 1, 1);
+    const words = bodyWords(source);
+    assert.ok(words.length <= 250, `body is ${words.length} words`);
+    assert.doesNotMatch(source, /\$\d/);
+
+    assert.match(built, new RegExp(`<title>${TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</title>`));
+    assert.match(built, new RegExp(`<link rel="canonical" href="${CANONICAL}">`));
+    const description = built.match(/<meta name="description" content="([^"]*)">/)?.[1];
+    assert.equal(description, DESCRIPTION);
+    assert.ok(description.length < 160, `meta description is ${description.length} characters`);
+    assert.ok(sitemap.includes(`<loc>${CANONICAL}</loc>`));
+    assert.match(llms, new RegExp(`\\[Grill in ChatGPT\\]\\(${CANONICAL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\): ${BLURB.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.ok(md.includes(H1));
+    assert.ok(md.includes(PLUGIN), "the markdown twin keeps the plugin link");
+    assert.ok(md.includes(TAGLINE));
+    assert.ok(md.includes(CHECK));
+
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    const panel = start.slice(start.indexOf('id="chatgpt-steps"'), start.indexOf('id="claude-steps"'));
+    const linkAt = panel.indexOf('<a href="/chatgpt/">Grill in ChatGPT</a>');
+    assert.ok(linkAt > panel.indexOf(CHECK), "the ChatGPT option on /start links here, after the check-it-ran line");
+
+    for (const [where, text] of [
+      ["source", source],
+      ["built page", built],
+      ["markdown twin", md],
+      ["llms.txt", llms],
+      ["description", description],
+    ]) {
+      assert.deepEqual(bannedIn(text), [], `${where} has a banned phrase`);
+    }
+  });
+});
+
 // /about and /contact are trust pages. Assistants look for them before trusting the site.
 // They are built like privacy and terms: the shared template, no script of their own.
 describe("the about and contact pages", () => {
@@ -1984,6 +2122,7 @@ describe("where saved grills are", () => {
     "site/faq.html",
     "site/contact.html",
     "site/check-your-ai.html",
+    "site/chatgpt.html",
     "site/contribute.html",
     "site/data-flow.html",
     "site/demo.html",
