@@ -580,7 +580,12 @@ describe("the once-only line and the links that point at /data-flow/", () => {
       assert.equal(line, `This goes to an outside judge, and the router does not keep it. ${CANONICAL}`);
     }
     assert.notEqual(onceDisclosureFor("none"), onceDisclosureFor("openai"));
-    assert.ok(read("skills/grill/SKILL.md").includes(`and the router does not keep it. ${CANONICAL}`));
+    assert.ok(
+      read("skills/grill/SKILL.md").includes(
+        `With no tool, or if it gives none, say: First time: what you paste goes to that assistant, under its own settings. ${CANONICAL}`,
+      ),
+    );
+    assert.ok(read("skills/grill/SKILL.md").includes("the line the `grill` tool gives you for that"));
     assert.ok(read("prompts/grill.md").includes(`what you paste goes to that assistant, under its own settings. ${CANONICAL} Do not repeat`));
     for (const file of ["server/index.mjs", "scripts/hostedCore.mjs", "skills/grill/SKILL.md", "prompts/grill.md"]) {
       assert.doesNotMatch(read(file), /grillyour\.ai\/#privacy/, `${file} still points at the old anchor`);
