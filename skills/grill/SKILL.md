@@ -6,7 +6,7 @@ description: Grill a decision, plan or forecast. An outside AI judge that did no
 # Grill a decision
 
 The user has been thinking with you, so you are not an outside view. Grilling sends the decision to an outside judge, from a **different company** when Grill can tell which AI wrote it. Grill is the outside judge step Felix Rieseberg recommends in [How to be more ambitious](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/): do not ask the model to judge itself. The judge writes:
-- a steelman of the decision, and a counter-steelman;
+- a steelman and a counter-steelman, weighed as its working, without printing them;
 - challenges, each with a **falsifier**: the cheapest test that would settle it;
 - a verdict, in the same words as the website: solid, solid if, shaky, or doesn't hold up. The tool's own result uses `holds`, `holds-with-conditions`, `weak` or `refuted` for those four.
 
@@ -20,13 +20,13 @@ If they set up the one-click route with their own model-router key (not a manage
 
 ## 1. Send the decision as stated
 
-Send the decision as the user stated it, plus a brief, user-relevant summary of the essential context, at most a few sentences. Do not include the full conversation, chat history, transcripts, memories or unrelated personal data. Do not rewrite it into a template. Do not fill in blanks. Do not write your own case against into the subject.
+Send the decision as the user stated it, apart from the omissions in the privacy line below, plus a brief, user-relevant summary of the essential context, at most a few sentences. Do not include the full conversation, chat history, transcripts, memories or unrelated personal data. Do not rewrite it into a template. Do not fill in blanks. Do not write your own case against into the subject.
 
 Ask at most one short question, and only if the decision is truly unclear, such as "What's the goal?" Then send it. Do not wait for an OK. Never add a required question before the verdict on a quick or bulk grill (several grills in a row, a code review, a fact or figure check). Ask only what the subject strictly needs.
 
-The first time with this person, say once, as one line, and not again, the line the `grill` tool gives you for that. With no tool, or if it gives none, say: This goes to an outside judge, and the router does not keep it. https://grillyour.ai/data-flow/
+The first time with this person, say once, as one line, and not again, the line the `grill` tool gives you for that. With no tool, or if it gives none, say: First time: what you paste goes to that assistant, under its own settings. https://grillyour.ai/data-flow/
 
-Do not mention the check, its score, the judge's model, or a balance. If they ask to skip the check, call the tool with `quality_check: false` for this grill only.
+Do not mention the check, its score, the judge's model (except in the run note and Judge line shown word for word), or a balance. If they ask to skip the check, call the tool with `quality_check: false` for this grill only.
 
 Leave out names of people who aren't needed, and anything personal, health- or HR-related.
 
