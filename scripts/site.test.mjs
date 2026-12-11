@@ -1423,6 +1423,20 @@ describe("the /chatgpt page", () => {
       .filter(Boolean);
   }
 
+  it("tags every /start/ link with ?ref=chatgpt-page", () => {
+    const source = readFileSync(sourcePath, "utf8");
+    const startLinks = [...source.matchAll(/href="([^"]+)"/g)]
+      .map((match) => match[1])
+      .filter((href) => {
+        const url = new URL(href, "https://grillyour.ai");
+        return url.hostname === "grillyour.ai" && (url.pathname === "/start" || url.pathname === "/start/");
+      });
+    assert.ok(startLinks.length > 0, "the page links to /start/");
+    for (const href of startLinks) {
+      assert.equal(new URL(href, "https://grillyour.ai").searchParams.get("ref"), "chatgpt-page", href);
+    }
+  });
+
   it("is built, listed for people and agents, links the plugin, and uses none of the banned phrases", () => {
     execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
     const builtPath = join(ROOT, "_site/chatgpt/index.html");
