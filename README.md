@@ -1,7 +1,7 @@
 # <img src="https://raw.githubusercontent.com/mtangoz/grill/main/site/brand/logo-256.png" alt="" width="40" height="40" align="top"> Grill: grill your AI before you send it to your boss
 [![mtangoz/grill MCP server](https://glama.ai/mcp/servers/mtangoz/grill/badges/score.svg)](https://glama.ai/mcp/servers/mtangoz/grill) [![CI](https://github.com/mtangoz/grill/actions/workflows/ci.yml/badge.svg)](https://github.com/mtangoz/grill/actions/workflows/ci.yml)
 
-Grill is an independent judge that isn't grading its own work. [Try the demo](https://grillyour.ai/demo/) · [Connect](#set-up)
+Grill is an independent judge that isn't grading its own work. [Add Grill to ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5) · [Add Grill to Claude](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Grill&connectorUrl=https%3A%2F%2Fgrillyour.ai%2Fmcp) · [Try the demo](https://grillyour.ai/demo/) · [Connect](#set-up)
 
 **Hear the strongest case against your plan, then decide for yourself.**
 
