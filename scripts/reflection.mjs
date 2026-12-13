@@ -104,8 +104,16 @@ function calendarDay(year, month, day) {
   return isoDate(date);
 }
 
+function isIsoDay(iso) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso);
+}
+
+/**
+ * An explicit calendar date that is still ahead. Today is not ahead: a decision that
+ * names today does not get a look-back due the moment it is saved.
+ */
 function ahead(iso, today) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= today ? iso : "";
+  return isIsoDay(iso) && iso > today ? iso : "";
 }
 
 /**
@@ -134,7 +142,8 @@ export function reviewDateFor(text, now = new Date()) {
     const month = MONTH_INDEX.get(named.month.toLowerCase());
     const year = named.year ? Number(named.year) : anchor.getUTCFullYear();
     const exact = calendarDay(year, month ?? -1, named.day);
-    const rolled = named.year || !exact ? "" : calendarDay(year + 1, month ?? -1, named.day);
+    // A date with no year that is already past rolls forward. Today is not past, and it is not ahead.
+    const rolled = !named.year && exact && exact < today ? calendarDay(year + 1, month ?? -1, named.day) : "";
     const picked = ahead(exact, today) || ahead(rolled, today);
     if (picked) return picked;
   }
@@ -143,7 +152,8 @@ export function reviewDateFor(text, now = new Date()) {
   if (weekday) {
     const on = weekdayOnOrAfter(anchor, WEEKDAYS.indexOf(weekday[2].toLowerCase()), { includeToday: weekday[1] !== "next" });
     const resolved = weekday[1] === "after" || slate ? isoDate(addDays(new Date(`${on}T00:00:00Z`), 1)) : on;
-    if (ahead(resolved, today)) return resolved;
+    // A named weekday can be today. An explicit calendar date cannot: that comparison is stricter.
+    if (isIsoDay(resolved) && resolved >= today) return resolved;
   }
   if (slate) return weekdayOnOrAfter(anchor, 2, { includeToday: false });
   return fallback;

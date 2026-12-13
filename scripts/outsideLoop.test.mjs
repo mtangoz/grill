@@ -20,8 +20,14 @@ import {
   OUTSIDE_PREFIX,
   OUTSIDE_SEEN_KEY,
   addDays,
+  SECOND_GRILL_WITHIN_DAYS,
+  QUICK_PICKS,
   cameBackOps,
+  choicePick,
+  consentShownOps,
+  decisionsVisitOps,
   firstChoiceOps,
+  followUpOps,
   choiceOps,
   cohortOf,
   countsAsOutside,
@@ -33,10 +39,16 @@ import {
   lookbackDateChange,
   lookbackDoneOps,
   lookbackPeopleChange,
+  neverGrilledCounts,
   outsideApp,
   outsideLines,
   outsideReading,
+  pickOps,
   recordsAnswerOps,
+  secondGrillOps,
+  signupGrilledOps,
+  signupOps,
+  verdictCollectedOps,
 } from "./outsideLoopCore.mjs";
 import { NOT_CONFIGURED_LINE, outsideLoopLines, readOutsideCounters } from "./outside-loop.mjs";
 
@@ -68,6 +80,16 @@ function everyWrite(env, account) {
     ...lookbackDateChange(env, account, { counted: "", review: "2026-12-15", done: false, now }).ops,
     ...lookbackDoneOps(env, account, { first: true, counted: "2026-12-15", now }),
     ...lookbackPeopleChange(env, account, { mark: "", days: ["2026-12-15"], left: "", now }).ops,
+    ...verdictCollectedOps(env, account, { now }),
+    ...followUpOps(env, account, { detail: "more", now }),
+    ...followUpOps(env, account, { detail: "options", now }),
+    ...followUpOps(env, account, { detail: "full", now }),
+    ...secondGrillOps(env, account, { firstAt: now - HOUR, now }),
+    ...decisionsVisitOps(env, account, { now }),
+    ...consentShownOps(env, account, { now }),
+    ...signupOps(env, account, { now }),
+    ...signupGrilledOps(env, account, { signed: "2026-12-01" }),
+    ...QUICK_PICKS.flatMap((pick) => pickOps(env, account, { pick, now })),
   ];
 }
 
@@ -186,6 +208,63 @@ describe("outside counters: grills, records and choices", () => {
     assert.deepEqual(recordsAnswerOps(LIST, OUTSIDER, { keep: true, now }), [[OUTSIDE_KEYS.recordsOn, "2026-12-02", 1]]);
     assert.deepEqual(recordsAnswerOps(LIST, OUTSIDER, { keep: false, now }), [[OUTSIDE_KEYS.recordsOff, "2026-12-02", 1]]);
     assert.deepEqual(choiceOps(LIST, OUTSIDER, { now }), [[OUTSIDE_KEYS.choices, "2026-12-02", 1]]);
+  });
+
+  it("counts a collected verdict, each follow-up, a decisions visit and the records question being shown", () => {
+    const now = at("2026-12-02T00:10:00Z");
+    assert.deepEqual(verdictCollectedOps(LIST, OUTSIDER, { now }), [[OUTSIDE_KEYS.verdictCollected, "2026-12-02", 1]]);
+    assert.deepEqual(followUpOps(LIST, OUTSIDER, { detail: "more", now }), [[OUTSIDE_KEYS.followMore, "2026-12-02", 1]]);
+    assert.deepEqual(followUpOps(LIST, OUTSIDER, { detail: "options", now }), [[OUTSIDE_KEYS.followOptions, "2026-12-02", 1]]);
+    assert.deepEqual(followUpOps(LIST, OUTSIDER, { detail: "full", now }), [[OUTSIDE_KEYS.followFull, "2026-12-02", 1]]);
+    assert.deepEqual(followUpOps(LIST, OUTSIDER, { detail: "brief", now }), []);
+    assert.deepEqual(followUpOps(LIST, OUTSIDER, { detail: "deepen", now }), []);
+    assert.deepEqual(followUpOps(LIST, OUTSIDER, { detail: "provenance", now }), []);
+    assert.deepEqual(decisionsVisitOps(LIST, OUTSIDER, { now }), [[OUTSIDE_KEYS.decisionsVisits, "2026-12-02", 1]]);
+    assert.deepEqual(consentShownOps(LIST, OUTSIDER, { now }), [[OUTSIDE_KEYS.consentShown, "2026-12-02", 1]]);
+    assert.deepEqual(verdictCollectedOps({}, OUTSIDER, { now }), []);
+  });
+
+  it("counts a 2nd grill on the same day and within 7 days of the first, and not on the 7th day", () => {
+    const first = at("2026-12-01T12:00:00Z");
+    assert.equal(SECOND_GRILL_WITHIN_DAYS, 7);
+    // A later call at the same instant is still a 2nd call. The caller only asks after the first.
+    assert.deepEqual(secondGrillOps(LIST, OUTSIDER, { firstAt: first, now: first }), [
+      [OUTSIDE_KEYS.secondWithin7d, "2026-12-01", 1],
+      [OUTSIDE_KEYS.secondSameDay, "2026-12-01", 1],
+    ]);
+    assert.deepEqual(secondGrillOps(LIST, OUTSIDER, { firstAt: first, now: first + 3 * HOUR }), [
+      [OUTSIDE_KEYS.secondWithin7d, "2026-12-01", 1],
+      [OUTSIDE_KEYS.secondSameDay, "2026-12-01", 1],
+    ]);
+    assert.deepEqual(secondGrillOps(LIST, OUTSIDER, { firstAt: first, now: first + 3 * 24 * HOUR }), [
+      [OUTSIDE_KEYS.secondWithin7d, "2026-12-04", 1],
+    ]);
+    assert.deepEqual(secondGrillOps(LIST, OUTSIDER, { firstAt: first, now: first + 7 * 24 * HOUR }), []);
+    assert.deepEqual(secondGrillOps(LIST, OUTSIDER, { firstAt: first, now: first - HOUR }), []);
+    assert.deepEqual(secondGrillOps({}, OUTSIDER, { firstAt: first, now: first + HOUR }), []);
+  });
+
+  it("computes sign-ups with no grill call from the two day counts, and never goes below zero", () => {
+    assert.deepEqual(signupOps(LIST, OUTSIDER, { now: at("2026-12-01T23:30:00Z") }), [[OUTSIDE_KEYS.signups, "2026-12-01", 1]]);
+    assert.deepEqual(signupGrilledOps(LIST, OUTSIDER, { signed: "2026-12-01" }), [[OUTSIDE_KEYS.signupGrilled, "2026-12-01", 1]]);
+    assert.deepEqual(signupGrilledOps(LIST, OUTSIDER, { signed: "nope" }), []);
+    assert.deepEqual(neverGrilledCounts({ "2026-12-01": 4, "2026-12-02": 1 }, { "2026-12-01": 3 }), { signups: 5, never: 2 });
+    assert.deepEqual(neverGrilledCounts({ "2026-12-01": 1 }, { "2026-12-01": 4, "not-a-day": 9 }), { signups: 1, never: 0 });
+    assert.deepEqual(neverGrilledCounts({}, {}), { signups: 0, never: 0 });
+  });
+
+  it("counts only the four quick picks, and files each under its own day", () => {
+    const now = at("2026-12-02T08:00:00Z");
+    assert.deepEqual(QUICK_PICKS, ["going ahead", "changing it", "dropping it", "not sure yet"]);
+    assert.equal(choicePick("  Going   Ahead "), "going ahead");
+    assert.equal(choicePick("not sure yet."), "");
+    assert.equal(choicePick("delay"), "");
+    assert.deepEqual(pickOps(LIST, OUTSIDER, { pick: "changing it", now }), [[OUTSIDE_KEYS.pickChanging, "2026-12-02", 1]]);
+    assert.deepEqual(pickOps(LIST, OUTSIDER, { pick: "Not sure yet", now }), [[OUTSIDE_KEYS.pickUnsure, "2026-12-02", 1]]);
+    assert.deepEqual(pickOps(LIST, OUTSIDER, { pick: "going ahead", now }), [[OUTSIDE_KEYS.pickAhead, "2026-12-02", 1]]);
+    assert.deepEqual(pickOps(LIST, OUTSIDER, { pick: "dropping it", now }), [[OUTSIDE_KEYS.pickDropping, "2026-12-02", 1]]);
+    assert.deepEqual(pickOps(LIST, OUTSIDER, { pick: "maybe", now }), []);
+    assert.deepEqual(pickOps({}, OUTSIDER, { pick: "going ahead", now }), []);
   });
 });
 
@@ -583,6 +662,19 @@ describe("outside loop readout: what it prints", () => {
       recordsOn: { "2026-11-21": 3, "2026-12-10": 2 },
       recordsOff: { "2026-11-25": 2 },
       choices: { "2026-11-22": 4, "2026-12-11": 5 },
+      verdictCollected: { "2026-12-10": 2 },
+      followMore: { "2026-12-10": 1 },
+      followOptions: { "2026-12-11": 2 },
+      followFull: { "2026-12-11": 1 },
+      secondSameDay: { "2026-12-10": 1 },
+      secondWithin7d: { "2026-12-10": 1, "2026-12-12": 2 },
+      decisionsVisits: { "2026-12-10": 4 },
+      consentShown: { "2026-12-10": 3 },
+      signups: { "2026-12-01": 5, "2026-12-02": 2 },
+      signupGrilled: { "2026-12-01": 4 },
+      pickAhead: { "2026-12-10": 2 },
+      pickChanging: { "2026-12-10": 1 },
+      pickUnsure: { "2026-12-11": 1 },
       lookbacksDue: { "2026-12-05": 2, "2026-12-06": 1, "2026-12-25": 9 },
       lookbackPeople: { "2026-12-05": 2, "2026-12-25": 1 },
       lookbacksDone7d: { "2026-12-05": 1 },
@@ -597,8 +689,15 @@ describe("outside loop readout: what it prints", () => {
       "First grilled 14 or more days ago: 3",
       "Of those, came back: 1 of 3",
       "First grilled after 2026-11-21 and 14 or more days ago, saved a first choice within 14 days: 1 of 1",
-      "Records question: yes 5, no 2",
+      "Records question: shown 3, yes 5, no 2",
       "Choices logged: 9",
+      "Verdicts collected: 2",
+      "Follow-ups after a verdict: more 1, options 2, full 1",
+      "Second grills on the same day as the first: 1",
+      "Second grills within 7 days of the first, including the same day: 3",
+      "Decisions page visits: 4",
+      "Sign-ups with no grill call: 3 of 7",
+      "Quick picks: going ahead 2, changing it 1, dropping it 0, not sure yet 1",
       "First grills by app: claude 4 · chatgpt 2 · other 1",
       "Kill threshold for the record bet (set 2026-11-13)",
       "Look-backs counted: 12 (due 2026-12-05 to 2026-12-25)",
@@ -726,7 +825,7 @@ describe("outside loop readout: the script", () => {
     };
   }
 
-  it("reads the ten counters and the start day, and writes nothing", async () => {
+  it("reads every counter and the start day, and writes nothing", async () => {
     const seen = [];
     const lines = await outsideLoopLines({
       env: ENV,
@@ -748,7 +847,7 @@ describe("outside loop readout: the script", () => {
       ),
     });
     assert.deepEqual(seen, [...Object.values(OUTSIDE_KEYS).map((key) => ["HGETALL", key]), ["GET", OUTSIDE_LIVE_KEY], ["GET", OUTSIDE_SEEN_KEY], ["GET", FIRST_CHOICE_LIVE_KEY]]);
-    assert.equal(seen.length, 14);
+    assert.equal(seen.length, Object.keys(OUTSIDE_KEYS).length + 3);
     assert.deepEqual(lines.slice(0, 10), [
       "Outside loop readout (UTC day 2026-12-20)",
       "Counting since: 2026-11-20",
@@ -757,10 +856,12 @@ describe("outside loop readout: the script", () => {
       "First grilled 14 or more days ago: 2",
       "Of those, came back: 1 of 2",
       "Saved a first choice within 14 days: not counted yet",
-      "Records question: yes 4, no 0",
+      "Records question: shown 0, yes 4, no 0",
       "Choices logged: 3",
-      "First grills by app: claude 5 · cursor 1",
+      "Verdicts collected: 0",
     ]);
+    assert.equal(lineOf(lines, "First grills by app:"), "First grills by app: claude 5 · cursor 1");
+    assert.equal(lineOf(lines, "Sign-ups with no grill call:"), "Sign-ups with no grill call: 0 of 0");
     assert.equal(lineOf(lines, "Done within 14 days:"), "Done within 14 days: 1 of 3");
     assert.equal(lineOf(lines, "Cohort people:"), "Cohort people: 2");
     // Every key the reader asks for is one the writers use.

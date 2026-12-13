@@ -64,7 +64,9 @@ import {
   HOSTED_LOOK_BACK_RECORDS,
   CALL_STEP_FALLBACK,
   CALL_STEP_LINE,
+  CALL_STEP_PICKS,
   CHATGPT_MCP_CLIENT_NAME,
+  PICK_UNSURE_TEXT,
 } from "./hostedCore.mjs";
 import { RUN_PRIVACY_LINE, countWords } from "./judgeCore.mjs";
 import {
@@ -1653,10 +1655,13 @@ describe("hosted Grill", { concurrency: false }, () => {
     const CHATGPT_AGENT = "openai-mcp/1.0.0 (ChatGPT)";
     assert.equal(CHATGPT_MCP_CLIENT_NAME, CHATGPT_NAME);
     assert.equal(CALL_STEP_FALLBACK, "Say 'more', 'options', or your call.");
+    assert.equal(CALL_STEP_PICKS, "Going ahead, changing it, dropping it, or not sure yet.");
     assert.equal(CALL_STEP_LINE.includes("?"), false);
+    assert.doesNotMatch(CALL_STEP_LINE, /[\u2013\u2014]/);
+    assert.ok(countWords(CALL_STEP_PICKS) <= 12, CALL_STEP_PICKS);
     assert.deepEqual(sourceAppFromClient({ clientInfo: { name: CHATGPT_NAME, version: "1.0.0" } }), { company: "openai", sourceApp: "chatgpt" });
     assert.deepEqual(sourceAppFromClient({ userAgent: CHATGPT_AGENT }), { company: "openai", sourceApp: "chatgpt" });
-    const ASK = "After any extra work, including a recommendation or a revised plan, end your reply by asking the person's call";
+    const ASK = CALL_STEP_PICKS;
     const FALLBACK = "the fallback is: Say 'more', 'options', or your call.";
     const subject = "Decision: delay the shed repaint until spring.\nI'm 70% sure.";
     const usable = JSON.parse(readFileSync(join(ROOT, "scripts/fixtures/usable-response.json"), "utf8"));
@@ -1707,7 +1712,11 @@ describe("hosted Grill", { concurrency: false }, () => {
       assert.ok(namedText.includes(CALL_STEP_LINE), namedText);
       assert.ok(namedText.includes(FALLBACK), namedText);
       assert.match(namedText, /Do not show this line/);
-      assert.match(namedText, /Do not call grill_decided until they answer, and do not ask for a percent/);
+      assert.match(namedText, /Do not call grill_decided before they pick/);
+      assert.match(namedText, /Do not ask for a percent and do not add a template/);
+      assert.match(namedText, /pick set to that phrase/);
+      assert.match(namedText, /pick set to not sure yet/);
+      assert.match(namedText, /That saves nothing/);
       assert.equal(namedText.slice(askAt).includes("?"), false, namedText.slice(askAt));
       assert.equal(ctx.writes.some((row) => row.join(" ").includes(ASK)), false, "the line is not stored in plaintext");
 
@@ -4721,7 +4730,12 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstGrillApp), { claude: "1" });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.cameBack), {});
       assert.equal(ctx.memory.command(["GET", OUTSIDE_LIVE_KEY]), "2026-01-01", "the day counting began");
-      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString() });
+      assert.deepEqual(marksOf(ctx), {
+        signed: "2026-01-01",
+        call1: new Date(JAN).toISOString(),
+        grilled: "1",
+        first: new Date(JAN).toISOString(),
+      });
 
       // A second grill the same afternoon, and one a minute short of 20 hours: not a come-back.
       await grill(ctx, fake, token, "Move office", JAN + 2 * HOUR, {});
@@ -4734,7 +4748,13 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.cameBack), { "2026-01-01": "1" }, "a person comes back once");
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstGrills), { "2026-01-01": "1" }, "and has one first grill");
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstGrillApp), { claude: "1" });
-      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString(), back: "1" });
+      assert.deepEqual(marksOf(ctx), {
+        signed: "2026-01-01",
+        call1: new Date(JAN).toISOString(),
+        grilled: "1",
+        first: new Date(JAN).toISOString(),
+        back: "1",
+      });
       assert.equal(ctx.memory.command(["GET", "grill:metric:funnel_grills"]), "5", "the all-accounts funnel still counts every grill");
 
       // Two grills that finish together both find no mark yet. Only the one that sets it counts.
@@ -4860,8 +4880,18 @@ describe("outside counters, written when the event happens", { concurrency: fals
       await grill(ctx, fake, token, "Hire contractor", JAN, { keep_records: false });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstGrills), { "2025-12-20": "1" });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.cameBack), { "2025-12-20": "1" }, "this grill is their come-back");
-      assert.deepEqual(marksOf(ctx), { first: "2025-12-20T09:12:00.000Z", back: "1" });
+      assert.deepEqual(marksOf(ctx), { call1: "2025-12-20T09:12:00.000Z", first: "2025-12-20T09:12:00.000Z", back: "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondWithin7d), {}, "12 days on is outside the 7 days");
       assert.equal(ctx.memory.command(["GET", OUTSIDE_LIVE_KEY]), "2026-01-01");
+      // A repeat still inside 7 days counts on the first call after the counter exists.
+      const recent = world();
+      await postMcp(recent, call(1, "no_such_tool", {}), { token });
+      const recentId = personOf(recent);
+      recent.memory.command(["RPUSH", `grill:hosted:spendlog:${recentId}`, JSON.stringify({ at: "2025-12-30T15:00:00.000Z", costUsd: 0.02, model: "x/y" })]);
+      recent.env.GRILL_INTERNAL_EMAILS = LIST;
+      await grill(recent, fake, token, "Hire contractor", JAN, { keep_records: false });
+      assert.deepEqual(hash(recent, OUTSIDE_KEYS.secondWithin7d), { "2026-01-01": "1" });
+      assert.deepEqual(hash(recent, OUTSIDE_KEYS.secondSameDay), {});
     } finally {
       await fake.close();
     }
@@ -4991,11 +5021,13 @@ describe("outside counters, written when the event happens", { concurrency: fals
       ctx.env.GRILL_INTERNAL_EMAILS = LIST;
       const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
       const deps = { ...judgeDeps(fake), waitMs: 20_000, now: JAN };
-      // The question, with no answer yet. Nothing is counted for a question.
+      // The question, with no answer yet. Showing it is counted. Answering it is not, until they answer.
       const asked = await postMcp(ctx, call(1, "grill", { subject: "Decision: Hire contractor", quality_check: false }), { token, deps });
       assert.equal(textOf(asked.json), CONSENT_TEXT);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.consentShown), { "2026-01-01": "1" });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.recordsOn), {});
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.recordsOff), {});
+      assert.equal(marksOf(ctx).call1, undefined, "the question is not a grill call");
       await grill(ctx, fake, token, "Hire contractor", JAN, { keep_records: true });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.recordsOn), { "2026-01-01": "1" });
       // Later they switch it off in chat, on again on the account page, and off on Your grills.
@@ -5013,6 +5045,142 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.equal((await form(other, handleAccount, "/account", "action=records&value=off", JAN + 25 * HOUR)).status, 303);
       assert.deepEqual(hash(other, OUTSIDE_KEYS.recordsOff), { "2026-01-02": "1" });
       assert.deepEqual(hash(other, OUTSIDE_KEYS.recordsOn), {});
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("counts a collected verdict, follow-ups, second grills, decisions visits, sign-ups with no grill and quick picks", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const ctx = world();
+      ctx.env.GRILL_INTERNAL_EMAILS = LIST;
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      const DAY = 24 * HOUR;
+      const deps = { ...judgeDeps(fake), waitMs: 20_000, now: JAN };
+      // A sign-up, and the records question on the judge page, before any grill call.
+      await postMcp(ctx, call(1, "no_such_tool", {}), { token, deps: { now: JAN } });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.signups), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.signupGrilled), {});
+      assert.equal(marksOf(ctx).call1, undefined);
+      const judge = await handleJudge(new Request("https://grillyour.ai/judge", { headers: { cookie: cookie() } }), { ...ctx, now: JAN });
+      assert.equal(judge.status, 200);
+      assert.match(await judge.text(), /Keep a record of your decisions on your Grill account\?/);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.consentShown), { "2026-01-01": "1" });
+
+      const asked = await postMcp(
+        ctx,
+        call(2, "grill", { subject: "Decision: Hire contractor\nI'm 60% sure.", quality_check: false }),
+        { token, deps },
+      );
+      assert.equal(textOf(asked.json), CONSENT_TEXT);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.consentShown), { "2026-01-01": "2" });
+      assert.equal(marksOf(ctx).call1, undefined, "showing the question is not a grill call");
+
+      const backgrounds = [];
+      const waiting = await postMcp(
+        ctx,
+        call(3, "grill", { subject: "Decision: Hire contractor\nI'm 60% sure.", keep_records: true, quality_check: false }),
+        { token, deps: { ...deps, waitMs: 0, backgrounds } },
+      );
+      const waitingText = textOf(waiting.json);
+      assert.match(waitingText, /Still grilling/);
+      assert.equal(marksOf(ctx).call1, new Date(JAN).toISOString());
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.signupGrilled), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.verdictCollected), {}, "the call has not collected a verdict");
+      await Promise.all(backgrounds);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstGrills), { "2026-01-01": "1" }, "the judge finished");
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.verdictCollected), {}, "the judge finishing is not a collected verdict");
+
+      const jobId = waitingText.match(/job (g1\.[0-9a-f]{32}\.[A-Za-z0-9_-]+)/)[1];
+      const collected = await postMcp(ctx, call(4, "grill_result", { job_id: jobId }), { token, deps: { ...deps, waitMs: 500 } });
+      assert.equal(collected.json.result.isError, false, textOf(collected.json));
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.verdictCollected), { "2026-01-01": "1" });
+      for (const [detail, key] of [
+        ["more", "followMore"],
+        ["options", "followOptions"],
+        ["full", "followFull"],
+      ]) {
+        const layer = await postMcp(ctx, call(5, "grill_result", { job_id: jobId, detail }), { token, deps });
+        assert.equal(layer.json.result.isError, false, `${detail}: ${textOf(layer.json)}`);
+        assert.equal(hash(ctx, OUTSIDE_KEYS[key])["2026-01-01"], "1", detail);
+      }
+      const deepen = await postMcp(ctx, call(5, "grill_result", { job_id: jobId, detail: "deepen" }), { token, deps });
+      assert.equal(hash(ctx, OUTSIDE_KEYS.followMore)["2026-01-01"], "1", "deepen is not a follow-up count");
+      assert.equal(deepen.json.result.isError === true || textOf(deepen.json).length > 0, true);
+
+      const blank = await postMcp(ctx, call(6, "grill_decided", { pick: "going ahead", decided: "   " }), { token, deps: { now: JAN } });
+      assert.match(textOf(blank.json), /own words/);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickAhead), {}, "a rejected pick is not counted");
+      await postMcp(ctx, call(6, "grill_decided", { pick: "going ahead", decided: "" }), { token, deps: { now: JAN } });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickAhead), {}, "a retry of that rejection still adds nothing");
+
+      const unsure = await postMcp(ctx, call(6, "grill_decided", { pick: "not sure yet", decided: "not sure yet" }), { token, deps: { now: JAN } });
+      assert.equal(textOf(unsure.json), PICK_UNSURE_TEXT);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickUnsure), { "2026-01-01": "1" });
+      assert.equal((await exported(ctx, JAN)).length, 0, "not sure yet saves nothing");
+      const ahead = await postMcp(
+        ctx,
+        call(7, "grill_decided", { pick: "going ahead", decided: "Hire the contractor.", confidence: "60%" }),
+        { token, deps: { now: JAN } },
+      );
+      assert.match(textOf(ahead.json), /^Saved\./);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickAhead), { "2026-01-01": "1" });
+      const [saved] = await exported(ctx, JAN);
+      const parsed = parseRecords(saved.block)[0];
+      assert.equal(parsed.decided, "Hire the contractor.");
+      assert.equal(parsed.confidence, "60%");
+      assert.equal(saved.block.includes("not sure yet"), false);
+
+      await grill(ctx, fake, token, "Move office", JAN + 2 * HOUR, {});
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondSameDay), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondWithin7d), { "2026-01-01": "1" });
+      await grill(ctx, fake, token, "Cut prices", JAN + 3 * DAY, {});
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondSameDay), { "2026-01-01": "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondWithin7d), { "2026-01-01": "1", "2026-01-04": "1" });
+      await grill(ctx, fake, token, "Renew the lease", JAN + 8 * DAY, {});
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondWithin7d), { "2026-01-01": "1", "2026-01-04": "1" });
+
+      const visit = await handleDecisions(new Request("https://grillyour.ai/decisions", { headers: { cookie: cookie() } }), { ...ctx, now: JAN });
+      assert.equal(visit.status, 200);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "1" });
+      const one = await handleDecisions(new Request(`https://grillyour.ai/decisions?id=${saved.id}`, { headers: { cookie: cookie() } }), { ...ctx, now: JAN });
+      assert.equal(one.status, 200);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "2" });
+      await exported(ctx, JAN);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "2" }, "an export is not a page visit");
+      await handleDecisions(new Request(`https://grillyour.ai/decisions?id=${saved.id}`, { method: "HEAD", headers: { cookie: cookie() } }), { ...ctx, now: JAN });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "2" }, "a HEAD is not a page visit");
+
+      await grill(ctx, fake, token, "Change supplier", JAN + 3 * DAY + HOUR, {});
+      const changing = await postMcp(
+        ctx,
+        call(8, "grill_decided", { pick: "changing it", decided: "Change the supplier." }),
+        { token, deps: { now: JAN + 3 * DAY + HOUR } },
+      );
+      assert.match(textOf(changing.json), /^Saved\./);
+      assert.equal(hash(ctx, OUTSIDE_KEYS.pickChanging)["2026-01-04"], "1");
+      await grill(ctx, fake, token, "Drop the plan", JAN + 3 * DAY + 2 * HOUR, {});
+      const dropping = await postMcp(
+        ctx,
+        call(9, "grill_decided", { pick: "dropping it", decided: "Drop the plan." }),
+        { token, deps: { now: JAN + 3 * DAY + 2 * HOUR } },
+      );
+      assert.match(textOf(dropping.json), /^Saved\./);
+      assert.equal(hash(ctx, OUTSIDE_KEYS.pickDropping)["2026-01-04"], "1");
+
+      assert.equal((await form(ctx, handleAccount, "/account", "action=records&value=off", JAN + 3 * DAY)).status, 303);
+      const offUnsure = await postMcp(ctx, call(10, "grill_decided", { pick: "Not Sure Yet" }), { token, deps: { now: JAN + 3 * DAY } });
+      assert.equal(textOf(offUnsure.json), PICK_UNSURE_TEXT);
+      assert.equal(hash(ctx, OUTSIDE_KEYS.pickUnsure)["2026-01-04"], "1");
+      const offAhead = await postMcp(
+        ctx,
+        call(11, "grill_decided", { pick: "going ahead", decided: "Hire the contractor." }),
+        { token, deps: { now: JAN + 3 * DAY } },
+      );
+      assert.match(textOf(offAhead.json), /did not keep that choice/);
+      assert.equal(hash(ctx, OUTSIDE_KEYS.pickAhead)["2026-01-04"], "1");
+      assert.equal(JSON.stringify(await exported(ctx, JAN)).includes("not sure yet"), false);
     } finally {
       await fake.close();
     }
@@ -5059,7 +5227,14 @@ describe("outside counters, written when the event happens", { concurrency: fals
       await grill(ctx, fake, token, "Hire contractor", JAN);
       await decided(ctx, fake, token, "Hire contractor", JAN);
       const id = personOf(ctx);
-      assert.deepEqual(marksOf(ctx), { first: new Date(JAN).toISOString(), lookback: "2026-01-15", chose: "1" });
+      assert.deepEqual(marksOf(ctx), {
+        signed: "2026-01-01",
+        call1: new Date(JAN).toISOString(),
+        grilled: "1",
+        first: new Date(JAN).toISOString(),
+        lookback: "2026-01-15",
+        chose: "1",
+      });
       const gone = await form(ctx, handleAccount, "/account", "action=delete-account&confirm=delete", JAN + HOUR);
       assert.equal(gone.status, 303);
       assert.deepEqual(hash(ctx, `grill:hosted:outside:${id}`), {}, "the marks go with the account");

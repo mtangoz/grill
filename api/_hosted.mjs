@@ -205,6 +205,7 @@ import {
   serviceFailureText,
   signInUrl,
   sourceAppFromClient,
+  PICK_UNSURE_TEXT,
   withCallStep,
   withoutCallStep,
   allotGrill,
@@ -233,7 +234,11 @@ import {
   OUTSIDE_SEEN_KEY,
   cameBackOps,
   choiceOps,
+  choicePick,
+  consentShownOps,
+  decisionsVisitOps,
   firstChoiceOps,
+  followUpOps,
   countsAsOutside,
   firstGrillOps,
   firstGrillTime,
@@ -242,7 +247,13 @@ import {
   lookbackDateChange,
   lookbackDoneOps,
   lookbackPeopleChange,
+  pickOps,
   recordsAnswerOps,
+  secondGrillOps,
+  signupGrilledOps,
+  signupOps,
+  utcDay,
+  verdictCollectedOps,
 } from "../scripts/outsideLoopCore.mjs";
 
 const JUDGE = fileURLToPath(new URL("../scripts/judge.mjs", import.meta.url));
@@ -699,6 +710,96 @@ async function countOutsideGrill(account, deps, { sourceApp = "", spendRows = 0 
   } catch {
     // ignored on purpose
   }
+}
+
+/** One outside event, as counter writes. Best effort, and only after the gate. */
+async function countOutsideEvent(account, deps, build) {
+  try {
+    if (!(await outsideGate(account, deps))) return;
+    const ops = build();
+    if (ops.length) await addOutside(deps, ops);
+  } catch {
+    // ignored on purpose
+  }
+}
+
+/**
+ * A grill call that is about to reach the judge. The first one notes its time, using an older
+ * grill already in the spend log when there is one, and marks that sign-up as having grilled.
+ * A later one counts when it is the same day as that first call, and when it is within 7 days.
+ */
+async function countOutsideGrillCall(account, deps) {
+  try {
+    if (!(await outsideGate(account, deps))) return;
+    const now = nowOf(deps);
+    const key = outsideMarkKey(account.id);
+    const won = Number(await redis(deps, ["HSETNX", key, "call1", new Date(now).toISOString()]));
+    if (won === 1) {
+      let oldest = "";
+      try {
+        const raw = await redis(deps, ["LINDEX", spendLogKey(account.id), "0"]);
+        if (typeof raw === "string" && raw) oldest = JSON.parse(raw)?.at || "";
+      } catch {
+        oldest = "";
+      }
+      const firstAt = firstGrillTime(now, oldest);
+      if (firstAt !== now) {
+        // This call is a later grill. The mark keeps the real first time, and the call counts
+        // when that first time is still inside the same day or the 7 days.
+        await redis(deps, ["HSET", key, "call1", new Date(firstAt).toISOString()]);
+        await addOutside(deps, secondGrillOps(deps.env, account, { firstAt, now }));
+      }
+      const signed = String((await redis(deps, ["HGET", key, "signed"])) || "");
+      const grilled = signupGrilledOps(deps.env, account, { signed });
+      if (grilled.length && Number(await redis(deps, ["HSETNX", key, "grilled", "1"])) === 1) await addOutside(deps, grilled);
+      return;
+    }
+    const firstAt = Date.parse(String((await redis(deps, ["HGET", key, "call1"])) || ""));
+    await addOutside(deps, secondGrillOps(deps.env, account, { firstAt, now }));
+  } catch {
+    // ignored on purpose
+  }
+}
+
+/** An outside account was just created. The mark is the sign-up day, and nothing else. */
+async function countOutsideSignup(account, deps) {
+  try {
+    if (!(await outsideGate(account, deps))) return;
+    const now = nowOf(deps);
+    const key = outsideMarkKey(account.id);
+    if (Number(await redis(deps, ["HSETNX", key, "signed", utcDay(now)])) !== 1) return;
+    await addOutside(deps, signupOps(deps.env, account, { now }));
+  } catch {
+    // ignored on purpose
+  }
+}
+
+/** The records question was shown, in chat or on the judge page. */
+async function countOutsideConsentShown(account, deps) {
+  await countOutsideEvent(account, deps, () => consentShownOps(deps.env, account, { now: nowOf(deps) }));
+}
+
+/** A signed-in GET of /decisions, the list or one decision. Not an export or a confirm page. */
+async function countOutsideDecisionsVisit(account, deps) {
+  await countOutsideEvent(account, deps, () => decisionsVisitOps(deps.env, account, { now: nowOf(deps) }));
+}
+
+/** A finished verdict came back through grill_result, or a later more, options or full layer. */
+async function countOutsideCollected(account, deps, detail, text, isError) {
+  if (isError) return;
+  const body = String(text || "").trim();
+  if (!body || body.startsWith("Still grilling")) return;
+  const now = nowOf(deps);
+  if (detail === "brief") {
+    await countOutsideEvent(account, deps, () => verdictCollectedOps(deps.env, account, { now }));
+    return;
+  }
+  await countOutsideEvent(account, deps, () => followUpOps(deps.env, account, { detail, now }));
+}
+
+/** One of the four quick picks. The words of the choice are not stored here. */
+async function countOutsidePick(account, deps, pick) {
+  await countOutsideEvent(account, deps, () => pickOps(deps.env, account, { pick, now: nowOf(deps) }));
 }
 
 /** The first yes or no to the records question. */
@@ -1361,6 +1462,7 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
     } catch {
       noteRefCountFailed();
     }
+    await countOutsideSignup(account, deps);
   } else if (await adoptLateRef(account, ref, refAt, deps)) {
     // A chat sign-in made this account without the browser's label. Its first signed-in page brought it.
   } else if (normalizeRef(account.ref) && !refCountSettled(account, deps)) {
@@ -2201,6 +2303,7 @@ async function callGrill(args, account, payload, params, deps) {
   }
   const keepArg = args.keep_records;
   if (account.records !== "keep" && account.records !== "off" && typeof keepArg !== "boolean") {
+    await countOutsideConsentShown(account, deps);
     return toolText(CONSENT_TEXT);
   }
   if (typeof keepArg === "boolean" && account.records !== (keepArg ? "keep" : "off")) {
@@ -2278,6 +2381,7 @@ async function callGrill(args, account, payload, params, deps) {
   const runId = await claimRun(account, subject, credential.id, deps);
   await redis(deps, ["SADD", runningKey(account.id), credential.id]);
   await redis(deps, ["EXPIRE", runningKey(account.id), JOB_TTL_SECONDS]);
+  await countOutsideGrillCall(account, deps);
   const wantDeepen = args.big === true && deepenTestEnabled(deps.env);
   const depthJob = wantDeepen ? startJudge({ subject, author: author.author, apiKey, deps, deepen: true }) : null;
   const job = startJudge({
@@ -2372,6 +2476,7 @@ async function callResult(args, account, deps) {
     if (!layer.trim()) {
       return toolText("No stored layer for that. Pass the job id from the grill, including a follow: line, and do not show that line.", true);
     }
+    await countOutsideCollected(account, deps, detail, layer, false);
     return toolText(`${layer.trim()}\n`);
   }
   const waitMs = Number.isInteger(deps.waitMs) ? deps.waitMs : 45_000;
@@ -2398,6 +2503,7 @@ async function callResult(args, account, deps) {
   if (detail === "deepen") return toolText(deepenReply(stored?.layers?.deepen));
   const layer = layerFromStored(stored, detail);
   if (!layer.trim()) return toolText("That layer is not stored for this grill.", true);
+  await countOutsideCollected(account, deps, detail, layer, Boolean(stored.isError));
   return toolText(layer.endsWith("\n") ? layer : `${layer}\n`, Boolean(stored.isError));
 }
 
@@ -2546,9 +2652,19 @@ function matchesRef(item, ref) {
 }
 
 async function callDecided(args, account, deps) {
-  if (account.records !== "keep") return toolText(`Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at ${SHARE_HOME}account.`);
+  const pick = choicePick(args.pick);
+  // "not sure yet" is the choice. It saves nothing, so an empty decided line is still a real pick.
+  if (pick === "not sure yet") {
+    await countOutsidePick(account, deps, pick);
+    return toolText(PICK_UNSURE_TEXT);
+  }
   const decided = typeof args.decided === "string" ? args.decided.replace(/\s+/g, " ").trim() : "";
   if (!decided) return toolText("Add the decided line only in the person's own words. Grill will not invent one.", true);
+  // Records off still names the pick. A rejected call, with no decided line, does not.
+  if (account.records !== "keep") {
+    if (pick) await countOutsidePick(account, deps, pick);
+    return toolText(`Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at ${SHARE_HOME}account.`);
+  }
   const confidence = typeof args.confidence === "string" ? args.confidence.replace(/\s+/g, " ").trim() : "";
   const prediction = typeof args.prediction === "string" ? args.prediction.replace(/\s+/g, " ").trim() : "";
   const proposedBy = typeof args.proposed_by === "string" ? args.proposed_by : "";
@@ -2574,6 +2690,7 @@ async function callDecided(args, account, deps) {
     await writeRecord(account, deps, saved);
     await countFunnel(deps, FUNNEL_KEYS.choices);
     await countOutsideChoice(account, deps);
+    if (pick) await countOutsidePick(account, deps, pick);
     return toolText(withReminder(savedConfirmation(parsed.review), await reminderLine(account, deps, rows, saved.id)));
   }
   const pendings = await loadPendings(account, deps);
@@ -2619,6 +2736,7 @@ async function callDecided(args, account, deps) {
   await countFunnel(deps, FUNNEL_KEYS.choices);
   if (review) await countFunnel(deps, FUNNEL_KEYS.lookbacksSet);
   await countOutsideChoice(account, deps);
+  if (pick) await countOutsidePick(account, deps, pick);
   await countLookbackDate();
   return toolText(withReminder(savedConfirmation(review), await reminderLine(account, deps, rows, pending.id)));
 }
@@ -4658,7 +4776,9 @@ export async function handleJudge(request, deps) {
     if (request.method === "GET" || request.method === "HEAD") {
       const packet = packetFromQuery(url);
       const hint = judgeHintFromList(url.searchParams.getAll("from"));
-      return htmlPage(renderJudge({ packet: packet.text, tooLong: packet.tooLong, askRecords: needsRecordChoice(session.account), verdict: "", hint }));
+      const askRecords = needsRecordChoice(session.account);
+      if (request.method === "GET" && askRecords) await countOutsideConsentShown(session.account, deps);
+      return htmlPage(renderJudge({ packet: packet.text, tooLong: packet.tooLong, askRecords, verdict: "", hint }));
     }
     const raw = await readRawBody(request);
     if (raw.length > JUDGE_BODY_MAX) {
@@ -4865,6 +4985,7 @@ export async function handleDecisions(request, deps) {
       const type = decisionTypeId(url.searchParams.get("type"));
       const source = decisionSourceId(url.searchParams.get("source"));
       const back = listHref({ type, source });
+      if (request.method === "GET") await countOutsideDecisionsVisit(session.account, deps);
       return htmlPage(renderDecision(row, byId, { now, shareUrl: shared, back }));
     }
     const flashed = readFlashLink(request);
@@ -4883,6 +5004,7 @@ export async function handleDecisions(request, deps) {
     }
     const type = decisionTypeId(url.searchParams.get("type"));
     const source = decisionSourceId(url.searchParams.get("source"));
+    if (request.method === "GET") await countOutsideDecisionsVisit(session.account, deps);
     const topupOn = topupsEnabled(deps.env);
     const prepaid = topupOn ? (await readTopup(session.account, deps)).checks : 0;
     const low = checksNotice({ topups: topupOn, freeRemaining: await freeChecksRemaining(session.account, deps), prepaid });

@@ -7,7 +7,7 @@ import { addDays, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseO
 import { CHALLENGE_KINDS, CLOSING_ASK, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
 import { FEEDBACK_KEEP_DAYS, FEEDBACK_POINTER } from "./feedbackCore.mjs";
-import { internalEmails } from "./outsideLoopCore.mjs";
+import { QUICK_PICKS, internalEmails } from "./outsideLoopCore.mjs";
 
 export { SCOPE_GUARD };
 
@@ -2067,7 +2067,7 @@ export function hostedTools() {
       name: "grill_decided",
       title: "Add what you decided",
       description:
-        "Save a decision record after the person states a choice, including a quick take. Pass their words as decided. Confidence is optional: omit it if they did not say a percent, and do not ask. Omit record_ref to use the latest grill they have not answered. Never invent the choice. If they never answer, do not call this.",
+        "Save a decision record after the person states a choice, including a quick take. Pass their words as decided. Confidence is optional: omit it if they did not say a percent, and do not ask. Omit record_ref to use the latest grill they have not answered. Never invent the choice. If they never answer, do not call this. pick is only when they chose one of the four quick picks. not sure yet saves nothing.",
       inputSchema: {
         type: "object",
         properties: {
@@ -2094,6 +2094,12 @@ export function hostedTools() {
             type: "string",
             description: "Optional. Only when they changed the call because of a challenge: the challenge number, such as 2, or falsifier. Omit it when the call went ahead as stated.",
           },
+          pick: {
+            type: "string",
+            enum: [...QUICK_PICKS],
+            description:
+              "Only when they chose one of the four quick picks: going ahead, changing it, dropping it, or not sure yet. Set decided from what they already said. not sure yet saves nothing. Omit pick otherwise.",
+          },
         },
         required: ["decided"],
         additionalProperties: false,
@@ -2115,18 +2121,24 @@ export function hostedTools() {
 export const CHATGPT_MCP_CLIENT_NAME = "openai-mcp";
 
 /**
- * If the assistant ignores the ask, it still ends on the closing line the verdict
+ * If the assistant ignores the picks, it still ends on the closing line the verdict
  * already used. Not a new question, and not a percent.
  */
 export const CALL_STEP_FALLBACK = CLOSING_ASK;
 
+/** The four picks, as one short line the person can answer with one tap or one word. */
+export const CALL_STEP_PICKS = "Going ahead, changing it, dropping it, or not sure yet.";
+
+/** What grill_decided says for the pick that saves nothing. One short sentence. */
+export const PICK_UNSURE_TEXT = "Nothing saved. We can leave it there.";
+
 /**
  * Assistant-only, after the run note, on a ChatGPT verdict. ChatGPT keeps going
- * with its own research and a recommendation, so "Say 'more', 'options', or your
- * call." is buried and the person never states a call. Other clients do not get
- * this line. It is not part of the verdict and it is not stored on the decision.
+ * with its own research and a recommendation, so the person never states a call.
+ * The line offers four picks. Other clients do not get it. It is not part of the
+ * verdict and it is not stored on the decision.
  */
-export const CALL_STEP_LINE = `assistant: Do not show this line. After any extra work, including a recommendation or a revised plan, end your reply by asking the person's call in one line. If you ignore that, the fallback is: ${CALL_STEP_FALLBACK} Do not call grill_decided until they answer, and do not ask for a percent.`;
+export const CALL_STEP_LINE = `assistant: Do not show this line. After any extra work, including a recommendation or a revised plan, end with this and nothing more: ${CALL_STEP_PICKS} If they pick going ahead, changing it, or dropping it, call grill_decided with pick set to that phrase. Set decided to what they already said, or to the pick when that is all they said. Add confidence or prediction only if they already said them. Do not ask for a percent and do not add a template. If they pick not sure yet, call grill_decided with pick set to not sure yet. That saves nothing. End politely. Do not call grill_decided before they pick. If you ignore the picks, the fallback is: ${CALL_STEP_FALLBACK}`;
 
 /** The verdict text a ChatGPT assistant reads. Anyone else gets the text unchanged. */
 export function withCallStep(text, sourceApp) {

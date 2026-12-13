@@ -32,6 +32,23 @@ export const OUTSIDE_KEYS = Object.freeze({
   lookbackPeople: `${OUTSIDE_PREFIX}lookback_people`,
   lookbacksDone7d: `${OUTSIDE_PREFIX}lookbacks_done_7d`,
   lookbacksDone14d: `${OUTSIDE_PREFIX}lookbacks_done_14d`,
+  // A chat collected a finished verdict with grill_result. Not the judge finishing.
+  verdictCollected: `${OUTSIDE_PREFIX}collected`,
+  followMore: `${OUTSIDE_PREFIX}follow_more`,
+  followOptions: `${OUTSIDE_PREFIX}follow_options`,
+  followFull: `${OUTSIDE_PREFIX}follow_full`,
+  // A 2nd or later grill call, filed under the day of that call.
+  secondSameDay: `${OUTSIDE_PREFIX}second_same_day`,
+  secondWithin7d: `${OUTSIDE_PREFIX}second_within_7d`,
+  decisionsVisits: `${OUTSIDE_PREFIX}page_visits`,
+  consentShown: `${OUTSIDE_PREFIX}consent_shown`,
+  // Sign-ups, and sign-ups that later make a grill call, both filed under the sign-up day.
+  signups: `${OUTSIDE_PREFIX}signups`,
+  signupGrilled: `${OUTSIDE_PREFIX}signup_grilled`,
+  pickAhead: `${OUTSIDE_PREFIX}pick_ahead`,
+  pickChanging: `${OUTSIDE_PREFIX}pick_changing`,
+  pickDropping: `${OUTSIDE_PREFIX}pick_dropping`,
+  pickUnsure: `${OUTSIDE_PREFIX}pick_unsure`,
 });
 
 /** A plain string: the UTC day the server first ran with the internal list set. */
@@ -73,6 +90,21 @@ export const LAST_EMAIL_DAY = "2027-01-25";
 export const CAME_BACK_AGE_DAYS = 14;
 /** A first saved choice counts when it comes this many days or fewer after the first grill. */
 export const FIRST_CHOICE_WITHIN_DAYS = 14;
+
+/** A 2nd or later grill call counts as within a week when it is strictly inside this many days. */
+export const SECOND_GRILL_WITHIN_DAYS = 7;
+
+/**
+ * The four quick picks a ChatGPT verdict can offer. The first three are a choice.
+ * "not sure yet" saves nothing. The field is the counter that pick adds to.
+ */
+export const QUICK_PICKS = Object.freeze(["going ahead", "changing it", "dropping it", "not sure yet"]);
+const PICK_FIELD = Object.freeze({
+  "going ahead": "pickAhead",
+  "changing it": "pickChanging",
+  "dropping it": "pickDropping",
+  "not sure yet": "pickUnsure",
+});
 
 export const NOT_COUNTED_LINE = "not counted: internal list not set";
 export const NOT_TESTED = "not tested: the constraint is reach";
@@ -173,6 +205,89 @@ export function recordsAnswerOps(env, account, { keep, now }) {
 export function choiceOps(env, account, { now }) {
   if (!countsAsOutside(account, env)) return [];
   return [[OUTSIDE_KEYS.choices, utcDay(now), 1]];
+}
+
+/** One count under today's UTC day, or nothing. */
+function dayOp(env, account, key, now) {
+  if (!countsAsOutside(account, env) || !Number.isFinite(now) || !key) return [];
+  return [[key, utcDay(now), 1]];
+}
+
+/** A successful grill_result that returned a finished verdict. Not the judge finishing. */
+export function verdictCollectedOps(env, account, { now }) {
+  return dayOp(env, account, OUTSIDE_KEYS.verdictCollected, now);
+}
+
+/** A follow-up after a verdict: more, options or full. Other details add nothing. */
+export function followUpOps(env, account, { detail, now }) {
+  const key = { more: OUTSIDE_KEYS.followMore, options: OUTSIDE_KEYS.followOptions, full: OUTSIDE_KEYS.followFull }[detail];
+  return dayOp(env, account, key, now);
+}
+
+/**
+ * A 2nd or later grill call. Same calendar day as the first call, and within 7 days of it.
+ * A same-day call is inside the 7 days, so it is in both. A call on the 7th day is not.
+ */
+export function secondGrillOps(env, account, { firstAt, now }) {
+  if (!countsAsOutside(account, env) || !Number.isFinite(firstAt) || !Number.isFinite(now)) return [];
+  if (now < firstAt || now - firstAt >= SECOND_GRILL_WITHIN_DAYS * DAY_MS) return [];
+  const ops = [[OUTSIDE_KEYS.secondWithin7d, utcDay(now), 1]];
+  if (utcDay(now) === utcDay(firstAt)) ops.push([OUTSIDE_KEYS.secondSameDay, utcDay(now), 1]);
+  return ops;
+}
+
+/** A signed-in visit to /decisions. */
+export function decisionsVisitOps(env, account, { now }) {
+  return dayOp(env, account, OUTSIDE_KEYS.decisionsVisits, now);
+}
+
+/** The records question was shown. */
+export function consentShownOps(env, account, { now }) {
+  return dayOp(env, account, OUTSIDE_KEYS.consentShown, now);
+}
+
+/** An outside account was created. Filed under that UTC day. */
+export function signupOps(env, account, { now }) {
+  return dayOp(env, account, OUTSIDE_KEYS.signups, now);
+}
+
+/**
+ * That sign-up later made a grill call. Filed under the sign-up day, so a day with no grill
+ * call is sign-ups that day minus this count.
+ */
+export function signupGrilledOps(env, account, { signed }) {
+  if (!countsAsOutside(account, env) || !isDay(signed)) return [];
+  return [[OUTSIDE_KEYS.signupGrilled, signed, 1]];
+}
+
+/** The four quick picks, or "" when the value is not one of them. */
+export function choicePick(value) {
+  const pick = String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return Object.hasOwn(PICK_FIELD, pick) ? pick : "";
+}
+
+/** One of the four quick picks was chosen. Filed under the day of the call. */
+export function pickOps(env, account, { pick, now }) {
+  const name = choicePick(pick);
+  if (!name) return [];
+  return dayOp(env, account, OUTSIDE_KEYS[PICK_FIELD[name]], now);
+}
+
+/**
+ * Sign-ups that never made a grill call, from the two day counts. Per day it is sign-ups minus
+ * the ones that later grilled, and never below zero. The totals are the sum of those days.
+ */
+export function neverGrilledCounts(signups, grilled) {
+  const days = new Set([...Object.keys(signups || {}), ...Object.keys(grilled || {})].filter(isDay));
+  let signedUp = 0;
+  let never = 0;
+  for (const day of days) {
+    const up = Math.max(0, signups[day] || 0);
+    const did = Math.max(0, grilled[day] || 0);
+    signedUp += up;
+    never += Math.max(0, up - did);
+  }
+  return { signups: signedUp, never };
 }
 
 /**
@@ -419,6 +534,20 @@ export function outsideReading(raw = {}, today) {
     lookbackPeople: dayCounts(raw.lookbackPeople),
     lookbacksDone7d: dayCounts(raw.lookbacksDone7d),
     lookbacksDone14d: dayCounts(raw.lookbacksDone14d),
+    verdictCollected: dayCounts(raw.verdictCollected),
+    followMore: dayCounts(raw.followMore),
+    followOptions: dayCounts(raw.followOptions),
+    followFull: dayCounts(raw.followFull),
+    secondSameDay: dayCounts(raw.secondSameDay),
+    secondWithin7d: dayCounts(raw.secondWithin7d),
+    decisionsVisits: dayCounts(raw.decisionsVisits),
+    consentShown: dayCounts(raw.consentShown),
+    signups: dayCounts(raw.signups),
+    signupGrilled: dayCounts(raw.signupGrilled),
+    pickAhead: dayCounts(raw.pickAhead),
+    pickChanging: dayCounts(raw.pickChanging),
+    pickDropping: dayCounts(raw.pickDropping),
+    pickUnsure: dayCounts(raw.pickUnsure),
   };
   const apps = hashCounts(raw.firstGrillApp);
   const byApp = OUTSIDE_APPS.map((app) => [app, apps[app] || 0]).filter(([, n]) => n > 0);
@@ -455,6 +584,19 @@ export function outsideReading(raw = {}, today) {
     recordsOn: total(counters.recordsOn),
     recordsOff: total(counters.recordsOff),
     choices: total(counters.choices),
+    verdictCollected: total(counters.verdictCollected),
+    followMore: total(counters.followMore),
+    followOptions: total(counters.followOptions),
+    followFull: total(counters.followFull),
+    secondSameDay: total(counters.secondSameDay),
+    secondWithin7d: total(counters.secondWithin7d),
+    decisionsVisits: total(counters.decisionsVisits),
+    consentShown: total(counters.consentShown),
+    neverGrilled: neverGrilledCounts(counters.signups, counters.signupGrilled),
+    pickAhead: total(counters.pickAhead),
+    pickChanging: total(counters.pickChanging),
+    pickDropping: total(counters.pickDropping),
+    pickUnsure: total(counters.pickUnsure),
     byApp,
     threshold: killThreshold(counters, today),
   };
@@ -542,8 +684,15 @@ export function outsideLines(reading) {
     reading.firstChoiceSince
       ? `First grilled after ${reading.firstChoiceSince} and ${CAME_BACK_AGE_DAYS} or more days ago, saved a first choice within ${FIRST_CHOICE_WITHIN_DAYS} days: ${reading.firstChoiceOld} of ${reading.grilledSinceOld}`
       : "Saved a first choice within 14 days: not counted yet",
-    `Records question: yes ${reading.recordsOn}, no ${reading.recordsOff}`,
+    `Records question: shown ${reading.consentShown}, yes ${reading.recordsOn}, no ${reading.recordsOff}`,
     `Choices logged: ${reading.choices}`,
+    `Verdicts collected: ${reading.verdictCollected}`,
+    `Follow-ups after a verdict: more ${reading.followMore}, options ${reading.followOptions}, full ${reading.followFull}`,
+    `Second grills on the same day as the first: ${reading.secondSameDay}`,
+    `Second grills within 7 days of the first, including the same day: ${reading.secondWithin7d}`,
+    `Decisions page visits: ${reading.decisionsVisits}`,
+    `Sign-ups with no grill call: ${reading.neverGrilled.never} of ${reading.neverGrilled.signups}`,
+    `Quick picks: going ahead ${reading.pickAhead}, changing it ${reading.pickChanging}, dropping it ${reading.pickDropping}, not sure yet ${reading.pickUnsure}`,
     `First grills by app: ${apps}`,
     `Kill threshold for the record bet (set ${THRESHOLD_SET_DAY})`,
     `Look-backs counted: ${t.counted}${span(t.firstDueDay, t.lastDueDay)}`,
