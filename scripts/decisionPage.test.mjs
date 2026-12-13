@@ -283,6 +283,10 @@ describe("a look-back date follows the decision when it names one", () => {
     assert.equal(reviewDateFor("Switch payroll before 15 Nov", sun), "2026-11-15");
     assert.equal(reviewDateFor("The mover comes on November 20", sun), "2026-11-20");
     assert.equal(reviewDateFor("We shipped on 2026-11-01", sun), "2026-11-22");
+    // Today is not ahead. Naming it does not make the look-back due immediately, and it does not roll a year.
+    assert.equal(reviewDateFor("Decide by 2026-11-08", sun), "2026-11-22");
+    assert.equal(reviewDateFor("The mover comes on November 8", sun), "2026-11-22");
+    assert.equal(reviewDateFor("Ship it on 8 Nov", sun), "2026-11-22");
   });
 });
 

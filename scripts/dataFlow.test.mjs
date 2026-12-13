@@ -430,7 +430,10 @@ describe("the statements /data-flow/ must make", () => {
       "If the assistant sends a yes or no with its first call, you do not see the question or the paragraph.",
     );
     const hosted = read("api/_hosted.mjs");
-    assert.match(hosted, /if \(account\.records !== "keep" && account\.records !== "off" && typeof keepArg !== "boolean"\) \{\n\s+return toolText\(CONSENT_TEXT\);/);
+    assert.match(
+      hosted,
+      /if \(account\.records !== "keep" && account\.records !== "off" && typeof keepArg !== "boolean"\) \{\n\s+await countOutsideConsentShown\(account, deps\);\n\s+return toolText\(CONSENT_TEXT\);/,
+    );
     assert.ok(RECORDS_NOTE.endsWith(CANONICAL), "the paragraph under the question links this page");
   });
 
