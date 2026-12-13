@@ -743,7 +743,12 @@ async function countOutsideGrillCall(account, deps) {
         oldest = "";
       }
       const firstAt = firstGrillTime(now, oldest);
-      if (firstAt !== now) await redis(deps, ["HSET", key, "call1", new Date(firstAt).toISOString()]);
+      if (firstAt !== now) {
+        // This call is a later grill. The mark keeps the real first time, and the call counts
+        // when that first time is still inside the same day or the 7 days.
+        await redis(deps, ["HSET", key, "call1", new Date(firstAt).toISOString()]);
+        await addOutside(deps, secondGrillOps(deps.env, account, { firstAt, now }));
+      }
       const signed = String((await redis(deps, ["HGET", key, "signed"])) || "");
       const grilled = signupGrilledOps(deps.env, account, { signed });
       if (grilled.length && Number(await redis(deps, ["HSETNX", key, "grilled", "1"])) === 1) await addOutside(deps, grilled);
@@ -2648,11 +2653,18 @@ function matchesRef(item, ref) {
 
 async function callDecided(args, account, deps) {
   const pick = choicePick(args.pick);
-  if (pick) await countOutsidePick(account, deps, pick);
-  if (pick === "not sure yet") return toolText(PICK_UNSURE_TEXT);
-  if (account.records !== "keep") return toolText(`Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at ${SHARE_HOME}account.`);
+  // "not sure yet" is the choice. It saves nothing, so an empty decided line is still a real pick.
+  if (pick === "not sure yet") {
+    await countOutsidePick(account, deps, pick);
+    return toolText(PICK_UNSURE_TEXT);
+  }
   const decided = typeof args.decided === "string" ? args.decided.replace(/\s+/g, " ").trim() : "";
   if (!decided) return toolText("Add the decided line only in the person's own words. Grill will not invent one.", true);
+  // Records off still names the pick. A rejected call, with no decided line, does not.
+  if (account.records !== "keep") {
+    if (pick) await countOutsidePick(account, deps, pick);
+    return toolText(`Decision records are off for this account, so Grill did not keep that choice. To keep choices for a look-back, turn records on at ${SHARE_HOME}account.`);
+  }
   const confidence = typeof args.confidence === "string" ? args.confidence.replace(/\s+/g, " ").trim() : "";
   const prediction = typeof args.prediction === "string" ? args.prediction.replace(/\s+/g, " ").trim() : "";
   const proposedBy = typeof args.proposed_by === "string" ? args.proposed_by : "";
@@ -2678,6 +2690,7 @@ async function callDecided(args, account, deps) {
     await writeRecord(account, deps, saved);
     await countFunnel(deps, FUNNEL_KEYS.choices);
     await countOutsideChoice(account, deps);
+    if (pick) await countOutsidePick(account, deps, pick);
     return toolText(withReminder(savedConfirmation(parsed.review), await reminderLine(account, deps, rows, saved.id)));
   }
   const pendings = await loadPendings(account, deps);
@@ -2723,6 +2736,7 @@ async function callDecided(args, account, deps) {
   await countFunnel(deps, FUNNEL_KEYS.choices);
   if (review) await countFunnel(deps, FUNNEL_KEYS.lookbacksSet);
   await countOutsideChoice(account, deps);
+  if (pick) await countOutsidePick(account, deps, pick);
   await countLookbackDate();
   return toolText(withReminder(savedConfirmation(review), await reminderLine(account, deps, rows, pending.id)));
 }
@@ -4971,7 +4985,7 @@ export async function handleDecisions(request, deps) {
       const type = decisionTypeId(url.searchParams.get("type"));
       const source = decisionSourceId(url.searchParams.get("source"));
       const back = listHref({ type, source });
-      await countOutsideDecisionsVisit(session.account, deps);
+      if (request.method === "GET") await countOutsideDecisionsVisit(session.account, deps);
       return htmlPage(renderDecision(row, byId, { now, shareUrl: shared, back }));
     }
     const flashed = readFlashLink(request);

@@ -4881,7 +4881,17 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.firstGrills), { "2025-12-20": "1" });
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.cameBack), { "2025-12-20": "1" }, "this grill is their come-back");
       assert.deepEqual(marksOf(ctx), { call1: "2025-12-20T09:12:00.000Z", first: "2025-12-20T09:12:00.000Z", back: "1" });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.secondWithin7d), {}, "12 days on is outside the 7 days");
       assert.equal(ctx.memory.command(["GET", OUTSIDE_LIVE_KEY]), "2026-01-01");
+      // A repeat still inside 7 days counts on the first call after the counter exists.
+      const recent = world();
+      await postMcp(recent, call(1, "no_such_tool", {}), { token });
+      const recentId = personOf(recent);
+      recent.memory.command(["RPUSH", `grill:hosted:spendlog:${recentId}`, JSON.stringify({ at: "2025-12-30T15:00:00.000Z", costUsd: 0.02, model: "x/y" })]);
+      recent.env.GRILL_INTERNAL_EMAILS = LIST;
+      await grill(recent, fake, token, "Hire contractor", JAN, { keep_records: false });
+      assert.deepEqual(hash(recent, OUTSIDE_KEYS.secondWithin7d), { "2026-01-01": "1" });
+      assert.deepEqual(hash(recent, OUTSIDE_KEYS.secondSameDay), {});
     } finally {
       await fake.close();
     }
@@ -5099,6 +5109,12 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.equal(hash(ctx, OUTSIDE_KEYS.followMore)["2026-01-01"], "1", "deepen is not a follow-up count");
       assert.equal(deepen.json.result.isError === true || textOf(deepen.json).length > 0, true);
 
+      const blank = await postMcp(ctx, call(6, "grill_decided", { pick: "going ahead", decided: "   " }), { token, deps: { now: JAN } });
+      assert.match(textOf(blank.json), /own words/);
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickAhead), {}, "a rejected pick is not counted");
+      await postMcp(ctx, call(6, "grill_decided", { pick: "going ahead", decided: "" }), { token, deps: { now: JAN } });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickAhead), {}, "a retry of that rejection still adds nothing");
+
       const unsure = await postMcp(ctx, call(6, "grill_decided", { pick: "not sure yet", decided: "not sure yet" }), { token, deps: { now: JAN } });
       assert.equal(textOf(unsure.json), PICK_UNSURE_TEXT);
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.pickUnsure), { "2026-01-01": "1" });
@@ -5133,6 +5149,8 @@ describe("outside counters, written when the event happens", { concurrency: fals
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "2" });
       await exported(ctx, JAN);
       assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "2" }, "an export is not a page visit");
+      await handleDecisions(new Request(`https://grillyour.ai/decisions?id=${saved.id}`, { method: "HEAD", headers: { cookie: cookie() } }), { ...ctx, now: JAN });
+      assert.deepEqual(hash(ctx, OUTSIDE_KEYS.decisionsVisits), { "2026-01-01": "2" }, "a HEAD is not a page visit");
 
       await grill(ctx, fake, token, "Change supplier", JAN + 3 * DAY + HOUR, {});
       const changing = await postMcp(
