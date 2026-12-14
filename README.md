@@ -89,6 +89,8 @@ You can try these steps. Adding Grill as a connector inside Muse is not verified
 
 In Cursor, a desktop connection and a Cloud Agent connection are separate sign-ins. In Codex, check cloud authentication separately from the desktop app.
 
+The Cursor Marketplace plugin in this repo points at `https://grillyour.ai/mcp` (sign in, no key).
+
 ```bash
 npx -y grillyour --set-key      # once: paste your key, Enter, then Ctrl-D
 ```

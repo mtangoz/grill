@@ -1,0 +1,36 @@
+{
+  "name": "grill",
+  "displayName": "Grill",
+  "version": "0.2.0",
+  "minClientVersions": {
+    "cursor": "3.13.0"
+  },
+  "description": "Grill your decisions: an independent judge that isn't grading its own work argues the strongest case against a decision or forecast and names the tests that would settle it. The judge is from a different company when Grill can tell which wrote the plan. Sign in with OAuth. No API key.",
+  "author": {
+    "name": "Grill",
+    "email": "support@grillyour.ai"
+  },
+  "homepage": "https://grillyour.ai",
+  "repository": "https://github.com/mtangoz/grill",
+  "license": "MIT",
+  "logo": "icon.png",
+  "keywords": [
+    "decisions",
+    "decision-log",
+    "forecasting",
+    "calibration",
+    "founders",
+    "red-team",
+    "review",
+    "mcp"
+  ],
+  "category": "integrations",
+  "tags": [
+    "decisions",
+    "review",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "hooks": "./.cursor-plugin/hooks.json",
+  "mcpServers": "./mcp.json"
+}
