@@ -475,6 +475,7 @@ const FAMILY_ROWS = {
   "grill:hosted:waitlist": "Waitlist",
   "grill:hosted:founding": "Founding member number",
   "grill:hosted:reviewkey": "CI key",
+  "grill:hosted:reviewfail": "Failed review sign-in",
   "grill:hosted:react": "Latest grill, so a reaction can name it",
   "grill:hosted:feedback": "Reaction to a grill",
   "grill:hosted:feedbackof": "Reaction to a grill",

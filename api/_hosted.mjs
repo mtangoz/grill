@@ -49,7 +49,11 @@ import {
 } from "../scripts/judgeCore.mjs";
 import {
   ACCOUNT_KEY_LIMIT,
+  RELEASE_CHECKS_SCRIPT,
+  RESERVE_CHECKS_SCRIPT,
+  RESERVE_RUNNING_SCRIPT,
   REVIEW_BODY_MAX,
+  TOUCH_REVIEW_KEY_SCRIPT,
   acceptStoredHash,
   accountKeyPepper,
   accountKeyShape,
@@ -237,6 +241,7 @@ import {
   freeMonthlyChecks,
   personCapUsd,
   toMicros,
+  TYPICAL_GRILL_USD,
   wwwAuthenticate,
 } from "../scripts/hostedCore.mjs";
 import {
@@ -608,17 +613,20 @@ async function claimRun(account, subject, runId, deps) {
 }
 
 /** One completed grill. A second finish of the same run, a follow-up and a poll do not get here. */
-async function countCompletedCheck(account, deps, runId, { sourceApp = "", spendRows = 0 } = {}) {
+async function countCompletedCheck(account, deps, runId, { sourceApp = "", spendRows = 0, checksReserved = false } = {}) {
   if (!runId) return;
   const once = await redis(deps, ["SET", checkOnceKey(runId), "1", "NX", "EX", String(JOB_TTL_SECONDS)]);
   if (once !== "OK") return;
   const now = typeof deps.now === "number" ? deps.now : Date.now();
   const monthKey = monthlyCheckKey(account.id, isoMonth(now));
   const dayKey = dailyCheckKey(account.id, isoDay(now));
-  await redis(deps, ["INCR", monthKey]);
-  await redis(deps, ["EXPIRE", monthKey, String(CAP_COUNTER_TTL_SECONDS)]);
-  await redis(deps, ["INCR", dayKey]);
-  await redis(deps, ["EXPIRE", dayKey, String(2 * 24 * 60 * 60)]);
+  // A review that already reserved these counters must not add them again.
+  if (!checksReserved) {
+    await redis(deps, ["INCR", monthKey]);
+    await redis(deps, ["EXPIRE", monthKey, String(CAP_COUNTER_TTL_SECONDS)]);
+    await redis(deps, ["INCR", dayKey]);
+    await redis(deps, ["EXPIRE", dayKey, String(2 * 24 * 60 * 60)]);
+  }
   await countFunnel(deps, FUNNEL_KEYS.grills);
   try {
     await withLateRef(account, deps);
@@ -2076,9 +2084,9 @@ async function consumeTopupChecks(account, deps, count) {
   if (left < 0) await redis(deps, ["HSET", key, "checks", "0"]);
 }
 
-async function countSpend(account, deps, costUsd, { completed = false } = {}) {
+async function countSpend(account, deps, costUsd, { completed = false, chargeMicros = null } = {}) {
   const month = isoMonth(typeof deps.now === "number" ? deps.now : Date.now());
-  const micros = toMicros(chargeableUsd(costUsd));
+  const micros = chargeMicros == null ? toMicros(chargeableUsd(costUsd)) : Math.max(0, Math.floor(Number(chargeMicros) || 0));
   const personKey = personSpendKey(capPerson(account), month);
   const before = Number(await redis(deps, ["GET", personKey])) || 0;
   const usedKey = freeChecksKey(capPerson(account), month);
@@ -2917,14 +2925,29 @@ function savedNoticeCookie(value, maxAge = FLASH_SECONDS) {
   return `${SAVED_COOKIE}=${value ? encodeURIComponent(value) : ""}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-/** The new CI key, carried to the next GET and then forgotten. Not stored on the server. */
+/** The new CI key, carried to the next GET and then forgotten. Not stored on the server. Bound to one account. */
+function packNewKey(accountId, key) {
+  return Buffer.from(JSON.stringify({ id: String(accountId || ""), key }), "utf8").toString("base64url");
+}
+
+function unpackNewKey(value) {
+  try {
+    const parsed = JSON.parse(Buffer.from(String(value || ""), "base64url").toString("utf8"));
+    if (!parsed || typeof parsed.id !== "string" || !parsed.id || !accountKeyShape(parsed.key)) return null;
+    return { id: parsed.id, key: parsed.key };
+  } catch {
+    return null;
+  }
+}
+
 function newKeyCookieHeader(value, maxAge = FLASH_SECONDS) {
   return `${NEW_KEY_COOKIE}=${value ? encodeURIComponent(value) : ""}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-function readNewKey(request) {
-  const value = cookieValue(request.headers.get("cookie"), NEW_KEY_COOKIE);
-  return accountKeyShape(value) ? value : "";
+function readNewKey(request, accountId) {
+  const packed = unpackNewKey(cookieValue(request.headers.get("cookie"), NEW_KEY_COOKIE));
+  if (!packed || packed.id !== accountId) return "";
+  return packed.key;
 }
 
 function readFlashLink(request) {
@@ -5275,10 +5298,18 @@ async function accountFromReviewKey(token, deps) {
   const account = await loadAccount(parsed.accountId, deps);
   if (!account) return { error: "bad" };
   const now = new Date(typeof deps.now === "number" ? deps.now : Date.now()).toISOString();
-  const still = await redis(deps, ["GET", reviewKeyRecord(hash)]);
-  if (typeof still !== "string") return { error: "bad" };
-  parsed.lastUsedAt = now;
-  await redis(deps, ["SET", reviewKeyRecord(hash), JSON.stringify(parsed)]);
+  // One script: write last-used only if the record and the list membership are still there.
+  // A revoke between the read above and this script does not bring the key back.
+  const touched = await redis(deps, [
+    "EVAL",
+    TOUCH_REVIEW_KEY_SCRIPT,
+    "2",
+    reviewKeyRecord(hash),
+    reviewKeyIndex(account.id),
+    hash,
+    now,
+  ]);
+  if (typeof touched !== "string" || !touched) return { error: "bad" };
   return { account };
 }
 
@@ -5307,33 +5338,36 @@ function scrubReview(value) {
   return value;
 }
 
-async function reviewBlocked(account, deps) {
-  if (account.creditBlocked === "email") return "This account can't run a review right now.";
+async function reviewAllowance(account, deps) {
+  const open = { text: "", dayLimit: DAILY_GRILL_LIMIT, monthLimit: 0 };
+  if (account.creditBlocked === "email") return { ...open, text: "This account can't run a review right now." };
   const refilled = await refillPrepaid(account, deps);
-  if (refilled === "failed") return "A payment didn't go through, so this review didn't run.";
-  if (await capReached(account, deps)) return REVIEW_LIMIT_TEXT;
+  if (refilled === "failed") return { ...open, text: "A payment didn't go through, so this review didn't run." };
+  if (await capReached(account, deps)) return { ...open, text: REVIEW_LIMIT_TEXT };
   const credit = await creditOf(account, deps);
   if (credit.out) {
     const topup = topupsEnabled(deps.env) ? await readTopup(account, deps) : {};
-    if (!(topupsEnabled(deps.env) && topup.checks > 0)) return REVIEW_LIMIT_TEXT;
+    if (!(topupsEnabled(deps.env) && topup.checks > 0)) return { ...open, text: REVIEW_LIMIT_TEXT };
   }
   const running = Number(await redis(deps, ["SCARD", runningKey(account.id)])) || 0;
-  if (running >= RUNNING_JOB_LIMIT) return REVIEW_BUSY_TEXT;
+  if (running >= RUNNING_JOB_LIMIT) return { ...open, text: REVIEW_BUSY_TEXT };
   const used = await dailyChecksUsed(account, deps);
   const email = account.human || account.email || "";
   const lookup = (address) => lookupActivePro(address, (args) => redis(deps, args));
   const monthlySoFar = await readMonthlyChecks(account, deps);
-  if (monthlySoFar >= MONTHLY_CHECK_ALLOWANCE && (await lookup(email))) return REVIEW_LIMIT_TEXT;
+  const paid = Boolean(await lookup(email));
+  if (monthlySoFar >= MONTHLY_CHECK_ALLOWANCE && paid) return { ...open, text: REVIEW_LIMIT_TEXT, monthLimit: MONTHLY_CHECK_ALLOWANCE };
   const decision = await resolveDailyLimit({ used, email, env: deps.env, lookup });
   if (used >= DAILY_GRILL_LIMIT && decision.limit <= DAILY_GRILL_LIMIT && topupsEnabled(deps.env)) {
     const topup = await readTopup(account, deps);
     if (topup.checks > 0 || topup.budgetMicros > 0) decision.limit = proDailyLimit(deps.env);
   }
-  if (used >= decision.limit) return REVIEW_LIMIT_TEXT;
-  return "";
+  const monthLimit = paid ? MONTHLY_CHECK_ALLOWANCE : 0;
+  if (used >= decision.limit) return { ...open, text: REVIEW_LIMIT_TEXT, dayLimit: decision.limit, monthLimit };
+  return { text: "", dayLimit: decision.limit, monthLimit };
 }
 
-async function recordReviewSpend(account, deps, parsed, runId) {
+async function recordReviewSpend(account, deps, parsed, runId, { checksReserved = false, chargeMicros = null } = {}) {
   const cost = Number(parsed?.costUsd) || 0;
   const model = typeof parsed?.servedModel === "string" ? parsed.servedModel : "";
   const done = completedGrill(parsed);
@@ -5341,11 +5375,102 @@ async function recordReviewSpend(account, deps, parsed, runId) {
   if (done) row.done = true;
   const spendRows = Number(await redis(deps, ["RPUSH", spendLogKey(account.id), JSON.stringify(row)])) || 0;
   await redis(deps, ["LTRIM", spendLogKey(account.id), String(-SPEND_LOG_MAX), "-1"]);
-  const split = await countSpend(account, deps, cost, { completed: done });
+  const split = await countSpend(account, deps, cost, { completed: done, chargeMicros });
   if (done) {
-    await countCompletedCheck(account, deps, runId, { sourceApp: "", spendRows });
+    await countCompletedCheck(account, deps, runId, { sourceApp: "", spendRows, checksReserved });
     if (split.checks > 0) await consumeTopupChecks(account, deps, split.checks);
   }
+}
+
+const REVIEW_AUTH_FAILS_PER_MINUTE = 60;
+const REVIEW_DAY_TTL = 2 * 24 * 60 * 60;
+
+function clientAddress(request) {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const first = forwarded ? forwarded.split(",")[0].trim() : "";
+  if (first) return first.slice(0, 80);
+  const real = String(request.headers.get("x-real-ip") || "").trim();
+  return real ? real.slice(0, 80) : "";
+}
+
+function reviewFailKey(request, deps) {
+  const pepper = accountKeyPepper(deps.env) || String(deps.env.GRILL_RECORD_KEY || "grill-review-fail");
+  const hash = createHmac("sha256", pepper).update(clientAddress(request) || "unknown").digest("hex").slice(0, 32);
+  const minute = Math.floor(nowOf(deps) / 60000);
+  return `grill:hosted:reviewfail:${minute}:${hash}`;
+}
+
+async function reviewAuthBlocked(request, deps) {
+  const n = Number(await redis(deps, ["GET", reviewFailKey(request, deps)])) || 0;
+  return n >= REVIEW_AUTH_FAILS_PER_MINUTE;
+}
+
+async function noteReviewAuthFail(request, deps) {
+  const key = reviewFailKey(request, deps);
+  const n = Number(await redis(deps, ["INCR", key])) || 0;
+  await redis(deps, ["EXPIRE", key, "120"]);
+  return n > REVIEW_AUTH_FAILS_PER_MINUTE;
+}
+
+function reviewUrlHasKey(url) {
+  const raw = String(url || "");
+  const looks = (value) => /grill_/i.test(value);
+  if (looks(raw)) return true;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  if (looks(decoded)) return true;
+  try {
+    return looks(decodeURIComponent(decoded));
+  } catch {
+    return false;
+  }
+}
+
+function reviewCheckKeys(account, deps) {
+  const now = typeof deps.now === "number" ? deps.now : Date.now();
+  return {
+    day: dailyCheckKey(account.id, isoDay(now)),
+    month: monthlyCheckKey(account.id, isoMonth(now)),
+  };
+}
+
+async function reserveReviewSlots(account, deps, jobId, dayLimit, monthLimit) {
+  const running = await redis(deps, [
+    "EVAL",
+    RESERVE_RUNNING_SCRIPT,
+    "1",
+    runningKey(account.id),
+    String(RUNNING_JOB_LIMIT),
+    jobId,
+    String(JOB_TTL_SECONDS),
+  ]);
+  if (Number(running) !== 1) return "busy";
+  const { day, month } = reviewCheckKeys(account, deps);
+  const checks = await redis(deps, [
+    "EVAL",
+    RESERVE_CHECKS_SCRIPT,
+    "2",
+    day,
+    month,
+    String(dayLimit),
+    String(monthLimit),
+    String(REVIEW_DAY_TTL),
+    String(CAP_COUNTER_TTL_SECONDS),
+  ]);
+  if (Number(checks) !== 1) {
+    await redis(deps, ["SREM", runningKey(account.id), jobId]);
+    return "limit";
+  }
+  return "";
+}
+
+async function releaseReviewChecks(account, deps) {
+  const { day, month } = reviewCheckKeys(account, deps);
+  await redis(deps, ["EVAL", RELEASE_CHECKS_SCRIPT, "2", day, month]);
 }
 
 /**
@@ -5362,10 +5487,23 @@ export async function handleReview(request, deps) {
       headers: { Allow: "POST", "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
     });
   }
-  if (/grill_/i.test(String(request.url || ""))) return reviewJson(400, { error: "Send the key in the Authorization header." });
+  if (reviewUrlHasKey(request.url)) return reviewJson(400, { error: "Send the key in the Authorization header." });
   const declared = Number(request.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > REVIEW_BODY_MAX) return reviewJson(413, { error: "That request is too big. Nothing was sent." });
   try {
+    if (await reviewAuthBlocked(request, deps)) return reviewJson(429, { error: "Too many tries. Wait a minute." });
+    const token = bearerAccountKey(request.headers.get("authorization"));
+    if (!token) {
+      if (await noteReviewAuthFail(request, deps)) return reviewJson(429, { error: "Too many tries. Wait a minute." });
+      return reviewJson(401, { error: "That key didn't work." });
+    }
+    const who = await accountFromReviewKey(token, deps);
+    if (who.error === "unready") return reviewJson(503, { error: "Grill can't check keys right now." });
+    if (!who.account) {
+      if (await noteReviewAuthFail(request, deps)) return reviewJson(429, { error: "Too many tries. Wait a minute." });
+      return reviewJson(401, { error: "That key didn't work." });
+    }
+    const account = who.account;
     const raw = await readRawBody(request);
     if (Buffer.byteLength(raw) > REVIEW_BODY_MAX) return reviewJson(413, { error: "That request is too big. Nothing was sent." });
     let body;
@@ -5375,17 +5513,11 @@ export async function handleReview(request, deps) {
       return reviewJson(400, { error: "Grill couldn't read that request." });
     }
     if (!body || typeof body !== "object" || Array.isArray(body)) return reviewJson(400, { error: "Grill couldn't read that request." });
-    const token = bearerAccountKey(request.headers.get("authorization"));
-    if (!token) return reviewJson(401, { error: "That key didn't work." });
-    const who = await accountFromReviewKey(token, deps);
-    if (who.error === "unready") return reviewJson(503, { error: "Grill can't check keys right now." });
-    if (!who.account) return reviewJson(401, { error: "That key didn't work." });
-    const account = who.account;
     await countActive(account, deps);
-    const blocked = await reviewBlocked(account, deps);
-    if (blocked) {
+    const allowance = await reviewAllowance(account, deps);
+    if (allowance.text) {
       logHosted(id, "review-limit");
-      return reviewJson(429, { error: blocked });
+      return reviewJson(429, { error: allowance.text });
     }
     const subject = typeof body.subject === "string" ? body.subject : "";
     const question = typeof body.question === "string" ? body.question.trim() : "";
@@ -5407,12 +5539,15 @@ export async function handleReview(request, deps) {
     }
     const credential = newJobCredential();
     const runId = await claimRun(account, subjectClean.text, credential.id, deps);
-    await redis(deps, ["SADD", runningKey(account.id), credential.id]);
-    await redis(deps, ["EXPIRE", runningKey(account.id), JOB_TTL_SECONDS]);
-    let job;
+    const slot = await reserveReviewSlots(account, deps, credential.id, allowance.dayLimit, allowance.monthLimit);
+    if (slot === "busy") return reviewJson(429, { error: REVIEW_BUSY_TEXT });
+    if (slot) return reviewJson(429, { error: REVIEW_LIMIT_TEXT });
+    let settled = false;
     try {
+      // A typical cost is counted before the judge, so a burst cannot all slip under the cap.
+      await countSpend(account, deps, TYPICAL_GRILL_USD, { completed: false });
       await countOutsideGrillCall(account, deps);
-      job = startJudge({
+      const job = startJudge({
         subject: subjectClean.text,
         question: questionClean.text,
         author: author.author,
@@ -5424,9 +5559,14 @@ export async function handleReview(request, deps) {
       const parsed = outcome?.parsed;
       if (!outcome || outcome.code !== 0 || !parsed) {
         logHosted(id, `judge-exit ${outcome?.code ?? "none"}`);
-        return reviewJson(502, { error: "The judge didn't send back a verdict. Nothing was counted." });
+        await releaseReviewChecks(account, deps);
+        settled = true;
+        return reviewJson(502, { error: "The judge didn't send back a verdict." });
       }
-      await recordReviewSpend(account, deps, parsed, runId);
+      const actual = toMicros(chargeableUsd(parsed.costUsd));
+      const extra = Math.max(0, actual - toMicros(TYPICAL_GRILL_USD));
+      await recordReviewSpend(account, deps, parsed, runId, { checksReserved: true, chargeMicros: extra });
+      settled = true;
       return reviewJson(200, scrubReview({
         verdict: typeof parsed.verdict === "string" ? parsed.verdict : "",
         verdictReason: typeof parsed.verdictReason === "string" ? parsed.verdictReason : "",
@@ -5439,6 +5579,7 @@ export async function handleReview(request, deps) {
         ms: Number(outcome.ms) || 0,
       }));
     } finally {
+      if (!settled) await releaseReviewChecks(account, deps).catch(() => {});
       await redis(deps, ["SREM", runningKey(account.id), credential.id]);
     }
   } catch (error) {
@@ -5450,6 +5591,16 @@ export async function handleReview(request, deps) {
 }
 
 export async function handleAccount(request, deps) {
+  const response = await accountPage(request, deps);
+  if (response?.headers?.get?.("x-grill-keep-newkey") === "1") {
+    response.headers.delete("x-grill-keep-newkey");
+    return response;
+  }
+  if (response?.headers?.append) response.headers.append("Set-Cookie", newKeyCookieHeader("", 0));
+  return response;
+}
+
+async function accountPage(request, deps) {
   const id = requestId();
   deps = { ...deps, requestId: id, origin: publicOrigin(request) };
   if (!hostedEnabled(deps.env)) return notFound();
@@ -5564,7 +5715,9 @@ export async function handleAccount(request, deps) {
         if (!made.ok && made.reason === "full") return done(`${back}?notice=keys-full`);
         if (!made.ok && made.reason === "unready") return done(`${back}?notice=keys-unready`);
         if (!made.ok) return missed();
-        return done(back, [newKeyCookieHeader(made.key)]);
+        const response = done(back, [newKeyCookieHeader(packNewKey(session.account.id, made.key))]);
+        response.headers.set("x-grill-keep-newkey", "1");
+        return response;
       }
       if (action === "revoke-key") {
         const removed = await revokeReviewKey(session.account, deps, form.get("value") || "");
@@ -5633,10 +5786,9 @@ export async function handleAccount(request, deps) {
     const freeRemaining = await freeChecksRemaining(session.account, deps);
     const low = checksNotice({ topups: Boolean(topup), freeRemaining, prepaid: topup?.checks ?? 0 });
     const ciKeys = await listReviewKeys(session.account, deps);
-    const newKeyCookie = cookieValue(request.headers.get("cookie"), NEW_KEY_COOKIE);
-    const newKey = readNewKey(request);
+    const newKey = readNewKey(request, session.account.id);
     return rememberPage(
-      htmlPage(renderAccount(session.account, credit, { calendar, freshUrl: flashed, env: deps.env, founding, topup, field, status, low, freeRemaining, ciKeys, newKey }), { clearFlash: Boolean(flashed), clearSaved: savedFlash === "calendar-link", clearNewKey: Boolean(newKeyCookie) }),
+      htmlPage(renderAccount(session.account, credit, { calendar, freshUrl: flashed, env: deps.env, founding, topup, field, status, low, freeRemaining, ciKeys, newKey }), { clearFlash: Boolean(flashed), clearSaved: savedFlash === "calendar-link" }),
       session.sub,
       deps,
     );

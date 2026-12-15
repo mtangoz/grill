@@ -6,9 +6,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeError, handleAccount, handleMcp, handleReview, resetHostedCaches } from "../api/_hosted.mjs";
-import { ACCOUNT_KEY_LIMIT, REVIEW_BODY_MAX } from "./accountKeyCore.mjs";
+import { ACCOUNT_KEY_LIMIT, REVIEW_BODY_MAX, TOUCH_REVIEW_KEY_SCRIPT } from "./accountKeyCore.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
-import { createMemoryRedis, isoMonth, monthlyCheckKey, serviceSpendKey } from "./hostedCore.mjs";
+import { createMemoryRedis, dailyCheckKey, isoDay, isoMonth, monthlyCheckKey, personSpendKey, serviceSpendKey } from "./hostedCore.mjs";
 import { testSigningKey } from "./testSigningKey.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -94,8 +94,10 @@ async function createKey(ctx) {
   );
   assert.equal(res.status, 303, await res.clone().text());
   const pair = cookiePair(res, "__Host-grill_newkey");
-  assert.ok(pair.startsWith("__Host-grill_newkey=grill_"), pair);
-  const key = decodeURIComponent(pair.slice("__Host-grill_newkey=".length));
+  assert.ok(pair.startsWith("__Host-grill_newkey="), pair);
+  const packed = decodeURIComponent(pair.slice("__Host-grill_newkey=".length));
+  const key = JSON.parse(Buffer.from(packed, "base64url").toString("utf8")).key;
+  assert.match(key, /^grill_/);
   const shown = await accountPage(ctx, `__session=${session()}; ${pair}`);
   assert.equal(shown.html.includes(key), true);
   assert.match(shown.html, /shown only once/);
@@ -348,6 +350,15 @@ describe("POST /api/review", () => {
       );
       assert.equal(inUrl.status, 400);
       assert.equal((await inUrl.json()).error.includes(key), false);
+      const encoded = await handleReview(
+        new Request("https://grillyour.ai/api/review?access_token=grill%5Fabcdefghij0123456789", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ subject: "Ship it." }),
+        }),
+        ctx,
+      );
+      assert.equal(encoded.status, 400);
       assert.equal(fake.seen.chat.length, 0);
     } finally {
       await fake.close();
@@ -373,5 +384,130 @@ describe("POST /api/review", () => {
     } finally {
       await fake.close();
     }
+  });
+
+  it("does not bring a revoked key back when the revoke lands between the read and the last-used write", async () => {
+    resetHostedCaches();
+    const ctx = world();
+    const { key } = await createKey(ctx);
+    const record = reviewRecords(ctx)[0];
+    const hash = record.slice("grill:hosted:reviewkey:".length);
+    const index = `grill:hosted:reviewkey:of:${accountId(ctx)}`;
+    let armed = true;
+    const redis = async (args) => {
+      const op = String(args[0] || "").toUpperCase();
+      if (armed && op === "GET" && String(args[1]) === record) {
+        const value = ctx.memory.command(args);
+        ctx.memory.command(["DEL", record]);
+        ctx.memory.command(["SREM", index, hash]);
+        armed = false;
+        return value;
+      }
+      if (op === "EVAL" && args[1] === TOUCH_REVIEW_KEY_SCRIPT) {
+        const wrote = ctx.memory.command(args);
+        assert.equal(wrote, 0);
+        assert.equal(ctx.memory.command(["GET", record]), null);
+        return wrote;
+      }
+      return ctx.memory.command(args);
+    };
+    const res = await handleReview(
+      new Request("https://grillyour.ai/api/review", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ subject: "Ship it.", author: "none" }),
+      }),
+      { ...ctx, redis },
+    );
+    assert.equal(res.status, 401);
+    assert.equal(ctx.memory.command(["GET", record]), null);
+    assert.equal(ctx.memory.command(["SISMEMBER", index, hash]), 0);
+    const again = await postReview(ctx, key, { subject: "Ship it.", author: "none" });
+    assert.equal(again.status, 401);
+    assert.equal(ctx.memory.command(["GET", record]), null);
+  });
+
+  it("counts a typical cost when the judge fails, and gives the check slot back", async () => {
+    resetHostedCaches();
+    const fake = await startFakeOpenRouter({ chat: () => ({ stall: true }) });
+    try {
+      const ctx = world();
+      const { key } = await createKey(ctx);
+      const id = accountId(ctx);
+      const res = await postReview(ctx, key, { subject: "Ship the change.", author: "none" }, {
+        judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL,
+        judgeDeadlineMs: 200,
+      });
+      assert.equal(res.status, 502);
+      const spend = Number(ctx.memory.command(["GET", personSpendKey("invitee@example.com", isoMonth(NOW))])) || 0;
+      assert.ok(spend > 0, `spend ${spend}`);
+      const day = ctx.memory.command(["GET", dailyCheckKey(id, isoDay(NOW))]);
+      assert.ok(day == null || Number(day) === 0, `day ${day}`);
+      assert.equal(ctx.memory.command(["SCARD", `grill:hosted:running:${id}`]) || 0, 0);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("turns away a bad key before reading the body, and stops a burst from one address", async () => {
+    resetHostedCaches();
+    const ctx = world();
+    const headers = {
+      authorization: "Bearer nope",
+      "content-type": "application/json",
+      "x-forwarded-for": "203.0.113.9",
+    };
+    const once = await handleReview(
+      new Request("https://grillyour.ai/api/review", { method: "POST", headers, body: "not-json" }),
+      ctx,
+    );
+    assert.equal(once.status, 401);
+    for (let i = 0; i < 59; i += 1) {
+      const res = await handleReview(
+        new Request("https://grillyour.ai/api/review", { method: "POST", headers, body: "not-json" }),
+        ctx,
+      );
+      assert.equal(res.status, 401);
+    }
+    const blocked = await handleReview(
+      new Request("https://grillyour.ai/api/review", { method: "POST", headers, body: "not-json" }),
+      ctx,
+    );
+    assert.equal(blocked.status, 429);
+    const keys = ctx.memory.command(["SCAN", "0", "MATCH", "grill:hosted:reviewfail:*"])[1];
+    assert.ok(keys.length > 0);
+    assert.equal(keys.join(" ").includes("203.0.113.9"), false);
+  });
+});
+
+describe("the one-time CI key cookie", () => {
+  it("shows the key only for the account that created it, and clears the cookie on every account response", async () => {
+    resetHostedCaches();
+    const ctx = world();
+    const made = await handleAccount(
+      new Request("https://grillyour.ai/account", {
+        method: "POST",
+        headers: { cookie: `__session=${session()}`, "content-type": "application/x-www-form-urlencoded" },
+        body: "action=create-key",
+      }),
+      ctx,
+    );
+    const pair = cookiePair(made, "__Host-grill_newkey");
+    assert.ok(pair);
+    assert.equal(made.headers.getSetCookie().some((line) => line.startsWith("__Host-grill_newkey=") && /Max-Age=0/.test(line)), false);
+    const other = Buffer.from(JSON.stringify({ id: "someone-else", key: `grill_${"b".repeat(43)}` }), "utf8").toString("base64url");
+    const foreign = await accountPage(ctx, `__session=${session()}; __Host-grill_newkey=${other}`);
+    assert.equal(foreign.html.includes(`grill_${"b".repeat(43)}`), false);
+    assert.ok(foreign.res.headers.getSetCookie().some((line) => /__Host-grill_newkey=;/.test(line) && /Max-Age=0/.test(line)));
+    const confirm = await handleAccount(
+      new Request("https://grillyour.ai/account?confirm=delete", { headers: { cookie: `__session=${session()}; ${pair}` } }),
+      ctx,
+    );
+    assert.ok(confirm.headers.getSetCookie().some((line) => /__Host-grill_newkey=;/.test(line) && /Max-Age=0/.test(line)));
+    const deleted = await handleAccount(new Request("https://grillyour.ai/account?deleted=1", { headers: { cookie: pair } }), ctx);
+    assert.ok(deleted.headers.getSetCookie().some((line) => /Max-Age=0/.test(line)));
+    const signedOut = await handleAccount(new Request("https://grillyour.ai/account", { headers: { cookie: pair } }), ctx);
+    assert.equal(signedOut.status, 302);
+    assert.ok(signedOut.headers.getSetCookie().some((line) => /__Host-grill_newkey=;/.test(line) && /Max-Age=0/.test(line)));
   });
 });

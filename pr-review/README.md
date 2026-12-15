@@ -26,7 +26,7 @@ Give the job about 15 minutes. A concurrency group on the pull request number le
 
 ## Example
 
-Save this as `.github/workflows/grill.yml`. The same file is `example.yml` in this folder.
+Save this as `.github/workflows/grill.yml`. The same file is `example.yml` in this folder. Pin a full commit SHA in place of `<sha>`. Do not use `@main`.
 
 ```yaml
 name: grill
@@ -37,7 +37,7 @@ jobs:
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: mtangoz/grill/pr-review@main
+      - uses: mtangoz/grill/pr-review@<sha>
         with: {grill-key: "${{ secrets.GRILL_KEY }}"}
 ```
 

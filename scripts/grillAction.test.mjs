@@ -369,7 +369,9 @@ describe("the action folder", () => {
 
   it("ships a 10 line example and describes Grill in one plain sentence", () => {
     assert.equal(example.split("\n").length, 10, example);
-    assert.match(example, /uses: mtangoz\/grill\/pr-review@main/);
+    assert.match(example, /uses: mtangoz\/grill\/pr-review@<sha>/);
+    assert.doesNotMatch(example, /@main/);
+    assert.match(readme, /Do not use `@main`/);
     assert.ok(readme.includes(example), "the README example matches example.yml");
     assert.match(readme, /an independent judge that isn't grading its own work/);
     assert.match(action, /an independent judge that isn't grading its own work/);

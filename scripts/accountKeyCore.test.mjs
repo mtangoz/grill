@@ -52,6 +52,7 @@ describe("account CI keys", () => {
     assert.equal(hashesEqual("ab", "ab"), true);
     assert.equal(hashesEqual("ab", "abc"), false);
     const source = readFileSync(join(ROOT, "scripts/accountKeyCore.mjs"), "utf8");
+    assert.match(source, /createHmac\("sha256", pepper\)/);
     assert.match(source, /timingSafeEqual/);
     assert.doesNotMatch(source, /=== key|== key/);
   });
