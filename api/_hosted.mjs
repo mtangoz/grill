@@ -5385,28 +5385,39 @@ async function recordReviewSpend(account, deps, parsed, runId, { checksReserved 
 const REVIEW_AUTH_FAILS_PER_MINUTE = 60;
 const REVIEW_DAY_TTL = 2 * 24 * 60 * 60;
 
-function clientAddress(request) {
-  const forwarded = request.headers.get("x-forwarded-for");
-  const first = forwarded ? forwarded.split(",")[0].trim() : "";
-  if (first) return first.slice(0, 80);
-  const real = String(request.headers.get("x-real-ip") || "").trim();
-  return real ? real.slice(0, 80) : "";
+function firstAddress(header) {
+  const first = String(header || "").split(",")[0].trim();
+  return first ? first.slice(0, 80) : "";
 }
 
-function reviewFailKey(request, deps) {
+/** Vercel's own forwarded header, then the usual proxy headers. Empty when none of them name an address. */
+function clientAddress(request) {
+  return (
+    firstAddress(request.headers.get("x-vercel-forwarded-for")) ||
+    firstAddress(request.headers.get("x-forwarded-for")) ||
+    firstAddress(request.headers.get("x-real-ip"))
+  );
+}
+
+function reviewFailKey(address, deps) {
   const pepper = accountKeyPepper(deps.env) || String(deps.env.GRILL_RECORD_KEY || "grill-review-fail");
-  const hash = createHmac("sha256", pepper).update(clientAddress(request) || "unknown").digest("hex").slice(0, 32);
+  const hash = createHmac("sha256", pepper).update(address).digest("hex").slice(0, 32);
   const minute = Math.floor(nowOf(deps) / 60000);
   return `grill:hosted:reviewfail:${minute}:${hash}`;
 }
 
 async function reviewAuthBlocked(request, deps) {
-  const n = Number(await redis(deps, ["GET", reviewFailKey(request, deps)])) || 0;
+  const address = clientAddress(request);
+  // No shared bucket. A missing address must not let one caller lock everyone out.
+  if (!address) return false;
+  const n = Number(await redis(deps, ["GET", reviewFailKey(address, deps)])) || 0;
   return n >= REVIEW_AUTH_FAILS_PER_MINUTE;
 }
 
 async function noteReviewAuthFail(request, deps) {
-  const key = reviewFailKey(request, deps);
+  const address = clientAddress(request);
+  if (!address) return false;
+  const key = reviewFailKey(address, deps);
   const n = Number(await redis(deps, ["INCR", key])) || 0;
   await redis(deps, ["EXPIRE", key, "120"]);
   return n > REVIEW_AUTH_FAILS_PER_MINUTE;
@@ -5439,38 +5450,43 @@ function reviewCheckKeys(account, deps) {
 }
 
 async function reserveReviewSlots(account, deps, jobId, dayLimit, monthLimit) {
+  const runningName = runningKey(account.id);
   const running = await redis(deps, [
     "EVAL",
     RESERVE_RUNNING_SCRIPT,
     "1",
-    runningKey(account.id),
+    runningName,
     String(RUNNING_JOB_LIMIT),
     jobId,
     String(JOB_TTL_SECONDS),
   ]);
-  if (Number(running) !== 1) return "busy";
-  const { day, month } = reviewCheckKeys(account, deps);
-  const checks = await redis(deps, [
-    "EVAL",
-    RESERVE_CHECKS_SCRIPT,
-    "2",
-    day,
-    month,
-    String(dayLimit),
-    String(monthLimit),
-    String(REVIEW_DAY_TTL),
-    String(CAP_COUNTER_TTL_SECONDS),
-  ]);
-  if (Number(checks) !== 1) {
-    await redis(deps, ["SREM", runningKey(account.id), jobId]);
-    return "limit";
+  if (Number(running) !== 1) return { status: "busy", keys: null };
+  const keys = reviewCheckKeys(account, deps);
+  try {
+    const checks = await redis(deps, [
+      "EVAL",
+      RESERVE_CHECKS_SCRIPT,
+      "2",
+      keys.day,
+      keys.month,
+      String(dayLimit),
+      String(monthLimit),
+      String(REVIEW_DAY_TTL),
+      String(CAP_COUNTER_TTL_SECONDS),
+    ]);
+    if (Number(checks) !== 1) {
+      await redis(deps, ["SREM", runningName, jobId]);
+      return { status: "limit", keys: null };
+    }
+    return { status: "", keys };
+  } catch (error) {
+    await redis(deps, ["SREM", runningName, jobId]);
+    throw error;
   }
-  return "";
 }
 
-async function releaseReviewChecks(account, deps) {
-  const { day, month } = reviewCheckKeys(account, deps);
-  await redis(deps, ["EVAL", RELEASE_CHECKS_SCRIPT, "2", day, month]);
+async function releaseReviewChecks(keys, deps) {
+  await redis(deps, ["EVAL", RELEASE_CHECKS_SCRIPT, "2", keys.day, keys.month]);
 }
 
 /**
@@ -5540,9 +5556,16 @@ export async function handleReview(request, deps) {
     const credential = newJobCredential();
     const runId = await claimRun(account, subjectClean.text, credential.id, deps);
     const slot = await reserveReviewSlots(account, deps, credential.id, allowance.dayLimit, allowance.monthLimit);
-    if (slot === "busy") return reviewJson(429, { error: REVIEW_BUSY_TEXT });
-    if (slot) return reviewJson(429, { error: REVIEW_LIMIT_TEXT });
+    if (slot.status === "busy") return reviewJson(429, { error: REVIEW_BUSY_TEXT });
+    if (slot.status) return reviewJson(429, { error: REVIEW_LIMIT_TEXT });
+    const reserved = slot.keys;
     let settled = false;
+    let released = false;
+    const releaseOnce = async () => {
+      if (released) return;
+      released = true;
+      await releaseReviewChecks(reserved, deps);
+    };
     try {
       // A typical cost is counted before the judge, so a burst cannot all slip under the cap.
       await countSpend(account, deps, TYPICAL_GRILL_USD, { completed: false });
@@ -5559,10 +5582,11 @@ export async function handleReview(request, deps) {
       const parsed = outcome?.parsed;
       if (!outcome || outcome.code !== 0 || !parsed) {
         logHosted(id, `judge-exit ${outcome?.code ?? "none"}`);
-        await releaseReviewChecks(account, deps);
+        await releaseOnce();
         settled = true;
         return reviewJson(502, { error: "The judge didn't send back a verdict." });
       }
+      // The reserved check stays, including when the verdict is not one Grill recognises.
       const actual = toMicros(chargeableUsd(parsed.costUsd));
       const extra = Math.max(0, actual - toMicros(TYPICAL_GRILL_USD));
       await recordReviewSpend(account, deps, parsed, runId, { checksReserved: true, chargeMicros: extra });
@@ -5579,7 +5603,7 @@ export async function handleReview(request, deps) {
         ms: Number(outcome.ms) || 0,
       }));
     } finally {
-      if (!settled) await releaseReviewChecks(account, deps).catch(() => {});
+      if (!settled) await releaseOnce().catch(() => {});
       await redis(deps, ["SREM", runningKey(account.id), credential.id]);
     }
   } catch (error) {

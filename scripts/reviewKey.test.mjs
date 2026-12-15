@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeError, handleAccount, handleMcp, handleReview, resetHostedCaches } from "../api/_hosted.mjs";
-import { ACCOUNT_KEY_LIMIT, REVIEW_BODY_MAX, TOUCH_REVIEW_KEY_SCRIPT } from "./accountKeyCore.mjs";
+import { ACCOUNT_KEY_LIMIT, RELEASE_CHECKS_SCRIPT, RESERVE_CHECKS_SCRIPT, REVIEW_BODY_MAX, TOUCH_REVIEW_KEY_SCRIPT } from "./accountKeyCore.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
 import { createMemoryRedis, dailyCheckKey, isoDay, isoMonth, monthlyCheckKey, personSpendKey, serviceSpendKey } from "./hostedCore.mjs";
 import { testSigningKey } from "./testSigningKey.mjs";
@@ -477,6 +477,139 @@ describe("POST /api/review", () => {
     const keys = ctx.memory.command(["SCAN", "0", "MATCH", "grill:hosted:reviewfail:*"])[1];
     assert.ok(keys.length > 0);
     assert.equal(keys.join(" ").includes("203.0.113.9"), false);
+  });
+
+  it("reads the Vercel address first, and does not rate-limit a request with no address", async () => {
+    resetHostedCaches();
+    const ctx = world();
+    const both = {
+      authorization: "Bearer nope",
+      "content-type": "application/json",
+      "x-vercel-forwarded-for": "203.0.113.1",
+      "x-forwarded-for": "198.51.100.8",
+      "x-real-ip": "192.0.2.4",
+    };
+    for (let i = 0; i < 60; i += 1) {
+      const res = await handleReview(
+        new Request("https://grillyour.ai/api/review", { method: "POST", headers: both, body: "not-json" }),
+        ctx,
+      );
+      assert.equal(res.status, 401);
+    }
+    const locked = await handleReview(
+      new Request("https://grillyour.ai/api/review", { method: "POST", headers: both, body: "not-json" }),
+      ctx,
+    );
+    assert.equal(locked.status, 429);
+    const otherProxy = await handleReview(
+      new Request("https://grillyour.ai/api/review", {
+        method: "POST",
+        headers: { authorization: "Bearer nope", "content-type": "application/json", "x-forwarded-for": "198.51.100.8" },
+        body: "not-json",
+      }),
+      ctx,
+    );
+    assert.equal(otherProxy.status, 401);
+    for (let i = 0; i < 70; i += 1) {
+      const res = await handleReview(
+        new Request("https://grillyour.ai/api/review", {
+          method: "POST",
+          headers: { authorization: "Bearer nope", "content-type": "application/json" },
+          body: "not-json",
+        }),
+        ctx,
+      );
+      assert.equal(res.status, 401);
+    }
+  });
+
+  it("releases the running slot when the check reservation throws", async () => {
+    resetHostedCaches();
+    const ctx = world();
+    const { key } = await createKey(ctx);
+    const id = accountId(ctx);
+    const redis = async (args) => {
+      if (args[1] === RESERVE_CHECKS_SCRIPT) throw new Error("checks failed");
+      return ctx.memory.command(args);
+    };
+    const res = await handleReview(
+      new Request("https://grillyour.ai/api/review", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ subject: "Ship it.", author: "none" }),
+      }),
+      { ...ctx, redis },
+    );
+    assert.equal(res.status, 503);
+    assert.equal(ctx.memory.command(["SCARD", `grill:hosted:running:${id}`]) || 0, 0);
+  });
+
+  it("gives the check back to the day it was reserved on, even after midnight", async () => {
+    resetHostedCaches();
+    const fake = await startFakeOpenRouter({ chat: () => ({ stall: true }) });
+    try {
+      const ctx = world();
+      const { key } = await createKey(ctx);
+      const id = accountId(ctx);
+      const reservedDay = dailyCheckKey(id, isoDay(NOW));
+      const nextDay = dailyCheckKey(id, "2026-12-16");
+      let releasedDay = "";
+      const redis = async (args) => {
+        if (args[1] === RESERVE_CHECKS_SCRIPT) ctx.now = Date.parse("2026-12-16T01:00:00Z");
+        if (args[1] === RELEASE_CHECKS_SCRIPT) releasedDay = String(args[3]);
+        return ctx.memory.command(args);
+      };
+      const res = await handleReview(
+        new Request("https://grillyour.ai/api/review", {
+          method: "POST",
+          headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+          body: JSON.stringify({ subject: "Ship the change.", author: "none" }),
+        }),
+        { ...ctx, redis, judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL, judgeDeadlineMs: 200 },
+      );
+      assert.equal(res.status, 502);
+      assert.equal(releasedDay, reservedDay);
+      assert.notEqual(releasedDay, nextDay);
+      const left = ctx.memory.command(["GET", reservedDay]);
+      assert.ok(left == null || Number(left) === 0, `reserved day ${left}`);
+      assert.equal(ctx.memory.command(["GET", nextDay]), null);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("does not release the check slot a second time when the first release throws", async () => {
+    resetHostedCaches();
+    const fake = await startFakeOpenRouter({ chat: () => ({ stall: true }) });
+    try {
+      const ctx = world();
+      const { key } = await createKey(ctx);
+      const id = accountId(ctx);
+      let releases = 0;
+      const redis = async (args) => {
+        if (args[1] === RELEASE_CHECKS_SCRIPT) {
+          releases += 1;
+          const result = ctx.memory.command(args);
+          if (releases === 1) throw new Error("release failed");
+          return result;
+        }
+        return ctx.memory.command(args);
+      };
+      const res = await handleReview(
+        new Request("https://grillyour.ai/api/review", {
+          method: "POST",
+          headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+          body: JSON.stringify({ subject: "Ship the change.", author: "none" }),
+        }),
+        { ...ctx, redis, judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL, judgeDeadlineMs: 200 },
+      );
+      assert.equal(res.status, 503);
+      assert.equal(releases, 1);
+      const day = ctx.memory.command(["GET", dailyCheckKey(id, isoDay(NOW))]);
+      assert.ok(day == null || Number(day) === 0, `day ${day}`);
+    } finally {
+      await fake.close();
+    }
   });
 });
 
