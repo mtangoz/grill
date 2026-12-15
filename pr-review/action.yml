@@ -2,8 +2,11 @@ name: Grill pull request review
 description: Posts one advisory comment from an independent judge that isn't grading its own work.
 
 inputs:
+  grill-key:
+    description: A Grill account key, from the GitHub secret GRILL_KEY. Grill runs the judge and counts the review on that account.
+    required: false
   openrouter-key:
-    description: Your OpenRouter API key. The judge runs on this key. When it is empty, the judge does not run.
+    description: Advanced. Your own OpenRouter API key. Used only when grill-key is empty.
     required: false
   github-token:
     description: Token used to read the pull request and post one comment. Defaults to the workflow token.
@@ -21,6 +24,7 @@ runs:
         PR_NUMBER: ${{ github.event.pull_request.number }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        GRILL_KEY: ${{ inputs.grill-key }}
         OPENROUTER_API_KEY: ${{ inputs.openrouter-key }}
       run: |
         if ! command -v node >/dev/null 2>&1 || ! command -v gh >/dev/null 2>&1; then

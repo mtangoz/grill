@@ -12,7 +12,9 @@ Written-by-model: vendor/model
 
 If no company is named, nobody is excluded, and the comment says independence isn't verified.
 
-Pass your own OpenRouter API key as `openrouter-key`. The pull request text goes only to that judge call. A Grill account key cannot be used from a CI runner today. The hosted API takes a short-lived sign-in token, not a key you can store, and it has no machine route that counts the review on an account.
+The default is a Grill account key. Create one on your account page, store it as the GitHub secret `GRILL_KEY`, and pass it as `grill-key`. The action calls Grill. Grill runs the judge and counts the review on that account. The pull request text is sent to Grill for that call. It is not stored.
+
+An OpenRouter key is the fallback. Pass `openrouter-key` only when `grill-key` is empty. Then the pull request text goes to the judge on that key, and Grill's server does not see it.
 
 Fork pull requests are skipped, so the key is not handed to a fork. Draft pull requests are skipped.
 
@@ -24,7 +26,7 @@ Give the job about 15 minutes. A concurrency group on the pull request number le
 
 ## Example
 
-Save this as `.github/workflows/grill.yml`. The same file is `example.yml` in this folder.
+Save this as `.github/workflows/grill.yml`. The same file is `example.yml` in this folder. Pin a full commit SHA in place of `<sha>`. Do not use `@main`.
 
 ```yaml
 name: grill
@@ -35,12 +37,14 @@ jobs:
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: mtangoz/grill/pr-review@main
-        with: {openrouter-key: "${{ secrets.OPENROUTER_API_KEY }}"}
+      - uses: mtangoz/grill/pr-review@<sha>
+        with: {grill-key: "${{ secrets.GRILL_KEY }}"}
 ```
 
 ## Inputs
 
-`openrouter-key`. Your OpenRouter API key, from a repository secret. When it is empty, the judge does not run, and the action posts one comment that says so.
+`grill-key`. A Grill account key, from the GitHub secret `GRILL_KEY`. This is the default. When it is empty, the action can use `openrouter-key` instead. When both are empty, the judge does not run, and the action posts one comment that says so.
+
+`openrouter-key`. Advanced. Your own OpenRouter API key. Used only when `grill-key` is empty.
 
 `github-token`. Used to read the pull request and to post the comment. It defaults to the workflow token. The job needs `contents: read` and `pull-requests: write`.

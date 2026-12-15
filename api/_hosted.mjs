@@ -45,7 +45,26 @@ import {
   appendRunNote,
   renderDeepen,
   renderLayers,
+  stripSecrets,
 } from "../scripts/judgeCore.mjs";
+import {
+  ACCOUNT_KEY_LIMIT,
+  RELEASE_CHECKS_SCRIPT,
+  RESERVE_CHECKS_SCRIPT,
+  RESERVE_RUNNING_SCRIPT,
+  REVIEW_BODY_MAX,
+  TOUCH_REVIEW_KEY_SCRIPT,
+  acceptStoredHash,
+  accountKeyPepper,
+  accountKeyShape,
+  bearerAccountKey,
+  hashAccountKey,
+  mintAccountKey,
+  reviewKeyIndex,
+  reviewKeyLock,
+  reviewKeyPublic,
+  reviewKeyRecord,
+} from "../scripts/accountKeyCore.mjs";
 import {
   changeExample,
   changeSummary,
@@ -222,6 +241,7 @@ import {
   freeMonthlyChecks,
   personCapUsd,
   toMicros,
+  TYPICAL_GRILL_USD,
   wwwAuthenticate,
 } from "../scripts/hostedCore.mjs";
 import {
@@ -593,17 +613,20 @@ async function claimRun(account, subject, runId, deps) {
 }
 
 /** One completed grill. A second finish of the same run, a follow-up and a poll do not get here. */
-async function countCompletedCheck(account, deps, runId, { sourceApp = "", spendRows = 0 } = {}) {
+async function countCompletedCheck(account, deps, runId, { sourceApp = "", spendRows = 0, checksReserved = false } = {}) {
   if (!runId) return;
   const once = await redis(deps, ["SET", checkOnceKey(runId), "1", "NX", "EX", String(JOB_TTL_SECONDS)]);
   if (once !== "OK") return;
   const now = typeof deps.now === "number" ? deps.now : Date.now();
   const monthKey = monthlyCheckKey(account.id, isoMonth(now));
   const dayKey = dailyCheckKey(account.id, isoDay(now));
-  await redis(deps, ["INCR", monthKey]);
-  await redis(deps, ["EXPIRE", monthKey, String(CAP_COUNTER_TTL_SECONDS)]);
-  await redis(deps, ["INCR", dayKey]);
-  await redis(deps, ["EXPIRE", dayKey, String(2 * 24 * 60 * 60)]);
+  // A review that already reserved these counters must not add them again.
+  if (!checksReserved) {
+    await redis(deps, ["INCR", monthKey]);
+    await redis(deps, ["EXPIRE", monthKey, String(CAP_COUNTER_TTL_SECONDS)]);
+    await redis(deps, ["INCR", dayKey]);
+    await redis(deps, ["EXPIRE", dayKey, String(2 * 24 * 60 * 60)]);
+  }
   await countFunnel(deps, FUNNEL_KEYS.grills);
   try {
     await withLateRef(account, deps);
@@ -2061,9 +2084,9 @@ async function consumeTopupChecks(account, deps, count) {
   if (left < 0) await redis(deps, ["HSET", key, "checks", "0"]);
 }
 
-async function countSpend(account, deps, costUsd, { completed = false } = {}) {
+async function countSpend(account, deps, costUsd, { completed = false, chargeMicros = null } = {}) {
   const month = isoMonth(typeof deps.now === "number" ? deps.now : Date.now());
-  const micros = toMicros(chargeableUsd(costUsd));
+  const micros = chargeMicros == null ? toMicros(chargeableUsd(costUsd)) : Math.max(0, Math.floor(Number(chargeMicros) || 0));
   const personKey = personSpendKey(capPerson(account), month);
   const before = Number(await redis(deps, ["GET", personKey])) || 0;
   const usedKey = freeChecksKey(capPerson(account), month);
@@ -2837,6 +2860,7 @@ async function clerkCookieIdentity(request, deps) {
 const PAGE_COOKIE = "__Host-grill_page";
 const FLASH_COOKIE = "__Host-grill_flash";
 const SAVED_COOKIE = "__Host-grill_saved";
+const NEW_KEY_COOKIE = "__Host-grill_newkey";
 const FLASH_SECONDS = 120;
 const HANDSHAKE_STATE_COOKIE = "__Host-grill_hs";
 const HANDSHAKE_MARK = "__grill_hs";
@@ -2899,6 +2923,31 @@ function flashCookieHeader(value, maxAge = FLASH_SECONDS) {
 /** A one-time saved line. The calendar-link notice is an event, so a reload of the same address does not announce it again. */
 function savedNoticeCookie(value, maxAge = FLASH_SECONDS) {
   return `${SAVED_COOKIE}=${value ? encodeURIComponent(value) : ""}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+/** The new CI key, carried to the next GET and then forgotten. Not stored on the server. Bound to one account. */
+function packNewKey(accountId, key) {
+  return Buffer.from(JSON.stringify({ id: String(accountId || ""), key }), "utf8").toString("base64url");
+}
+
+function unpackNewKey(value) {
+  try {
+    const parsed = JSON.parse(Buffer.from(String(value || ""), "base64url").toString("utf8"));
+    if (!parsed || typeof parsed.id !== "string" || !parsed.id || !accountKeyShape(parsed.key)) return null;
+    return { id: parsed.id, key: parsed.key };
+  } catch {
+    return null;
+  }
+}
+
+function newKeyCookieHeader(value, maxAge = FLASH_SECONDS) {
+  return `${NEW_KEY_COOKIE}=${value ? encodeURIComponent(value) : ""}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+function readNewKey(request, accountId) {
+  const packed = unpackNewKey(cookieValue(request.headers.get("cookie"), NEW_KEY_COOKIE));
+  if (!packed || packed.id !== accountId) return "";
+  return packed.key;
 }
 
 function readFlashLink(request) {
@@ -3351,6 +3400,7 @@ export async function handleMcp(request, deps) {
  */
 export function describeError(error) {
   const message = String(error?.message || "")
+    .replace(/grill_[A-Za-z0-9_-]{8,}/g, "grill_<redacted>")
     .replace(/(sk-[A-Za-z0-9_-]{8})[A-Za-z0-9_-]+/g, "$1…")
     .replace(/[A-Za-z0-9+/_=-]{32,}/g, "<redacted>")
     .slice(0, 160);
@@ -3599,10 +3649,11 @@ function html(status, body) {
   return new Response(body, { status, headers: WELCOME_HEADERS });
 }
 
-function htmlPage(body, { clearFlash = false, clearSaved = false } = {}) {
+function htmlPage(body, { clearFlash = false, clearSaved = false, clearNewKey = false } = {}) {
   const res = html(200, body);
   if (clearFlash) res.headers.append("Set-Cookie", flashCookieHeader("", 0));
   if (clearSaved) res.headers.append("Set-Cookie", savedNoticeCookie("", 0));
+  if (clearNewKey) res.headers.append("Set-Cookie", newKeyCookieHeader("", 0));
   return res;
 }
 
@@ -4182,14 +4233,40 @@ function renderAccount(account, credit, extra = {}) {
       ${renderAccountCalendar(extra.calendar, extra.freshUrl || "", field)}
       ${renderImpactEmail(account, field)}
     </section>
+    ${renderCiKeys(extra.ciKeys || [], field, extra.newKey || "")}
     ${renderAccountDetails(account, extra)}
     <details id="delete-account">
       <summary>Delete account ▸</summary>
-      <p class="small">Deleting the account removes your records, switches off the model-router key, and deletes the sign-in.</p>
+      <p class="small">Deleting the account removes your records, switches off the model-router key, deletes CI keys, and deletes the sign-in.</p>
       <p><a class="danger" href="/account?confirm=delete">Delete this account</a></p>
     </details>`,
     "account",
   );
+}
+
+function renderCiKeys(keys, field, newKey) {
+  const rows = (Array.isArray(keys) ? keys : []).map((row) => {
+    const created = formatDay(String(row.createdAt || "").slice(0, 10));
+    const used = formatDay(String(row.lastUsedAt || "").slice(0, 10));
+    const when = used ? `Last used ${used}.` : "Not used yet.";
+    const made = created ? `Created ${created}.` : "";
+    return `<li><code>${esc(row.prefix)}</code> ${esc(`${made} ${when}`.trim())}
+      <form method="post" action="/account">${field}<input type="hidden" name="action" value="revoke-key"><button type="submit" name="value" value="${esc(row.id)}">Revoke</button></form></li>`;
+  });
+  const once = newKey
+    ? `<p><strong>Copy this key now. It is shown only once.</strong></p><p><input readonly style="width:100%;box-sizing:border-box" value="${esc(newKey)}" aria-label="CI key"></p>`
+    : "";
+  const create = rows.length >= ACCOUNT_KEY_LIMIT
+    ? `<p class="small">Revoke a key to make another.</p>`
+    : `<form method="post" action="/account">${field}<input type="hidden" name="action" value="create-key"><button type="submit">Create a key</button></form>`;
+  const list = rows.length ? `<ul>${rows.join("")}</ul>` : `<p class="small">No keys yet.</p>`;
+  return `<section class="setting" id="ci-keys">
+    <h2>CI key</h2>
+    <p class="small">A key lets a workflow ask Grill to review a pull request. Grill runs the judge and counts the review on this account. The full key is shown once. This key is not a sign-in.</p>
+    ${once}
+    ${list}
+    ${create}
+  </section>`;
 }
 
 function renderAccountDetails(account, extra) {
@@ -4406,7 +4483,7 @@ function renderDeleteAccountConfirm(field = "") {
     "Delete this account? · Grill",
     `<style>@media (max-width: 40rem){button,.button{width:100%;box-sizing:border-box;text-align:center}}</style>
     <h1>Delete this account?</h1>
-    <p>This removes your records, switches off the model-router key, and deletes the sign-in. This cannot be undone.</p>
+    <p>This removes your records, switches off the model-router key, deletes CI keys, and deletes the sign-in. This cannot be undone.</p>
     <form method="post" action="/account">
       ${field}
       <input type="hidden" name="action" value="delete-account">
@@ -4499,6 +4576,7 @@ async function deleteAccount(account, deps, sub) {
     const holder = await redis(deps, ["GET", personIndex(account.email)]);
     if (holder === account.id) await redis(deps, ["DEL", personIndex(account.email)]);
   }
+  await deleteReviewKeys(account, deps);
   await redis(deps, ["DEL", ownerCacheKey(sub)]);
   userCache.delete(sub);
   creditCache.delete(account.id);
@@ -5071,6 +5149,8 @@ function topupReturnNote(query, { checks = 0, owned = false, credited = false } 
 const ACCOUNT_NOTICES = {
   missed: "That did not go through. Try the button again.",
   origin: "That request did not come from this site. Try the button again.",
+  "keys-full": "This account already has the most keys it can hold. Revoke one to make another.",
+  "keys-unready": "Keys aren't ready on this server yet.",
 };
 
 const SAVED_NOTICES = {
@@ -5112,18 +5192,445 @@ function savedMatches(code, account, calendar) {
 }
 
 function savedAccountNotice(code, account, calendar, flashCode = "") {
+  if (code === "key-revoked") return "Saved. That key no longer works.";
   if (code === "calendar-link" && flashCode !== "calendar-link") return "";
   if (!savedMatches(code, account, calendar)) return "";
   return SAVED_NOTICES[code] || "";
 }
 
+async function listReviewKeys(account, deps) {
+  const hashes = (await redis(deps, ["SMEMBERS", reviewKeyIndex(account.id)])) || [];
+  const rows = [];
+  for (const hash of hashes) {
+    if (!/^[a-f0-9]{64}$/.test(String(hash))) continue;
+    const raw = await redis(deps, ["GET", reviewKeyRecord(hash)]);
+    if (typeof raw !== "string") {
+      await redis(deps, ["SREM", reviewKeyIndex(account.id), hash]);
+      continue;
+    }
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+    if (!acceptStoredHash(hash, parsed?.hash) || parsed?.accountId !== account.id) continue;
+    const pub = reviewKeyPublic(parsed);
+    if (pub) rows.push(pub);
+  }
+  rows.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  return rows;
+}
+
+async function createReviewKey(account, deps) {
+  const pepper = accountKeyPepper(deps.env);
+  if (!pepper) return { ok: false, reason: "unready" };
+  const lock = reviewKeyLock(account.id);
+  const won = await redis(deps, ["SET", lock, "1", "NX", "EX", "15"]);
+  if (won !== "OK") return { ok: false, reason: "busy" };
+  try {
+    const existing = (await redis(deps, ["SMEMBERS", reviewKeyIndex(account.id)])) || [];
+    let live = 0;
+    for (const hash of existing) {
+      const raw = await redis(deps, ["GET", reviewKeyRecord(hash)]);
+      if (typeof raw === "string") live += 1;
+      else await redis(deps, ["SREM", reviewKeyIndex(account.id), hash]);
+    }
+    if (live >= ACCOUNT_KEY_LIMIT) return { ok: false, reason: "full" };
+    const minted = mintAccountKey();
+    const hash = hashAccountKey(minted.key, pepper);
+    const now = new Date(typeof deps.now === "number" ? deps.now : Date.now()).toISOString();
+    const row = { id: minted.id, accountId: account.id, prefix: minted.prefix, hash, createdAt: now, lastUsedAt: "" };
+    const wrote = await redis(deps, ["SET", reviewKeyRecord(hash), JSON.stringify(row), "NX"]);
+    if (wrote !== "OK") return { ok: false, reason: "busy" };
+    try {
+      await redis(deps, ["SADD", reviewKeyIndex(account.id), hash]);
+    } catch (error) {
+      await redis(deps, ["DEL", reviewKeyRecord(hash)]);
+      throw error;
+    }
+    return { ok: true, key: minted.key };
+  } finally {
+    await redis(deps, ["DEL", lock]);
+  }
+}
+
+async function revokeReviewKey(account, deps, id) {
+  if (!/^[a-f0-9]{16}$/.test(String(id || ""))) return false;
+  const hashes = (await redis(deps, ["SMEMBERS", reviewKeyIndex(account.id)])) || [];
+  let removed = false;
+  for (const hash of hashes) {
+    const raw = await redis(deps, ["GET", reviewKeyRecord(hash)]);
+    let parsed = null;
+    try {
+      parsed = typeof raw === "string" ? JSON.parse(raw) : null;
+    } catch {
+      parsed = null;
+    }
+    if (parsed?.id !== id) continue;
+    await redis(deps, ["DEL", reviewKeyRecord(hash)]);
+    await redis(deps, ["SREM", reviewKeyIndex(account.id), hash]);
+    removed = true;
+  }
+  return removed;
+}
+
+async function deleteReviewKeys(account, deps) {
+  const hashes = (await redis(deps, ["SMEMBERS", reviewKeyIndex(account.id)])) || [];
+  for (const hash of hashes) await redis(deps, ["DEL", reviewKeyRecord(String(hash))]);
+  await redis(deps, ["DEL", reviewKeyIndex(account.id)]);
+  await redis(deps, ["DEL", reviewKeyLock(account.id)]);
+}
+
+async function accountFromReviewKey(token, deps) {
+  const pepper = accountKeyPepper(deps.env);
+  const hash = pepper ? hashAccountKey(token, pepper) : "";
+  const raw = hash ? await redis(deps, ["GET", reviewKeyRecord(hash)]) : null;
+  let parsed = null;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  const matches = acceptStoredHash(hash, parsed?.hash);
+  if (!pepper) return { error: "unready" };
+  if (!matches || !parsed?.accountId) return { error: "bad" };
+  const account = await loadAccount(parsed.accountId, deps);
+  if (!account) return { error: "bad" };
+  const now = new Date(typeof deps.now === "number" ? deps.now : Date.now()).toISOString();
+  // One script: write last-used only if the record and the list membership are still there.
+  // A revoke between the read above and this script does not bring the key back.
+  const touched = await redis(deps, [
+    "EVAL",
+    TOUCH_REVIEW_KEY_SCRIPT,
+    "2",
+    reviewKeyRecord(hash),
+    reviewKeyIndex(account.id),
+    hash,
+    now,
+  ]);
+  if (typeof touched !== "string" || !touched) return { error: "bad" };
+  return { account };
+}
+
+const REVIEW_LIMIT_TEXT = "This account is over its limit. Nothing was sent.";
+const REVIEW_BUSY_TEXT = "Grill is busy on this account. Try again in a minute.";
+
+function reviewJson(status, body) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex",
+    },
+  });
+}
+
+function scrubReview(value) {
+  if (typeof value === "string") return stripSecrets(value).text;
+  if (Array.isArray(value)) return value.map(scrubReview);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key] = scrubReview(item);
+    return out;
+  }
+  return value;
+}
+
+async function reviewAllowance(account, deps) {
+  const open = { text: "", dayLimit: DAILY_GRILL_LIMIT, monthLimit: 0 };
+  if (account.creditBlocked === "email") return { ...open, text: "This account can't run a review right now." };
+  const refilled = await refillPrepaid(account, deps);
+  if (refilled === "failed") return { ...open, text: "A payment didn't go through, so this review didn't run." };
+  if (await capReached(account, deps)) return { ...open, text: REVIEW_LIMIT_TEXT };
+  const credit = await creditOf(account, deps);
+  if (credit.out) {
+    const topup = topupsEnabled(deps.env) ? await readTopup(account, deps) : {};
+    if (!(topupsEnabled(deps.env) && topup.checks > 0)) return { ...open, text: REVIEW_LIMIT_TEXT };
+  }
+  const running = Number(await redis(deps, ["SCARD", runningKey(account.id)])) || 0;
+  if (running >= RUNNING_JOB_LIMIT) return { ...open, text: REVIEW_BUSY_TEXT };
+  const used = await dailyChecksUsed(account, deps);
+  const email = account.human || account.email || "";
+  const lookup = (address) => lookupActivePro(address, (args) => redis(deps, args));
+  const monthlySoFar = await readMonthlyChecks(account, deps);
+  const paid = Boolean(await lookup(email));
+  if (monthlySoFar >= MONTHLY_CHECK_ALLOWANCE && paid) return { ...open, text: REVIEW_LIMIT_TEXT, monthLimit: MONTHLY_CHECK_ALLOWANCE };
+  const decision = await resolveDailyLimit({ used, email, env: deps.env, lookup });
+  if (used >= DAILY_GRILL_LIMIT && decision.limit <= DAILY_GRILL_LIMIT && topupsEnabled(deps.env)) {
+    const topup = await readTopup(account, deps);
+    if (topup.checks > 0 || topup.budgetMicros > 0) decision.limit = proDailyLimit(deps.env);
+  }
+  const monthLimit = paid ? MONTHLY_CHECK_ALLOWANCE : 0;
+  if (used >= decision.limit) return { ...open, text: REVIEW_LIMIT_TEXT, dayLimit: decision.limit, monthLimit };
+  return { text: "", dayLimit: decision.limit, monthLimit };
+}
+
+async function recordReviewSpend(account, deps, parsed, runId, { checksReserved = false, chargeMicros = null } = {}) {
+  const cost = Number(parsed?.costUsd) || 0;
+  const model = typeof parsed?.servedModel === "string" ? parsed.servedModel : "";
+  const done = completedGrill(parsed);
+  const row = { at: new Date().toISOString(), costUsd: cost, model };
+  if (done) row.done = true;
+  const spendRows = Number(await redis(deps, ["RPUSH", spendLogKey(account.id), JSON.stringify(row)])) || 0;
+  await redis(deps, ["LTRIM", spendLogKey(account.id), String(-SPEND_LOG_MAX), "-1"]);
+  const split = await countSpend(account, deps, cost, { completed: done, chargeMicros });
+  if (done) {
+    await countCompletedCheck(account, deps, runId, { sourceApp: "", spendRows, checksReserved });
+    if (split.checks > 0) await consumeTopupChecks(account, deps, split.checks);
+  }
+}
+
+const REVIEW_AUTH_FAILS_PER_MINUTE = 60;
+const REVIEW_DAY_TTL = 2 * 24 * 60 * 60;
+
+function firstAddress(header) {
+  const first = String(header || "").split(",")[0].trim();
+  return first ? first.slice(0, 80) : "";
+}
+
+/** Vercel's own forwarded header, then the usual proxy headers. Empty when none of them name an address. */
+function clientAddress(request) {
+  return (
+    firstAddress(request.headers.get("x-vercel-forwarded-for")) ||
+    firstAddress(request.headers.get("x-forwarded-for")) ||
+    firstAddress(request.headers.get("x-real-ip"))
+  );
+}
+
+function reviewFailKey(address, deps) {
+  const pepper = accountKeyPepper(deps.env) || String(deps.env.GRILL_RECORD_KEY || "grill-review-fail");
+  const hash = createHmac("sha256", pepper).update(address).digest("hex").slice(0, 32);
+  const minute = Math.floor(nowOf(deps) / 60000);
+  return `grill:hosted:reviewfail:${minute}:${hash}`;
+}
+
+async function reviewAuthBlocked(request, deps) {
+  const address = clientAddress(request);
+  // No shared bucket. A missing address must not let one caller lock everyone out.
+  if (!address) return false;
+  const n = Number(await redis(deps, ["GET", reviewFailKey(address, deps)])) || 0;
+  return n >= REVIEW_AUTH_FAILS_PER_MINUTE;
+}
+
+async function noteReviewAuthFail(request, deps) {
+  const address = clientAddress(request);
+  if (!address) return false;
+  const key = reviewFailKey(address, deps);
+  const n = Number(await redis(deps, ["INCR", key])) || 0;
+  await redis(deps, ["EXPIRE", key, "120"]);
+  return n > REVIEW_AUTH_FAILS_PER_MINUTE;
+}
+
+function reviewUrlHasKey(url) {
+  const raw = String(url || "");
+  const looks = (value) => /grill_/i.test(value);
+  if (looks(raw)) return true;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  if (looks(decoded)) return true;
+  try {
+    return looks(decodeURIComponent(decoded));
+  } catch {
+    return false;
+  }
+}
+
+function reviewCheckKeys(account, deps) {
+  const now = typeof deps.now === "number" ? deps.now : Date.now();
+  return {
+    day: dailyCheckKey(account.id, isoDay(now)),
+    month: monthlyCheckKey(account.id, isoMonth(now)),
+  };
+}
+
+async function reserveReviewSlots(account, deps, jobId, dayLimit, monthLimit) {
+  const runningName = runningKey(account.id);
+  const running = await redis(deps, [
+    "EVAL",
+    RESERVE_RUNNING_SCRIPT,
+    "1",
+    runningName,
+    String(RUNNING_JOB_LIMIT),
+    jobId,
+    String(JOB_TTL_SECONDS),
+  ]);
+  if (Number(running) !== 1) return { status: "busy", keys: null };
+  const keys = reviewCheckKeys(account, deps);
+  try {
+    const checks = await redis(deps, [
+      "EVAL",
+      RESERVE_CHECKS_SCRIPT,
+      "2",
+      keys.day,
+      keys.month,
+      String(dayLimit),
+      String(monthLimit),
+      String(REVIEW_DAY_TTL),
+      String(CAP_COUNTER_TTL_SECONDS),
+    ]);
+    if (Number(checks) !== 1) {
+      await redis(deps, ["SREM", runningName, jobId]);
+      return { status: "limit", keys: null };
+    }
+    return { status: "", keys };
+  } catch (error) {
+    await redis(deps, ["SREM", runningName, jobId]);
+    throw error;
+  }
+}
+
+async function releaseReviewChecks(keys, deps) {
+  await redis(deps, ["EVAL", RELEASE_CHECKS_SCRIPT, "2", keys.day, keys.month]);
+}
+
+/**
+ * POST /api/review. A Grill account key, not a sign-in token.
+ * The judge is the same unpinned call a hosted grill makes. The write-up is not stored.
+ */
+export async function handleReview(request, deps) {
+  const id = requestId();
+  deps = { ...deps, requestId: id, origin: publicOrigin(request) };
+  if (!hostedEnabled(deps.env)) return notFound();
+  if (request.method !== "POST") {
+    return new Response("That request isn't supported.", {
+      status: 405,
+      headers: { Allow: "POST", "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+  if (reviewUrlHasKey(request.url)) return reviewJson(400, { error: "Send the key in the Authorization header." });
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > REVIEW_BODY_MAX) return reviewJson(413, { error: "That request is too big. Nothing was sent." });
+  try {
+    if (await reviewAuthBlocked(request, deps)) return reviewJson(429, { error: "Too many tries. Wait a minute." });
+    const token = bearerAccountKey(request.headers.get("authorization"));
+    if (!token) {
+      if (await noteReviewAuthFail(request, deps)) return reviewJson(429, { error: "Too many tries. Wait a minute." });
+      return reviewJson(401, { error: "That key didn't work." });
+    }
+    const who = await accountFromReviewKey(token, deps);
+    if (who.error === "unready") return reviewJson(503, { error: "Grill can't check keys right now." });
+    if (!who.account) {
+      if (await noteReviewAuthFail(request, deps)) return reviewJson(429, { error: "Too many tries. Wait a minute." });
+      return reviewJson(401, { error: "That key didn't work." });
+    }
+    const account = who.account;
+    const raw = await readRawBody(request);
+    if (Buffer.byteLength(raw) > REVIEW_BODY_MAX) return reviewJson(413, { error: "That request is too big. Nothing was sent." });
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return reviewJson(400, { error: "Grill couldn't read that request." });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reviewJson(400, { error: "Grill couldn't read that request." });
+    await countActive(account, deps);
+    const allowance = await reviewAllowance(account, deps);
+    if (allowance.text) {
+      logHosted(id, "review-limit");
+      return reviewJson(429, { error: allowance.text });
+    }
+    const subject = typeof body.subject === "string" ? body.subject : "";
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    if (!subject.trim()) return reviewJson(400, { error: "There's no write-up to review." });
+    if (subject.length > MAX_SUBJECT_CHARS || question.length > MAX_QUESTION_CHARS) {
+      return reviewJson(413, { error: "That request is too big. Nothing was sent." });
+    }
+    const subjectClean = stripSecrets(subject);
+    const questionClean = stripSecrets(question);
+    if (subjectClean.secrets.length || questionClean.secrets.length) {
+      return reviewJson(400, { error: "This write-up seems to contain a password, key or token, so Grill didn't send it." });
+    }
+    const author = authorForJudge({ explicit: typeof body.author === "string" ? body.author : "" });
+    if (author.error) return reviewJson(400, { error: "The author company was not recognized. Nothing was sent." });
+    const apiKey = openSecret(account.keyCipher, deps.env, "GRILL_KEY_ENCRYPTION_KEY");
+    if (!apiKey) {
+      logHosted(id, "key-open");
+      return reviewJson(503, { error: "Grill couldn't run the judge just now." });
+    }
+    const credential = newJobCredential();
+    const runId = await claimRun(account, subjectClean.text, credential.id, deps);
+    const slot = await reserveReviewSlots(account, deps, credential.id, allowance.dayLimit, allowance.monthLimit);
+    if (slot.status === "busy") return reviewJson(429, { error: REVIEW_BUSY_TEXT });
+    if (slot.status) return reviewJson(429, { error: REVIEW_LIMIT_TEXT });
+    const reserved = slot.keys;
+    let settled = false;
+    let released = false;
+    const releaseOnce = async () => {
+      if (released) return;
+      released = true;
+      await releaseReviewChecks(reserved, deps);
+    };
+    try {
+      // A typical cost is counted before the judge, so a burst cannot all slip under the cap.
+      await countSpend(account, deps, TYPICAL_GRILL_USD, { completed: false });
+      await countOutsideGrillCall(account, deps);
+      const job = startJudge({
+        subject: subjectClean.text,
+        question: questionClean.text,
+        author: author.author,
+        check: false,
+        apiKey,
+        deps,
+      });
+      const outcome = await job.promise;
+      const parsed = outcome?.parsed;
+      if (!outcome || outcome.code !== 0 || !parsed) {
+        logHosted(id, `judge-exit ${outcome?.code ?? "none"}`);
+        await releaseOnce();
+        settled = true;
+        return reviewJson(502, { error: "The judge didn't send back a verdict." });
+      }
+      // The reserved check stays, including when the verdict is not one Grill recognises.
+      const actual = toMicros(chargeableUsd(parsed.costUsd));
+      const extra = Math.max(0, actual - toMicros(TYPICAL_GRILL_USD));
+      await recordReviewSpend(account, deps, parsed, runId, { checksReserved: true, chargeMicros: extra });
+      settled = true;
+      return reviewJson(200, scrubReview({
+        verdict: typeof parsed.verdict === "string" ? parsed.verdict : "",
+        verdictReason: typeof parsed.verdictReason === "string" ? parsed.verdictReason : "",
+        challenges: Array.isArray(parsed.challenges) ? parsed.challenges : [],
+        servedModel: typeof parsed.servedModel === "string" ? parsed.servedModel : "",
+        costUsd: typeof parsed.costUsd === "number" ? parsed.costUsd : null,
+        degraded: Array.isArray(parsed.degraded) ? parsed.degraded : [],
+        decorrelated: parsed.decorrelated === true,
+        declaredAuthor: typeof parsed.declaredAuthor === "string" ? parsed.declaredAuthor : "",
+        ms: Number(outcome.ms) || 0,
+      }));
+    } finally {
+      if (!settled) await releaseOnce().catch(() => {});
+      await redis(deps, ["SREM", runningKey(account.id), credential.id]);
+    }
+  } catch (error) {
+    const code = error instanceof Coded ? error.code : "";
+    if (code) logHosted(id, code);
+    else logHosted(id, `error ${describeError(error)}`);
+    return reviewJson(503, { error: "Grill couldn't run the judge just now." });
+  }
+}
+
 export async function handleAccount(request, deps) {
+  const response = await accountPage(request, deps);
+  if (response?.headers?.get?.("x-grill-keep-newkey") === "1") {
+    response.headers.delete("x-grill-keep-newkey");
+    return response;
+  }
+  if (response?.headers?.append) response.headers.append("Set-Cookie", newKeyCookieHeader("", 0));
+  return response;
+}
+
+async function accountPage(request, deps) {
   const id = requestId();
   deps = { ...deps, requestId: id, origin: publicOrigin(request) };
   if (!hostedEnabled(deps.env)) return notFound();
   if (request.method === "DELETE") return methodNotAllowed();
   if (request.method === "GET" && pageUrl(request).searchParams.get("deleted") === "1") {
-    return html(200, terminal("Account deleted · Grill", "<h1>Your Grill account is deleted.</h1><p>The records and the model-router key are gone.</p>"));
+    return html(200, terminal("Account deleted · Grill", "<h1>Your Grill account is deleted.</h1><p>The records, the model-router key and the CI keys are gone.</p>"));
   }
   const unsubscribe = pageUrl(request).searchParams.get("unsubscribe") || "";
   if (unsubscribe && (request.method === "GET" || request.method === "POST")) {
@@ -5227,6 +5734,20 @@ export async function handleAccount(request, deps) {
         }
         return done(back);
       }
+      if (action === "create-key") {
+        const made = await createReviewKey(session.account, deps);
+        if (!made.ok && made.reason === "full") return done(`${back}?notice=keys-full`);
+        if (!made.ok && made.reason === "unready") return done(`${back}?notice=keys-unready`);
+        if (!made.ok) return missed();
+        const response = done(back, [newKeyCookieHeader(packNewKey(session.account.id, made.key))]);
+        response.headers.set("x-grill-keep-newkey", "1");
+        return response;
+      }
+      if (action === "revoke-key") {
+        const removed = await revokeReviewKey(session.account, deps, form.get("value") || "");
+        if (!removed) return missed();
+        return done(`${back}?saved=key-revoked`);
+      }
       if (action === "topup") {
         if (!topupsEnabled(deps.env)) return done(`${back}?topup=unready`);
         try {
@@ -5288,8 +5809,10 @@ export async function handleAccount(request, deps) {
     const status = notice || saved || keptCard || topupNote;
     const freeRemaining = await freeChecksRemaining(session.account, deps);
     const low = checksNotice({ topups: Boolean(topup), freeRemaining, prepaid: topup?.checks ?? 0 });
+    const ciKeys = await listReviewKeys(session.account, deps);
+    const newKey = readNewKey(request, session.account.id);
     return rememberPage(
-      htmlPage(renderAccount(session.account, credit, { calendar, freshUrl: flashed, env: deps.env, founding, topup, field, status, low, freeRemaining }), { clearFlash: Boolean(flashed), clearSaved: savedFlash === "calendar-link" }),
+      htmlPage(renderAccount(session.account, credit, { calendar, freshUrl: flashed, env: deps.env, founding, topup, field, status, low, freeRemaining, ciKeys, newKey }), { clearFlash: Boolean(flashed), clearSaved: savedFlash === "calendar-link" }),
       session.sub,
       deps,
     );

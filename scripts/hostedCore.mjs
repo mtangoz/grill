@@ -8,6 +8,12 @@ import { CHALLENGE_KINDS, CLOSING_ASK, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
 import { FEEDBACK_KEEP_DAYS, FEEDBACK_POINTER } from "./feedbackCore.mjs";
 import { QUICK_PICKS, internalEmails } from "./outsideLoopCore.mjs";
+import {
+  RELEASE_CHECKS_SCRIPT,
+  RESERVE_CHECKS_SCRIPT,
+  RESERVE_RUNNING_SCRIPT,
+  TOUCH_REVIEW_KEY_SCRIPT,
+} from "./accountKeyCore.mjs";
 
 export { SCOPE_GUARD };
 
@@ -2212,23 +2218,90 @@ export function createMemoryRedis() {
       if (key) live(key);
       switch (op) {
         case "EVAL": {
-          // Only the one script Grill sends. Anything else is a test bug, not a silent no-op.
-          if (args[1] !== COUNT_ONCE_SCRIPT || String(args[2]) !== "3") throw new Error("memory redis: unsupported EVAL script");
-          const [mark, counter, owner] = [String(args[3]), String(args[4]), String(args[5])];
-          live(mark);
-          live(counter);
-          live(owner);
-          // Mirrors the script step by step: EXISTS the account, EXISTS the mark, INCR (which errors
-          // on a counter that is not an integer, as Redis does, before anything is written), then
-          // SET the mark.
-          if (!strings.has(owner)) return 0;
-          if (strings.has(mark)) return 0;
-          const was = strings.has(counter) ? strings.get(counter) : "0";
-          if (!/^-?\d+$/.test(was)) throw new Error("ERR value is not an integer or out of range");
-          const next = Number(was) + 1;
-          strings.set(counter, String(next));
-          strings.set(mark, "1");
-          return next;
+          const script = args[1];
+          const nkeys = String(args[2]);
+          if (script === COUNT_ONCE_SCRIPT && nkeys === "3") {
+            const [mark, counter, owner] = [String(args[3]), String(args[4]), String(args[5])];
+            live(mark);
+            live(counter);
+            live(owner);
+            // Mirrors the script step by step: EXISTS the account, EXISTS the mark, INCR (which errors
+            // on a counter that is not an integer, as Redis does, before anything is written), then
+            // SET the mark.
+            if (!strings.has(owner)) return 0;
+            if (strings.has(mark)) return 0;
+            const was = strings.has(counter) ? strings.get(counter) : "0";
+            if (!/^-?\d+$/.test(was)) throw new Error("ERR value is not an integer or out of range");
+            const next = Number(was) + 1;
+            strings.set(counter, String(next));
+            strings.set(mark, "1");
+            return next;
+          }
+          if (script === TOUCH_REVIEW_KEY_SCRIPT && nkeys === "2") {
+            const recordKey = String(args[3]);
+            const indexKey = String(args[4]);
+            const hash = String(args[5]);
+            const lastUsed = String(args[6]);
+            live(recordKey);
+            live(indexKey);
+            if (!strings.has(recordKey)) return 0;
+            if (!sets.get(indexKey)?.has(hash)) return 0;
+            let row;
+            try {
+              row = JSON.parse(strings.get(recordKey));
+            } catch {
+              return 0;
+            }
+            if (!row || row.hash !== hash) return 0;
+            row.lastUsedAt = lastUsed;
+            const encoded = JSON.stringify(row);
+            strings.set(recordKey, encoded);
+            return encoded;
+          }
+          if (script === RESERVE_RUNNING_SCRIPT && nkeys === "1") {
+            const runningKey = String(args[3]);
+            const limit = Number(args[4]);
+            const jobId = String(args[5]);
+            const ttl = Number(args[6]);
+            live(runningKey);
+            if ((sets.get(runningKey)?.size || 0) >= limit) return 0;
+            const set = sets.get(runningKey) || new Set();
+            set.add(jobId);
+            sets.set(runningKey, set);
+            if (Number.isFinite(ttl) && ttl > 0) expiry.set(runningKey, Date.now() + ttl * 1000);
+            return 1;
+          }
+          if (script === RESERVE_CHECKS_SCRIPT && nkeys === "2") {
+            const dayKey = String(args[3]);
+            const monthKey = String(args[4]);
+            const dayLimit = Number(args[5]);
+            const monthLimit = Number(args[6]);
+            const dayTtl = Number(args[7]);
+            const monthTtl = Number(args[8]);
+            live(dayKey);
+            live(monthKey);
+            const day = Number(strings.get(dayKey) || 0);
+            const month = Number(strings.get(monthKey) || 0);
+            if (day >= dayLimit) return 0;
+            if (monthLimit > 0 && month >= monthLimit) return 0;
+            strings.set(dayKey, String(day + 1));
+            strings.set(monthKey, String(month + 1));
+            if (dayTtl > 0) expiry.set(dayKey, Date.now() + dayTtl * 1000);
+            if (monthTtl > 0) expiry.set(monthKey, Date.now() + monthTtl * 1000);
+            return 1;
+          }
+          if (script === RELEASE_CHECKS_SCRIPT && nkeys === "2") {
+            const dayKey = String(args[3]);
+            const monthKey = String(args[4]);
+            live(dayKey);
+            live(monthKey);
+            const day = Number(strings.get(dayKey) || 0);
+            const month = Number(strings.get(monthKey) || 0);
+            if (day > 0) strings.set(dayKey, String(day - 1));
+            if (month > 0) strings.set(monthKey, String(month - 1));
+            return 1;
+          }
+          throw new Error("memory redis: unsupported EVAL script");
         }
         case "GET":
           return strings.has(key) ? strings.get(key) : null;

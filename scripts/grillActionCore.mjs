@@ -3,6 +3,7 @@
 // The write-up, the risk classes, the judge plan, and the comment body come from
 // the existing Grill CI modules. This file only decides whether to skip, comment, or judge.
 
+import { accountKeyShape } from "./accountKeyCore.mjs";
 import { classify } from "./automergeCore.mjs";
 import {
   GRILL_CI_JUDGE_MODEL,
@@ -21,6 +22,7 @@ export const JUDGE_ENV_REMOVED = Object.freeze([
   "JUDGE_CHECK",
   "JUDGE_MODEL",
   "GRILL_API_KEY",
+  "GRILL_KEY",
   "GRILL_ACCOUNT_KEY",
   "GRILL_CI_OPENROUTER_KEY",
   "GRILL_JUDGE_COMMIT",
@@ -34,14 +36,11 @@ export const JUDGE_ENV_REMOVED = Object.freeze([
 /** A path that is not a key file, so the judge cannot fall through to a key on the runner. */
 export const NO_KEY_FILE = "/grill-action-does-not-read-a-key-file";
 
-/**
- * Hosted grillyour.ai does not accept a stored account key.
- * POST /mcp returns 401 unless the bearer token is a short-lived Clerk OAuth token.
- * POST /judge with no browser session redirects to sign-in.
- * There is no machine route that runs a grill and counts it on an account.
- * The account page holds the model-router key on the server and does not show it.
- */
-export const HOSTED_ACCOUNT_KEY_SUPPORTED = false;
+/** A Grill account key can call POST /api/review. It is not an MCP sign-in token. */
+export const HOSTED_ACCOUNT_KEY_SUPPORTED = true;
+
+/** The machine route. The key goes in the Authorization header, never in this URL. */
+export const REVIEW_ENDPOINT = "https://grillyour.ai/api/review";
 
 function usable(raw) {
   const value = typeof raw === "string" ? raw.trim() : "";
@@ -59,15 +58,39 @@ function skip(reason) {
 
 /**
  * Which credential can run the judge from CI.
- * An OpenRouter key is the only mode that works. A Grill account key is recognized
- * so it is not sent anywhere, and it is not treated as an OpenRouter key.
+ * A Grill account key is the default. An OpenRouter key is the fallback when no Grill key is set.
+ * A Grill key is never sent to OpenRouter, and an OpenRouter key is never sent as a Grill key.
  */
 export function resolveAuth(env = {}) {
-  const openrouter = usable(env.OPENROUTER_API_KEY) || usable(env.GRILL_API_KEY);
-  const account = usable(env.GRILL_ACCOUNT_KEY);
-  if (openrouter) return { mode: "openrouter", key: openrouter, ignoredAccountKey: Boolean(account) };
-  if (account) return { mode: "account-key-unsupported", ignoredAccountKey: false };
-  return { mode: "missing", ignoredAccountKey: false };
+  const grill = usable(env.GRILL_KEY) || usable(env.GRILL_ACCOUNT_KEY);
+  const openrouterRaw = usable(env.OPENROUTER_API_KEY) || usable(env.GRILL_API_KEY);
+  const openrouter = accountKeyShape(openrouterRaw) ? "" : openrouterRaw;
+  if (accountKeyShape(grill)) {
+    return { mode: "grill-key", key: grill, ignoredOpenRouter: Boolean(openrouter), ignoredAccountKey: false };
+  }
+  if (openrouter) return { mode: "openrouter", key: openrouter, ignoredOpenRouter: false, ignoredAccountKey: Boolean(grill) };
+  return { mode: "missing", ignoredOpenRouter: false, ignoredAccountKey: false };
+}
+
+/** The POST the action sends. The key is only in the Authorization header. */
+export function reviewRequest({ key, subject, question, author, endpoint = REVIEW_ENDPOINT } = {}) {
+  if (!accountKeyShape(key)) throw new Error("grill key is missing");
+  if (typeof endpoint !== "string" || !endpoint.startsWith("https://grillyour.ai/")) throw new Error("review endpoint is not Grill");
+  return {
+    url: endpoint,
+    init: {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        subject: typeof subject === "string" ? subject : "",
+        question: typeof question === "string" ? question : "",
+        author: typeof author === "string" ? author : "",
+      }),
+    },
+  };
 }
 
 /** Drafts and forks are not reviewed. The caller chooses which base branches trigger the workflow. */
@@ -136,17 +159,36 @@ export function missingKeyComment() {
   return localComment([
     GRILL_MARKER,
     "**Grill review is not configured.**",
-    "No OpenRouter API key was passed in `openrouter-key`, so the judge did not run. Add that input and the next push will review this pull request. This check stays green and does not block a merge.",
+    "No Grill key was passed in `grill-key`, so the judge did not run. Add that secret and the next push will review this pull request. An OpenRouter key in `openrouter-key` also works, when `grill-key` is empty. This check stays green and does not block a merge.",
   ]);
 }
 
-/** An account key was set and no OpenRouter key was. Nothing from the pull request is sent. */
-export function accountKeyUnsupportedComment() {
+/** The Grill key was not accepted. No head SHA, so a later push tries again. */
+export function rejectedKeyComment() {
   return localComment([
     GRILL_MARKER,
-    "**Grill review cannot use an account key from CI.**",
-    "The hosted API does not accept a stored account key. It only accepts a short-lived sign-in token, and there is no machine endpoint that counts a review on an account. Pass `openrouter-key` with your own OpenRouter API key. Nothing from this pull request was sent. This check stays green and does not block a merge.",
+    "**Grill review did not accept the key.**",
+    "The Grill key was not accepted, so the judge did not run. Check the key on the account page. Nothing was sent to the judge. This check stays green and does not block a merge.",
   ]);
+}
+
+/** The account is over a limit. The message is the server's sentence, already plain. */
+export function limitComment(message) {
+  const text = stripSecrets(typeof message === "string" ? message : "").text.replace(/\s+/g, " ").trim();
+  const line = text && text.length < 300 ? text : "This account is over its limit. Nothing was sent.";
+  return localComment([
+    GRILL_MARKER,
+    "**Grill review did not run.**",
+    `${line} This check stays green and does not block a merge.`,
+  ]);
+}
+
+/** Null when the body is a verdict. Otherwise the comment to post, with no key in it. */
+export function commentForReviewResponse({ status = 0, body = null } = {}) {
+  if (status === 200 && body && typeof body.verdict === "string" && body.verdict) return null;
+  if (status === 401) return rejectedKeyComment();
+  if (status === 429 || status === 402) return limitComment(body?.error);
+  return blockedComment("error");
 }
 
 /** The judge failed, or a secret-shaped string survived redaction. No head SHA, so a later run tries again. */
@@ -218,7 +260,6 @@ export function decideReview({
       "enormous",
     );
   }
-  if (authMode === "account-key-unsupported") return comment(accountKeyUnsupportedComment(), "account-key-unsupported");
-  if (authMode !== "openrouter") return comment(missingKeyComment(), "unconfigured");
+  if (authMode !== "openrouter" && authMode !== "grill-key") return comment(missingKeyComment(), "unconfigured");
   return { action: "judge", reason: "review", failJob: false, comment: null, tier: classified.tier, reasons };
 }

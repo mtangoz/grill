@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Advisory pull request review for any repository. Wraps Grill CI: the risk class,
 // the write-up, the judge plan, and the sticky comment come from the existing modules.
-// This file only talks to the GitHub API and to scripts/judge.mjs.
+// This file talks to the GitHub API. A Grill key calls POST /api/review.
+// An OpenRouter key, only when no Grill key is set, runs scripts/judge.mjs.
 // It does not check out the pull request branch, does not run that branch's code,
 // does not add labels, and does not fail the check.
 
@@ -15,14 +16,17 @@ import {
   advisoryResult,
   blockedComment,
   classifyForAction,
+  commentForReviewResponse,
   decideReview,
   judgeArgv,
   judgeChildEnv,
   resolveAuth,
+  reviewRequest,
   tierReasons,
 } from "../scripts/grillActionCore.mjs";
 import {
   GRILL_MARKER,
+  GRILL_QUESTION,
   actionableDegraded,
   buildWriteUp,
   companyCheck,
@@ -154,7 +158,42 @@ function post(repo, prNumber, comments, body, botLogin) {
   }
 }
 
-function main() {
+async function runHosted(subject, plan, key) {
+  const started = Date.now();
+  const req = reviewRequest({
+    key,
+    subject,
+    question: GRILL_QUESTION,
+    author: plan.authorArgs[1],
+  });
+  let res;
+  try {
+    res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(280_000) });
+  } catch (err) {
+    logError(err);
+    return { comment: blockedComment("error"), ms: Date.now() - started };
+  }
+  let raw = "";
+  try {
+    raw = await res.text();
+  } catch (err) {
+    logError(err);
+    return { comment: blockedComment("error"), ms: Date.now() - started };
+  }
+  if (Buffer.byteLength(raw) > 1_000_000) return { comment: blockedComment("error"), ms: Date.now() - started };
+  let body = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = null;
+  }
+  const ms = Date.now() - started;
+  const comment = commentForReviewResponse({ status: res.status, body });
+  if (comment) return { comment, ms };
+  return { judged: body, ms: Number(body.ms) || ms };
+}
+
+async function main() {
   const repo = process.env.REPO ?? "";
   const prNumber = process.env.PR_NUMBER ?? "";
   const sha = (process.env.HEAD_SHA ?? "").toLowerCase();
@@ -251,7 +290,10 @@ function main() {
   }
 
   if (auth.ignoredAccountKey) {
-    console.log("A Grill account key was set and ignored. CI cannot call the hosted API with it. Using the OpenRouter key.");
+    console.log("A Grill key was set and was not a Grill key, so it was not used. Using the OpenRouter key.");
+  }
+  if (auth.ignoredOpenRouter) {
+    console.log("An OpenRouter key was also set. The Grill key is used.");
   }
   const plan = judgePlan({ author: pr.author ?? "", body: pr.body ?? "", headRef: pr.headRef ?? "", config });
   const reasons = tierReasons(classified);
@@ -306,41 +348,49 @@ function main() {
     return;
   }
 
-  const dir = mkdtempSync(join(tmpdir(), "grill-action-"));
-  const subjectPath = join(dir, "subject.md");
-  let child;
-  let judgeStarted = 0;
+  let judged;
   let judgeMs = Number.NaN;
-  try {
-    writeFileSync(subjectPath, writeUp.text, { mode: 0o600 });
-    judgeStarted = Date.now();
-    child = runJudge(subjectPath, plan, auth.key);
-    judgeMs = Date.now() - judgeStarted;
-  } catch (err) {
-    logError(err);
-    post(repo, prNumber, comments, blockedComment("error"), botLogin);
-    return;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-
-  if (!child || child.status !== 0 || child.error) {
-    const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
-    console.error(detail.slice(0, 4000));
-    post(repo, prNumber, comments, blockedComment("error"), botLogin);
-    return;
+  if (auth.mode === "grill-key") {
+    const hosted = await runHosted(writeUp.text, plan, auth.key);
+    judgeMs = hosted.ms;
+    if (hosted.comment) {
+      post(repo, prNumber, comments, hosted.comment, botLogin);
+      console.log("Posted.");
+      return;
+    }
+    judged = hosted.judged;
+  } else {
+    const dir = mkdtempSync(join(tmpdir(), "grill-action-"));
+    const subjectPath = join(dir, "subject.md");
+    let child;
+    try {
+      writeFileSync(subjectPath, writeUp.text, { mode: 0o600 });
+      const judgeStarted = Date.now();
+      child = runJudge(subjectPath, plan, auth.key);
+      judgeMs = Date.now() - judgeStarted;
+    } catch (err) {
+      logError(err);
+      post(repo, prNumber, comments, blockedComment("error"), botLogin);
+      return;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    if (!child || child.status !== 0 || child.error) {
+      const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
+      console.error(detail.slice(0, 4000));
+      post(repo, prNumber, comments, blockedComment("error"), botLogin);
+      return;
+    }
+    try {
+      judged = parseJudge(child.stdout);
+    } catch (err) {
+      logError(err);
+      post(repo, prNumber, comments, blockedComment("error"), botLogin);
+      return;
+    }
   }
   if (headMoved(repo, prNumber, sha)) {
     console.log("Head moved while the judge ran. Dropping this result.");
-    return;
-  }
-
-  let judged;
-  try {
-    judged = parseJudge(child.stdout);
-  } catch (err) {
-    logError(err);
-    post(repo, prNumber, comments, blockedComment("error"), botLogin);
     return;
   }
 
@@ -386,10 +436,7 @@ function main() {
 
 const invoked = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
 if (invoked === import.meta.url) {
-  try {
-    main();
-  } catch (err) {
-    logError(err);
-  }
-  process.exit(0);
+  main()
+    .catch((err) => logError(err))
+    .then(() => process.exit(0));
 }
