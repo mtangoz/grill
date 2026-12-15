@@ -9,15 +9,19 @@ import { commentPlan, loadConfig } from "./automergeCore.mjs";
 import {
   HOSTED_ACCOUNT_KEY_SUPPORTED,
   NO_KEY_FILE,
-  accountKeyUnsupportedComment,
+  REVIEW_ENDPOINT,
   advisoryResult,
   blockedComment,
   classifyForAction,
+  commentForReviewResponse,
   decideReview,
   judgeArgv,
   judgeChildEnv,
+  limitComment,
   missingKeyComment,
+  rejectedKeyComment,
   resolveAuth,
+  reviewRequest,
 } from "./grillActionCore.mjs";
 import {
   GRILL_MARKER,
@@ -57,49 +61,86 @@ function review(overrides = {}) {
   });
 }
 
+const GRILL_KEY = `grill_${"a".repeat(43)}`;
+
 describe("auth from a CI runner", () => {
-  it("uses an OpenRouter key, and does not treat an account key as one", () => {
-    assert.equal(HOSTED_ACCOUNT_KEY_SUPPORTED, false);
+  it("uses a Grill key by default, and an OpenRouter key only when that is empty", () => {
+    assert.equal(HOSTED_ACCOUNT_KEY_SUPPORTED, true);
+    const grill = resolveAuth({ GRILL_KEY });
+    assert.equal(grill.mode, "grill-key");
+    assert.equal(grill.key, GRILL_KEY);
+    assert.equal(grill.ignoredOpenRouter, false);
+
+    const alias = resolveAuth({ GRILL_ACCOUNT_KEY: GRILL_KEY });
+    assert.equal(alias.mode, "grill-key");
+    assert.equal(alias.key, GRILL_KEY);
+
+    const both = resolveAuth({ GRILL_KEY, OPENROUTER_API_KEY: "router-key-for-test" });
+    assert.equal(both.mode, "grill-key");
+    assert.equal(both.key, GRILL_KEY);
+    assert.equal(both.ignoredOpenRouter, true);
+
     const openrouter = resolveAuth({ OPENROUTER_API_KEY: "router-key-for-test" });
     assert.equal(openrouter.mode, "openrouter");
     assert.equal(openrouter.key, "router-key-for-test");
     assert.equal(openrouter.ignoredAccountKey, false);
 
-    const alias = resolveAuth({ GRILL_API_KEY: "router-key-for-test" });
-    assert.equal(alias.mode, "openrouter");
-    assert.equal(alias.key, "router-key-for-test");
+    const routerAlias = resolveAuth({ GRILL_API_KEY: "router-key-for-test" });
+    assert.equal(routerAlias.mode, "openrouter");
+    assert.equal(routerAlias.key, "router-key-for-test");
 
-    const both = resolveAuth({
-      OPENROUTER_API_KEY: "router-key-for-test",
-      GRILL_ACCOUNT_KEY: "account-key-for-test",
-    });
-    assert.equal(both.mode, "openrouter");
-    assert.equal(both.key, "router-key-for-test");
-    assert.equal(both.ignoredAccountKey, true);
+    const badGrill = resolveAuth({ GRILL_KEY: "not-a-grill-key", OPENROUTER_API_KEY: "router-key-for-test" });
+    assert.equal(badGrill.mode, "openrouter");
+    assert.equal(badGrill.ignoredAccountKey, true);
 
-    const account = resolveAuth({ GRILL_ACCOUNT_KEY: "account-key-for-test" });
-    assert.equal(account.mode, "account-key-unsupported");
-    assert.equal(Object.hasOwn(account, "key"), false);
+    const grillAsRouter = resolveAuth({ OPENROUTER_API_KEY: GRILL_KEY });
+    assert.equal(grillAsRouter.mode, "missing");
 
     assert.equal(resolveAuth({ OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}" }).mode, "missing");
-    assert.equal(resolveAuth({ OPENROUTER_API_KEY: "has a space" }).mode, "missing");
+    assert.equal(resolveAuth({ GRILL_KEY: "has a space" }).mode, "missing");
     assert.equal(resolveAuth({}).mode, "missing");
   });
 
-  it("posts a local comment for a missing key or an account key, and includes no secret", () => {
+  it("builds a review call that keeps the key out of the URL and the body", () => {
+    const call = reviewRequest({
+      key: GRILL_KEY,
+      subject: "Ship it.",
+      question: GRILL_QUESTION,
+      author: "openai",
+    });
+    assert.equal(call.url, REVIEW_ENDPOINT);
+    assert.equal(call.url.includes(GRILL_KEY), false);
+    assert.equal(call.init.headers.Authorization, `Bearer ${GRILL_KEY}`);
+    const body = JSON.parse(call.init.body);
+    assert.equal(body.subject, "Ship it.");
+    assert.equal(body.author, "openai");
+    assert.equal(call.init.body.includes(GRILL_KEY), false);
+    assert.throws(() => reviewRequest({ key: "nope", subject: "x" }), /grill key is missing/);
+    assert.throws(() => reviewRequest({ key: GRILL_KEY, endpoint: "https://evil.example/api/review" }), /not Grill/);
+  });
+
+  it("posts a local comment for a missing key, a rejected key, or a limit, and includes no secret", () => {
     const missing = missingKeyComment();
     assert.ok(missing.startsWith(GRILL_MARKER));
+    assert.match(missing, /grill-key/);
     assert.match(missing, /openrouter-key/);
+    assert.ok(missing.indexOf("grill-key") < missing.indexOf("openrouter-key"));
     assert.match(missing, /does not block a merge/);
     assert.doesNotMatch(missing, /grill-ci-sha/);
-    assert.equal(missing.includes("account-key-for-test"), false);
+    assert.equal(missing.includes(GRILL_KEY), false);
 
-    const unsupported = accountKeyUnsupportedComment();
-    assert.ok(unsupported.startsWith(GRILL_MARKER));
-    assert.match(unsupported, /Nothing from this pull request was sent/);
-    assert.match(unsupported, /does not block a merge/);
-    assert.doesNotMatch(unsupported, /grill-ci-sha/);
-    assert.equal(unsupported.includes("account-key-for-test"), false);
+    const rejected = rejectedKeyComment();
+    assert.match(rejected, /not accepted/);
+    assert.match(rejected, /Nothing was sent to the judge/);
+    assert.doesNotMatch(rejected, /grill-ci-sha/);
+    assert.equal(commentForReviewResponse({ status: 401, body: { error: GRILL_KEY } }).includes(GRILL_KEY), false);
+
+    const limited = limitComment("This account is over its limit. Nothing was sent.");
+    assert.match(limited, /over its limit/);
+    assert.doesNotMatch(limited, /grill-ci-sha/);
+    assert.equal(commentForReviewResponse({ status: 429, body: { error: "This account is over its limit. Nothing was sent." } }), limited);
+    assert.equal(commentForReviewResponse({ status: 200, body: { verdict: "weak" } }), null);
+    assert.match(commentForReviewResponse({ status: 500, body: {} }), /could not finish/);
 
     const secrets = blockedComment("secrets");
     assert.match(secrets, /nothing was sent to the judge/i);
@@ -231,10 +272,9 @@ describe("what the runner is allowed to do", () => {
     assert.equal(missing.reason, "unconfigured");
     assert.equal(missing.comment.includes("package.json"), false);
 
-    const account = review({ authMode: "account-key-unsupported" });
-    assert.equal(account.action, "comment");
-    assert.equal(account.reason, "account-key-unsupported");
-    assert.match(account.comment, /Nothing from this pull request was sent/);
+    const account = review({ authMode: "grill-key" });
+    assert.equal(account.action, "judge");
+    assert.equal(account.failJob, false);
 
     const huge = review({
       classified: classifyForAction({
@@ -284,6 +324,7 @@ describe("what the runner is allowed to do", () => {
       JUDGE_FIXTURE: "/tmp/fixture.json",
       GRILL_JUDGE_COMMIT: "1",
       GRILL_API_KEY: "other-key",
+      GRILL_KEY,
       GRILL_ACCOUNT_KEY: "account-key-for-test",
       GH_TOKEN: "token-for-test",
       OPENROUTER_API_KEY: "should-be-replaced",
@@ -292,7 +333,7 @@ describe("what the runner is allowed to do", () => {
     assert.equal(env.OPENROUTER_API_KEY, "router-key-for-test");
     assert.equal(env.GRILL_KEY_FILE, NO_KEY_FILE);
     assert.equal(env.JUDGE_TIMEOUT_MS, "480000");
-    for (const name of ["JUDGE_CHECK", "JUDGE_FIXTURE", "GRILL_JUDGE_COMMIT", "GRILL_API_KEY", "GRILL_ACCOUNT_KEY", "GH_TOKEN"]) {
+    for (const name of ["JUDGE_CHECK", "JUDGE_FIXTURE", "GRILL_JUDGE_COMMIT", "GRILL_API_KEY", "GRILL_KEY", "GRILL_ACCOUNT_KEY", "GH_TOKEN"]) {
       assert.equal(name in env, false, name);
     }
 
@@ -343,7 +384,9 @@ describe("the action folder", () => {
 
   it("wraps the existing review, posts one comment, and does not fail the check", () => {
     assert.match(action, /using: composite/);
+    assert.match(action, /grill-key/);
     assert.match(action, /openrouter-key/);
+    assert.ok(action.indexOf("grill-key") < action.indexOf("openrouter-key"));
     assert.match(action, /github\.action_path \}\}\/review\.mjs/);
     assert.match(action, /exit 0/);
     assert.doesNotMatch(action, /pull_request_target/);
@@ -359,13 +402,16 @@ describe("the action folder", () => {
     assert.match(runner, /decideReview/);
     assert.match(runner, /classifyForAction/);
     assert.match(runner, /scripts\/judge\.mjs/);
+    assert.match(runner, /reviewRequest/);
+    assert.match(runner, /\bfetch\(/);
     assert.match(runner, /writeUp\.secrets/);
     assert.match(runner, /Nothing was sent/);
     assert.match(runner, /process\.exit\(0\)/);
     assert.doesNotMatch(runner, /process\.exit\(1\)/);
     assert.doesNotMatch(runner, /--add-label|--check|pull_request_target|ensureLabel/);
-    assert.doesNotMatch(runner, /\bfetch\(|node:https?|usageStats|checkCore|check-sign-in/);
+    assert.doesNotMatch(runner, /node:https?|usageStats|checkCore|check-sign-in/);
     assert.doesNotMatch(runner, /gemini-|gpt-|claude-|grillyour\.ai/);
+    assert.equal(read("scripts/grillActionCore.mjs").includes(REVIEW_ENDPOINT), true);
     assert.doesNotMatch(read("scripts/grillActionCore.mjs"), /\bfetch\(|node:https?/);
 
     for (const name of readdirSync(join(ROOT, ".github/workflows"))) {
@@ -381,6 +427,7 @@ describe("the action folder", () => {
       "pr-review/review.mjs",
       "scripts/grillActionCore.mjs",
       "scripts/grillAction.test.mjs",
+      "scripts/accountKeyCore.mjs",
     ]) {
       assert.doesNotMatch(read(path), LONG_DASH, path);
     }

@@ -7,4 +7,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: mtangoz/grill/pr-review@main
-        with: {openrouter-key: "${{ secrets.OPENROUTER_API_KEY }}"}
+        with: {grill-key: "${{ secrets.GRILL_KEY }}"}

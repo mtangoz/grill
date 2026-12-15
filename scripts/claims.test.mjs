@@ -406,6 +406,7 @@ const KEY_SOURCES = [
   "scripts/hostedCore.mjs",
   "scripts/impactDigest.mjs",
   "scripts/feedbackCore.mjs",
+  "scripts/accountKeyCore.mjs",
   "scripts/outsideLoopCore.mjs",
   "scripts/weeklyMetricsCore.mjs",
 ];
@@ -473,6 +474,7 @@ const FAMILY_ROWS = {
   "grill:hosted:outside": "Outside-count marks",
   "grill:hosted:waitlist": "Waitlist",
   "grill:hosted:founding": "Founding member number",
+  "grill:hosted:reviewkey": "CI key",
   "grill:hosted:react": "Latest grill, so a reaction can name it",
   "grill:hosted:feedback": "Reaction to a grill",
   "grill:hosted:feedbackof": "Reaction to a grill",

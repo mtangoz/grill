@@ -479,8 +479,13 @@ describe("the endpoints", () => {
         { source: "/start/", destination: "/api/hosted?__route=start" },
         { source: "/waitlist", destination: "/api/hosted?__route=waitlist" },
         { source: "/api/feedback", destination: "/api/hosted?__route=feedback" },
+        { source: "/api/review", destination: "/api/hosted?__route=review" },
       ],
       routes: [
+        {
+          src: "^/api/review/?$",
+          dest: "/api/hosted?__route=review",
+        },
         {
           src: "^/waitlist/?$",
           dest: "/api/hosted?__route=waitlist",

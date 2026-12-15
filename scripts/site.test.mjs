@@ -1874,6 +1874,7 @@ describe("markdown for agents", () => {
       { source: "/start/", destination: "/api/hosted?__route=start" },
       { source: "/waitlist", destination: "/api/hosted?__route=waitlist" },
       { source: "/api/feedback", destination: "/api/hosted?__route=feedback" },
+      { source: "/api/review", destination: "/api/hosted?__route=review" },
     ]);
     assert.ok(!config.rewrites.some((rule) => rule.source === "/" || rule.source === "/:path*" || rule.source === "/(.*)"));
 
@@ -2044,6 +2045,7 @@ describe("markdown for agents", () => {
       "/start/",
       "/waitlist",
       "/api/feedback",
+      "/api/review",
     ]);
     const routes = config.routes;
     const errorAt = routes.findIndex((route) => route.handle === "error");
