@@ -1,0 +1,388 @@
+// The reusable pull request review: auth, risk class, one comment, and a check that does not fail.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { commentPlan, loadConfig } from "./automergeCore.mjs";
+import {
+  HOSTED_ACCOUNT_KEY_SUPPORTED,
+  NO_KEY_FILE,
+  accountKeyUnsupportedComment,
+  advisoryResult,
+  blockedComment,
+  classifyForAction,
+  decideReview,
+  judgeArgv,
+  judgeChildEnv,
+  missingKeyComment,
+  resolveAuth,
+} from "./grillActionCore.mjs";
+import {
+  GRILL_MARKER,
+  GRILL_QUESTION,
+  companyCheck,
+  judgePlan,
+  reviewOutcome,
+} from "./grillPrCore.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (path) => readFileSync(join(ROOT, path), "utf8");
+const LONG_DASH = /[\u2013\u2014]/;
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const config = loadConfig(JSON.parse(read(".github/automerge.json")));
+
+function file(path, additions = 1, deletions = 0, status = "modified") {
+  return { path, previousPath: null, status, additions, deletions };
+}
+
+function review(overrides = {}) {
+  const classified = overrides.classified ?? classifyForAction({
+    draft: false,
+    labels: [],
+    files: [file("package.json")],
+  }, config);
+  return decideReview({
+    draft: false,
+    headRepo: "octo/example",
+    repo: "octo/example",
+    classified,
+    comments: [],
+    sha: SHA,
+    botLogin: "github-actions[bot]",
+    authMode: "openrouter",
+    skipChangedLines: config.grillSkipChangedLines,
+    ...overrides,
+  });
+}
+
+describe("auth from a CI runner", () => {
+  it("uses an OpenRouter key, and does not treat an account key as one", () => {
+    assert.equal(HOSTED_ACCOUNT_KEY_SUPPORTED, false);
+    const openrouter = resolveAuth({ OPENROUTER_API_KEY: "router-key-for-test" });
+    assert.equal(openrouter.mode, "openrouter");
+    assert.equal(openrouter.key, "router-key-for-test");
+    assert.equal(openrouter.ignoredAccountKey, false);
+
+    const alias = resolveAuth({ GRILL_API_KEY: "router-key-for-test" });
+    assert.equal(alias.mode, "openrouter");
+    assert.equal(alias.key, "router-key-for-test");
+
+    const both = resolveAuth({
+      OPENROUTER_API_KEY: "router-key-for-test",
+      GRILL_ACCOUNT_KEY: "account-key-for-test",
+    });
+    assert.equal(both.mode, "openrouter");
+    assert.equal(both.key, "router-key-for-test");
+    assert.equal(both.ignoredAccountKey, true);
+
+    const account = resolveAuth({ GRILL_ACCOUNT_KEY: "account-key-for-test" });
+    assert.equal(account.mode, "account-key-unsupported");
+    assert.equal(Object.hasOwn(account, "key"), false);
+
+    assert.equal(resolveAuth({ OPENROUTER_API_KEY: "${OPENROUTER_API_KEY}" }).mode, "missing");
+    assert.equal(resolveAuth({ OPENROUTER_API_KEY: "has a space" }).mode, "missing");
+    assert.equal(resolveAuth({}).mode, "missing");
+  });
+
+  it("posts a local comment for a missing key or an account key, and includes no secret", () => {
+    const missing = missingKeyComment();
+    assert.ok(missing.startsWith(GRILL_MARKER));
+    assert.match(missing, /openrouter-key/);
+    assert.match(missing, /does not block a merge/);
+    assert.doesNotMatch(missing, /grill-ci-sha/);
+    assert.equal(missing.includes("account-key-for-test"), false);
+
+    const unsupported = accountKeyUnsupportedComment();
+    assert.ok(unsupported.startsWith(GRILL_MARKER));
+    assert.match(unsupported, /Nothing from this pull request was sent/);
+    assert.match(unsupported, /does not block a merge/);
+    assert.doesNotMatch(unsupported, /grill-ci-sha/);
+    assert.equal(unsupported.includes("account-key-for-test"), false);
+
+    const secrets = blockedComment("secrets");
+    assert.match(secrets, /nothing was sent to the judge/i);
+    assert.doesNotMatch(secrets, /grill-ci-sha/);
+    const failed = blockedComment("error");
+    assert.match(failed, /could not finish/);
+    assert.match(failed, /does not block a merge/);
+    assert.doesNotMatch(failed, /grill-ci-sha/);
+  });
+});
+
+describe("the same risk classes, without this repo's author allowlist", () => {
+  it("classifies paths and size the way Grill CI does, for any author", () => {
+    const readme = classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("README.md", 10, 2)],
+    }, config);
+    assert.equal(readme.tier, "low");
+    assert.equal(readme.failures.some((row) => row.rule === "author"), false);
+
+    const outsider = classifyForAction({
+      draft: false,
+      author: "octocat",
+      labels: [],
+      files: [file("docs/guide.md")],
+    }, config);
+    assert.equal(outsider.tier, "low");
+
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("package.json")],
+    }, config).tier, "medium");
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("api/hosted.js")],
+    }, config).tier, "high");
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("docs/author-guide.md")],
+    }, config).tier, "high");
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("src/auth/login.ts")],
+    }, config).tier, "high");
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: ["needs-review"],
+      files: [file("README.md")],
+    }, config).tier, "medium");
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("README.md", 301, 0)],
+    }, config).tier, "medium");
+    assert.equal(classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("README.md", 801, 0)],
+    }, config).tier, "high");
+    const enormous = classifyForAction({
+      draft: false,
+      labels: [],
+      files: [file("README.md", 4001, 0)],
+    }, config);
+    assert.equal(enormous.tier, "high");
+    assert.equal(enormous.enormous, true);
+  });
+});
+
+describe("what the runner is allowed to do", () => {
+  it("skips drafts and forks, skips a low diff, and judges a medium diff", () => {
+    const high = classifyForAction({
+      draft: true,
+      labels: [],
+      files: [file("api/hosted.js")],
+    }, config);
+    const draft = review({ draft: true, classified: high });
+    assert.equal(draft.action, "skip");
+    assert.equal(draft.reason, "draft");
+    assert.equal(draft.failJob, false);
+
+    const fork = review({ headRepo: "someone/example", classified: high });
+    assert.equal(fork.action, "skip");
+    assert.equal(fork.reason, "fork");
+
+    const low = review({
+      classified: classifyForAction({ draft: false, labels: [], files: [file("README.md")] }, config),
+    });
+    assert.equal(low.action, "skip");
+    assert.equal(low.reason, "low");
+
+    const judged = review();
+    assert.equal(judged.action, "judge");
+    assert.equal(judged.failJob, false);
+    assert.equal(judged.comment, null);
+  });
+
+  it("updates one existing comment, and does not call the judge when the key cannot be used", () => {
+    const lowClass = classifyForAction({ draft: false, labels: [], files: [file("README.md")] }, config);
+    const existing = `${GRILL_MARKER}\n\nold review`;
+    const again = review({
+      classified: lowClass,
+      comments: [{ id: 7, body: existing, userLogin: "github-actions[bot]" }],
+    });
+    assert.equal(again.action, "comment");
+    assert.match(again.comment, /low risk/);
+    assert.match(again.comment, new RegExp(`grill-ci-sha: ${SHA}`));
+    const plan = commentPlan(
+      [
+        { id: 7, body: existing, userLogin: "github-actions[bot]" },
+        { id: 8, body: `${GRILL_MARKER}\n\ndupe`, userLogin: "github-actions[bot]" },
+        { id: 9, body: "a person wrote this", userLogin: "octocat" },
+      ],
+      again.comment,
+      "github-actions[bot]",
+      GRILL_MARKER,
+    );
+    assert.equal(plan.create, null);
+    assert.equal(plan.updateId, 7);
+    assert.deepEqual(plan.deleteIds, [8]);
+
+    const missing = review({ authMode: "missing" });
+    assert.equal(missing.action, "comment");
+    assert.equal(missing.reason, "unconfigured");
+    assert.equal(missing.comment.includes("package.json"), false);
+
+    const account = review({ authMode: "account-key-unsupported" });
+    assert.equal(account.action, "comment");
+    assert.equal(account.reason, "account-key-unsupported");
+    assert.match(account.comment, /Nothing from this pull request was sent/);
+
+    const huge = review({
+      classified: classifyForAction({
+        draft: false,
+        labels: [],
+        files: [file("README.md", 4001, 0)],
+      }, config),
+    });
+    assert.equal(huge.action, "comment");
+    assert.equal(huge.reason, "enormous");
+    assert.match(huge.comment, /4001 changed lines/);
+    assert.match(huge.comment, /grill-ci-sha/);
+  });
+
+  it("asks the Auto Router for one company exclusion, and never fails the check or adds a label", () => {
+    const plan = judgePlan({
+      author: "octocat",
+      body: "Written-by-model: openai/gpt-5\n",
+      config,
+    });
+    const argv = judgeArgv("/tmp/grill-subject.md", plan);
+    assert.deepEqual(argv, [
+      "--file",
+      "/tmp/grill-subject.md",
+      "--question",
+      GRILL_QUESTION,
+      "--json",
+      "--author",
+      "openai",
+    ]);
+    assert.equal(argv.includes("--check"), false);
+    assert.equal(plan.judgeModel, "openrouter/auto");
+
+    const clash = judgePlan({
+      author: "chatgpt-codex-connector[bot]",
+      body: "",
+      headRef: "claude/x",
+      config,
+    });
+    assert.equal(clash.ok, false);
+    assert.throws(() => judgeArgv("/tmp/grill-subject.md", clash), /judge plan is not ok/);
+
+    const env = judgeChildEnv({
+      PATH: "/bin",
+      JUDGE_MODEL: "google/gemini-2.5-pro",
+      JUDGE_CHECK: "1",
+      JUDGE_FIXTURE: "/tmp/fixture.json",
+      GRILL_JUDGE_COMMIT: "1",
+      GRILL_API_KEY: "other-key",
+      GRILL_ACCOUNT_KEY: "account-key-for-test",
+      GH_TOKEN: "token-for-test",
+      OPENROUTER_API_KEY: "should-be-replaced",
+    }, plan, "router-key-for-test");
+    assert.equal(env.JUDGE_MODEL, "openrouter/auto");
+    assert.equal(env.OPENROUTER_API_KEY, "router-key-for-test");
+    assert.equal(env.GRILL_KEY_FILE, NO_KEY_FILE);
+    assert.equal(env.JUDGE_TIMEOUT_MS, "480000");
+    for (const name of ["JUDGE_CHECK", "JUDGE_FIXTURE", "GRILL_JUDGE_COMMIT", "GRILL_API_KEY", "GRILL_ACCOUNT_KEY", "GH_TOKEN"]) {
+      assert.equal(name in env, false, name);
+    }
+
+    const same = companyCheck({
+      servedModel: "openai/gpt-5",
+      authorVendor: plan.authorVendor,
+      excludedVendors: plan.excludedVendors,
+    });
+    const raw = reviewOutcome({ check: same, badge: "shaky" });
+    assert.equal(raw.failJob, true);
+    const advisory = advisoryResult(raw);
+    assert.equal(advisory.failJob, false);
+    assert.equal(advisory.kind, "not-decorrelated");
+    assert.deepEqual(advisory.labels, { add: [], remove: [] });
+
+    const ok = companyCheck({
+      servedModel: "google/gemini-2.5-pro",
+      authorVendor: plan.authorVendor,
+      excludedVendors: plan.excludedVendors,
+    });
+    const solid = advisoryResult(reviewOutcome({ check: ok, badge: "solid", degradedNotes: [] }));
+    assert.equal(solid.failJob, false);
+    assert.equal(solid.kind, "result");
+    assert.deepEqual(solid.labels, { add: [], remove: [] });
+  });
+});
+
+describe("the action folder", () => {
+  const readme = read("pr-review/README.md");
+  const action = read("pr-review/action.yml");
+  const runner = read("pr-review/review.mjs");
+  const example = read("pr-review/example.yml").trimEnd();
+
+  it("ships a 10 line example and describes Grill in one plain sentence", () => {
+    assert.equal(example.split("\n").length, 10, example);
+    assert.match(example, /uses: mtangoz\/grill\/pr-review@main/);
+    assert.ok(readme.includes(example), "the README example matches example.yml");
+    assert.match(readme, /an independent judge that isn't grading its own work/);
+    assert.match(action, /an independent judge that isn't grading its own work/);
+    assert.doesNotMatch(readme, LONG_DASH);
+    assert.doesNotMatch(readme, /[$€£]\s?\d/);
+    assert.doesNotMatch(readme, /\bPro\b/);
+    assert.doesNotMatch(readme, /subscri/i);
+    assert.doesNotMatch(readme, /\bplan\b/i);
+    assert.doesNotMatch(readme, /\bTony\b/);
+    assert.doesNotMatch(readme, /Kissack/);
+  });
+
+  it("wraps the existing review, posts one comment, and does not fail the check", () => {
+    assert.match(action, /using: composite/);
+    assert.match(action, /openrouter-key/);
+    assert.match(action, /github\.action_path \}\}\/review\.mjs/);
+    assert.match(action, /exit 0/);
+    assert.doesNotMatch(action, /pull_request_target/);
+    assert.doesNotMatch(action, /actions\/checkout/);
+    assert.doesNotMatch(action, /JUDGE_MODEL|GRILL_JUDGE_COMMIT|gemini-|gpt-|claude-/);
+
+    assert.match(runner, /application\/vnd\.github\.diff/);
+    assert.match(runner, /buildWriteUp/);
+    assert.match(runner, /judgePlan/);
+    assert.match(runner, /companyCheck/);
+    assert.match(runner, /advisoryResult\(reviewOutcome/);
+    assert.match(runner, /formatGrillComment/);
+    assert.match(runner, /decideReview/);
+    assert.match(runner, /classifyForAction/);
+    assert.match(runner, /scripts\/judge\.mjs/);
+    assert.match(runner, /writeUp\.secrets/);
+    assert.match(runner, /Nothing was sent/);
+    assert.match(runner, /process\.exit\(0\)/);
+    assert.doesNotMatch(runner, /process\.exit\(1\)/);
+    assert.doesNotMatch(runner, /--add-label|--check|pull_request_target|ensureLabel/);
+    assert.doesNotMatch(runner, /\bfetch\(|node:https?|usageStats|checkCore|check-sign-in/);
+    assert.doesNotMatch(runner, /gemini-|gpt-|claude-|grillyour\.ai/);
+    assert.doesNotMatch(read("scripts/grillActionCore.mjs"), /\bfetch\(|node:https?/);
+
+    for (const name of readdirSync(join(ROOT, ".github/workflows"))) {
+      assert.equal(read(join(".github/workflows", name)).includes("pr-review"), false, name);
+    }
+  });
+
+  it("has no long dash in the action text", () => {
+    for (const path of [
+      "pr-review/README.md",
+      "pr-review/action.yml",
+      "pr-review/example.yml",
+      "pr-review/review.mjs",
+      "scripts/grillActionCore.mjs",
+      "scripts/grillAction.test.mjs",
+    ]) {
+      assert.doesNotMatch(read(path), LONG_DASH, path);
+    }
+  });
+});

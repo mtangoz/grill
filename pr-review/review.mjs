@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+// Advisory pull request review for any repository. Wraps Grill CI: the risk class,
+// the write-up, the judge plan, and the sticky comment come from the existing modules.
+// This file only talks to the GitHub API and to scripts/judge.mjs.
+// It does not check out the pull request branch, does not run that branch's code,
+// does not add labels, and does not fail the check.
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { commentPlan, loadConfig } from "../scripts/automergeCore.mjs";
+import {
+  advisoryResult,
+  blockedComment,
+  classifyForAction,
+  decideReview,
+  judgeArgv,
+  judgeChildEnv,
+  resolveAuth,
+  tierReasons,
+} from "../scripts/grillActionCore.mjs";
+import {
+  GRILL_MARKER,
+  actionableDegraded,
+  buildWriteUp,
+  companyCheck,
+  formatGrillComment,
+  judgePlan,
+  reviewOutcome,
+  verdictBadge,
+} from "../scripts/grillPrCore.mjs";
+import { stripSecrets } from "../scripts/judgeCore.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const JUDGE = join(ROOT, "scripts/judge.mjs");
+
+function logError(err) {
+  const text = stripSecrets(err instanceof Error ? err.message : String(err)).text;
+  console.error(text.slice(0, 4000));
+}
+
+function ghRaw(args, { input, allow, maxBuffer = 10 * 1024 * 1024 } = {}) {
+  try {
+    const stdout = execFileSync("gh", args, {
+      encoding: "utf8",
+      input,
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer,
+    });
+    return { ok: true, stdout, stderr: "" };
+  } catch (err) {
+    const stderr = `${err.stderr || ""}`;
+    const stdout = `${err.stdout || ""}`;
+    const text = `${stderr}\n${stdout}\n${err.message || ""}`;
+    if (allow && allow(text)) return { ok: true, stdout, stderr: text };
+    const error = new Error((stderr || stdout || `gh ${args.join(" ")} failed`).trim());
+    error.stderr = text;
+    throw error;
+  }
+}
+
+function ghJson(args) {
+  const { stdout } = ghRaw(args);
+  const trimmed = stdout.trim();
+  return trimmed ? JSON.parse(trimmed) : null;
+}
+
+function listPaged(path, jq) {
+  const rows = [];
+  for (let page = 1; page <= 40; page++) {
+    const sep = path.includes("?") ? "&" : "?";
+    const batch = ghJson(["api", "--method", "GET", `${path}${sep}per_page=100&page=${page}`, "--jq", jq]);
+    if (!Array.isArray(batch)) throw new Error(`expected a list from ${path}`);
+    rows.push(...batch);
+    if (batch.length < 100) return rows;
+  }
+  throw new Error(`too many pages from ${path}`);
+}
+
+function pullDiff(repo, prNumber, maxChars) {
+  try {
+    const { stdout } = ghRaw(
+      ["api", "--method", "GET", "-H", "Accept: application/vnd.github.diff", `repos/${repo}/pulls/${prNumber}`],
+      { maxBuffer: maxChars + 1024 * 1024 },
+    );
+    return { diff: stdout, tooLarge: stdout.length > maxChars };
+  } catch (err) {
+    const text = `${err.stderr || ""} ${err.code || ""}`;
+    if (/406|too large|exceeded|maxBuffer|ENOBUFS/i.test(text)) return { diff: "", tooLarge: true };
+    throw err;
+  }
+}
+
+function actorLogin() {
+  try {
+    const { stdout } = ghRaw(["api", "user", "--jq", ".login"]);
+    const login = stdout.trim();
+    if (login) return login;
+  } catch (err) {
+    logError(err);
+  }
+  return "github-actions[bot]";
+}
+
+function upsert(repo, prNumber, comments, body, botLogin) {
+  const plan = commentPlan(comments, body, botLogin, GRILL_MARKER);
+  if (plan.create) {
+    ghRaw(["api", "--method", "POST", `repos/${repo}/issues/${prNumber}/comments`, "--input", "-"], {
+      input: JSON.stringify({ body: plan.create }),
+    });
+  } else if (plan.updateId) {
+    ghRaw(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${plan.updateId}`, "--input", "-"], {
+      input: JSON.stringify({ body }),
+    });
+  }
+  for (const id of plan.deleteIds) {
+    ghRaw(["api", "--method", "DELETE", `repos/${repo}/issues/comments/${id}`], {
+      allow: (text) => /404/.test(text),
+    });
+  }
+}
+
+function headMoved(repo, prNumber, sha) {
+  const { stdout } = ghRaw(["api", "--method", "GET", `repos/${repo}/pulls/${prNumber}`, "--jq", ".head.sha"]);
+  return stdout.trim().toLowerCase() !== sha;
+}
+
+function runJudge(subjectPath, plan, key) {
+  const args = [JUDGE, ...judgeArgv(subjectPath, plan)];
+  return spawnSync(process.execPath, args, {
+    cwd: ROOT,
+    env: judgeChildEnv(process.env, plan, key),
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024,
+    timeout: 13 * 60 * 1000,
+  });
+}
+
+function parseJudge(stdout) {
+  const text = typeof stdout === "string" ? stdout : "";
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) throw new Error("judge returned no JSON object");
+  return JSON.parse(text.slice(start, end + 1));
+}
+
+function post(repo, prNumber, comments, body, botLogin) {
+  try {
+    upsert(repo, prNumber, comments, body, botLogin);
+  } catch (err) {
+    logError(err);
+  }
+}
+
+function main() {
+  const repo = process.env.REPO ?? "";
+  const prNumber = process.env.PR_NUMBER ?? "";
+  const sha = (process.env.HEAD_SHA ?? "").toLowerCase();
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo) || !/^\d+$/.test(prNumber)) {
+    console.log("Not a pull request. Nothing to do.");
+    return;
+  }
+  if (!/^[0-9a-f]{7,64}$/.test(sha)) {
+    console.log("Head SHA is missing or unexpected. Nothing was posted.");
+    return;
+  }
+  if (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) {
+    console.log("GH_TOKEN is missing. Nothing was posted.");
+    return;
+  }
+
+  const headFromEvent = process.env.HEAD_REPO ?? "";
+  if (headFromEvent && headFromEvent !== repo) {
+    console.log("Fork. Grill review skipped.");
+    return;
+  }
+
+  const config = loadConfig(JSON.parse(readFileSync(join(ROOT, ".github/automerge.json"), "utf8")));
+  const pr = ghJson([
+    "api",
+    "--method",
+    "GET",
+    `repos/${repo}/pulls/${prNumber}`,
+    "--jq",
+    "{draft, title, body, headRef: .head.ref, headRepo: .head.repo.full_name, author: .user.login, labels: [.labels[].name]}",
+  ]);
+  if (!pr || typeof pr !== "object") {
+    console.log("Pull request could not be read. Nothing was posted.");
+    return;
+  }
+  if (pr.draft !== false) {
+    console.log("Draft. Grill review skipped.");
+    return;
+  }
+  if (pr.headRepo !== repo) {
+    console.log("Fork. Grill review skipped.");
+    return;
+  }
+
+  const auth = resolveAuth(process.env);
+  const botLogin = actorLogin();
+  const comments = listPaged(
+    `repos/${repo}/issues/${prNumber}/comments`,
+    "[.[] | {id, body, userLogin: .user.login}]",
+  );
+  const files = listPaged(
+    `repos/${repo}/pulls/${prNumber}/files`,
+    "[.[] | {filename, status, additions, deletions, previous_filename}]",
+  );
+  const classified = classifyForAction(
+    {
+      draft: pr.draft === true,
+      labels: pr.labels ?? [],
+      files: files.map((file) => ({
+        path: file.filename,
+        previousPath: file.previous_filename ?? null,
+        status: file.status,
+        additions: file.additions,
+        deletions: file.deletions,
+      })),
+    },
+    config,
+  );
+  console.log(`${classified.tier} risk, ${classified.changedLines} lines, ${classified.files} files`);
+
+  const decision = decideReview({
+    draft: pr.draft,
+    headRepo: pr.headRepo,
+    repo,
+    classified,
+    comments,
+    sha,
+    botLogin,
+    authMode: auth.mode,
+    skipChangedLines: config.grillSkipChangedLines,
+  });
+  if (decision.action === "skip") {
+    console.log(`Grill review skipped (${decision.reason}).`);
+    return;
+  }
+  if (decision.reason !== "low" && headMoved(repo, prNumber, sha)) {
+    console.log("Head moved before the judge. Leaving this push to the newer run.");
+    return;
+  }
+  if (decision.action === "comment") {
+    post(repo, prNumber, comments, decision.comment, botLogin);
+    console.log(`Posted ${decision.reason}.`);
+    return;
+  }
+
+  if (auth.ignoredAccountKey) {
+    console.log("A Grill account key was set and ignored. CI cannot call the hosted API with it. Using the OpenRouter key.");
+  }
+  const plan = judgePlan({ author: pr.author ?? "", body: pr.body ?? "", headRef: pr.headRef ?? "", config });
+  const reasons = tierReasons(classified);
+  if (!plan.ok) {
+    post(repo, prNumber, comments, formatGrillComment({
+      kind: "not-decorrelated",
+      sha,
+      tier: classified.tier,
+      reasons,
+      companyLine: `Author model vendor: ${plan.authorVendor}, judge: unknown (NOT decorrelated)`,
+    }), botLogin);
+    console.log(plan.reason || "no single company can be excluded");
+    return;
+  }
+  console.log(`Author model vendor: ${plan.authorVendor}. Judge: ${plan.judgeModel}. Excluded: ${plan.excludedVendors.join(", ") || "none"}.`);
+
+  const fetched = pullDiff(repo, prNumber, config.grillSkipDiffChars);
+  if (fetched.tooLarge) {
+    if (headMoved(repo, prNumber, sha)) {
+      console.log("Head moved before the judge. Leaving this push to the newer run.");
+      return;
+    }
+    post(repo, prNumber, comments, formatGrillComment({
+      kind: "enormous",
+      sha,
+      tier: classified.tier,
+      diffTooLarge: true,
+      reasons,
+    }), botLogin);
+    console.log("Diff is too large to send. Skipped.");
+    return;
+  }
+
+  const writeUp = buildWriteUp({
+    title: pr.title ?? "",
+    body: pr.body ?? "",
+    tier: classified.tier,
+    reasons,
+    files: files.map((file) => ({
+      path: file.filename,
+      previousPath: file.previous_filename ?? null,
+      status: file.status,
+      additions: file.additions,
+      deletions: file.deletions,
+    })),
+    diff: fetched.diff,
+    diffCharBudget: config.diffCharBudget,
+  });
+  if (writeUp.secrets.length > 0) {
+    console.error(`Secret-shaped strings remained: ${writeUp.secrets.length}. Nothing was sent.`);
+    post(repo, prNumber, comments, blockedComment("secrets"), botLogin);
+    return;
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "grill-action-"));
+  const subjectPath = join(dir, "subject.md");
+  let child;
+  let judgeStarted = 0;
+  let judgeMs = Number.NaN;
+  try {
+    writeFileSync(subjectPath, writeUp.text, { mode: 0o600 });
+    judgeStarted = Date.now();
+    child = runJudge(subjectPath, plan, auth.key);
+    judgeMs = Date.now() - judgeStarted;
+  } catch (err) {
+    logError(err);
+    post(repo, prNumber, comments, blockedComment("error"), botLogin);
+    return;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  if (!child || child.status !== 0 || child.error) {
+    const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
+    console.error(detail.slice(0, 4000));
+    post(repo, prNumber, comments, blockedComment("error"), botLogin);
+    return;
+  }
+  if (headMoved(repo, prNumber, sha)) {
+    console.log("Head moved while the judge ran. Dropping this result.");
+    return;
+  }
+
+  let judged;
+  try {
+    judged = parseJudge(child.stdout);
+  } catch (err) {
+    logError(err);
+    post(repo, prNumber, comments, blockedComment("error"), botLogin);
+    return;
+  }
+
+  const badge = verdictBadge(judged.verdict);
+  const notes = actionableDegraded(judged.degraded);
+  const check = companyCheck({
+    servedModel: judged.servedModel,
+    authorVendor: plan.authorVendor,
+    excludedVendors: plan.excludedVendors,
+  });
+  const outcome = advisoryResult(reviewOutcome({
+    check,
+    badge,
+    degradedNotes: notes,
+    needsReviewLabel: config.needsReviewLabel,
+    grillSolidLabel: config.grillSolidLabel,
+  }));
+  const shared = {
+    sha,
+    tier: classified.tier,
+    reasons,
+    servedModel: judged.servedModel,
+    costUsd: judged.costUsd,
+    ms: judgeMs,
+    companyLine: check.line,
+    verdictReason: judged.verdictReason,
+    challenges: judged.challenges,
+    badge,
+  };
+  if (outcome.kind === "not-decorrelated") {
+    post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "not-decorrelated" }), botLogin);
+    console.log(`${check.line} Advisory only.`);
+    return;
+  }
+  if (outcome.kind === "degraded") {
+    post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "degraded", degraded: notes }), botLogin);
+    console.log("Degraded judge run. No label change.");
+    return;
+  }
+  post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "result" }), botLogin);
+  console.log(`${check.line} Verdict ${badge}. Model ${judged.servedModel || "unavailable"}. Cost ${judged.costUsd ?? "unknown"}.`);
+}
+
+const invoked = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
+if (invoked === import.meta.url) {
+  try {
+    main();
+  } catch (err) {
+    logError(err);
+  }
+  process.exit(0);
+}

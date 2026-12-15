@@ -1,0 +1,31 @@
+name: Grill pull request review
+description: Posts one advisory comment from an independent judge that isn't grading its own work.
+
+inputs:
+  openrouter-key:
+    description: Your OpenRouter API key. The judge runs on this key. When it is empty, the judge does not run.
+    required: false
+  github-token:
+    description: Token used to read the pull request and post one comment. Defaults to the workflow token.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Review the pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        OPENROUTER_API_KEY: ${{ inputs.openrouter-key }}
+      run: |
+        if ! command -v node >/dev/null 2>&1 || ! command -v gh >/dev/null 2>&1; then
+          echo "Grill review needs Node.js 20 or newer and the GitHub CLI. Nothing was posted."
+          exit 0
+        fi
+        node "${{ github.action_path }}/review.mjs" || echo "Grill review stopped. The check stays green."
+        exit 0
