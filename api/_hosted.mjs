@@ -207,6 +207,10 @@ import {
   sourceAppFromClient,
   PICK_UNSURE_TEXT,
   withCallStep,
+  isPersonaDetail,
+  personaSimLine,
+  withPersonaSimLine,
+  PERSONA_SIM_PROMPT,
   withoutCallStep,
   allotGrill,
   allowanceLine,
@@ -2176,6 +2180,7 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
   const keep = await recordsStillOn(account, deps);
   if (!keep && account.records === "keep") account.records = "off";
   const thin = isThinGrill(parsed, subject);
+  const personaLine = thin ? "" : personaSimLine(subject, { thin, env: deps.env });
   if (keep && offer) layers.brief = `${layers.brief.trim()}\n\n${offer}`;
   let pendingId = "";
   let title = "";
@@ -2217,6 +2222,11 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
   const gapLine = independenceLine({ author, sourceApp, servedModel: model });
   if (gapLine) text = `${text}\n${gapLine}`;
   if (await firstDisclosure(account, deps)) text = `${onceDisclosureFor(author)}\n\n${text}`;
+  // Optional persona sim line, after the run note, outside the verdict and the draft.
+  if (personaLine) {
+    text = withPersonaSimLine(text, subject, { thin, env: deps.env });
+    await countFunnel(deps, PERSONA_SIM_SHOWN_KEY);
+  }
   // ChatGPT only. The line sits after the run note, outside the verdict and the draft.
   text = withCallStep(text, sourceApp);
   creditCache.delete(account.id);
@@ -2463,7 +2473,15 @@ async function layerFromPending(account, deps, detail) {
   return typeof layer === "string" ? layer : "";
 }
 
+const PERSONA_SIM_SHOWN_KEY = "grill:metric:persona_sim_shown";
+const PERSONA_SIM_ASKED_KEY = "grill:metric:persona_sim_asked";
+
 async function callResult(args, account, deps) {
+  // Static prompt, no model call, no stored layer needed.
+  if (isPersonaDetail(args.detail)) {
+    await countFunnel(deps, PERSONA_SIM_ASKED_KEY);
+    return toolText(`${PERSONA_SIM_PROMPT}\n`);
+  }
   const detail = String(args.detail || "").trim().toLowerCase() === "provenance" ? "provenance" : normalizeDetail(args.detail);
   if (detail === "deepen" && !deepenTestEnabled(deps.env)) return toolText(`${DEEPEN_OFF}\n`);
   const credential = parseJobCredential(typeof args.job_id === "string" ? args.job_id : "");

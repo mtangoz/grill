@@ -493,6 +493,8 @@ const FAMILY_ROWS = {
   "grill:checkout:linked": "Checkout linked to an account",
   "grill:metric:waitlist_signup": "Waitlist",
   "grill:metric:funnel_grills": "The look-back funnel",
+  "grill:metric:persona_sim_shown": "The persona sim recommendation",
+  "grill:metric:persona_sim_asked": "The persona sim recommendation",
   "grill:metric:funnel_choices": "The look-back funnel",
   "grill:metric:funnel_lookbacks_set": "The look-back funnel",
   "grill:metric:funnel_lookbacks_done": "The look-back funnel",
