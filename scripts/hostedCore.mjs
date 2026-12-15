@@ -1952,7 +1952,7 @@ export const HOSTED_LOOK_BACK_RECORDS =
 
 /** What the assistant reads from grill_result. The next step, if the job is still running, is another call. */
 const HOSTED_RESULT_DESCRIPTION =
-  "Collect a grill that returned a job id, or a later layer of one. This call waits up to 45 seconds. If it is still running, call grill_result again right now with the same job id, before you reply to the person. detail is brief, more, options, full, deepen, or provenance. Call detail deepen only when the person asks to deepen or go bigger. Call detail provenance only to write a lasting record of the grill, such as an audit log: put that one line in the record, not in the chat reply, unless the person asks which model judged. Do not write a layer yourself.";
+  "Collect a grill that returned a job id, or a later layer of one. This call waits up to 45 seconds. If it is still running, call grill_result again right now with the same job id, before you reply to the person. detail is brief, more, options, full, deepen, or provenance. Call detail deepen only when the person asks to deepen or go bigger. Call detail provenance only to write a lasting record of the grill, such as an audit log: put that one line in the record, not in the chat reply, unless the person asks which model judged. Call detail persona only when the person asks for a persona sim, and relay the prompt as written. Do not write a layer yourself.";
 
 /**
  * One line for an agent's written audit record: which model judged, which company was
@@ -2044,8 +2044,8 @@ export function hostedTools() {
           ...result.inputSchema.properties,
           detail: {
             ...result.inputSchema.properties.detail,
-            enum: [...result.inputSchema.properties.detail.enum, "provenance"],
-            description: `${result.inputSchema.properties.detail.description} provenance is one line naming the judge model, for a written record only.`,
+            enum: [...result.inputSchema.properties.detail.enum, "provenance", "persona"],
+            description: `${result.inputSchema.properties.detail.description} provenance is one line naming the judge model, for a written record only. persona returns a ready-to-paste persona sim prompt, only when the person asks for one.`,
           },
         },
       },
@@ -2171,6 +2171,7 @@ export const HOSTED_INSTRUCTIONS = [
   "Never present an answer as Grill's, or label it a Grill verdict, unless grill or grill_result returned it in this conversation; if the tool isn't available or fails, say Grill didn't run instead of imitating it.",
   "Do not add a model name of your own, and do not show a record, a Jev score, a quote check, or format rules. Do not add a disclaimer to Grill's text.",
   "Call grill_result with detail provenance only when you are writing a lasting record of the grill, such as an audit log. Put that one line in the record, not in your reply, unless the person asks which model judged.",
+  "When the result ends with the optional persona sim line, show that one line as written, after the run note. Do not add one when it is not there. When they say persona sim, call grill_result with detail persona and relay the prompt as written. Do not write a persona sim prompt yourself.",
   "The verdict never becomes the decision. If they ask whether they should do it, hand the choice back and name the cheap test.",
   "When they state a choice, such as do it, yes, keep it, or delay, call grill_decided with their words. Confidence is optional. Omit it if they did not say a percent, and do not ask. Relay the confirmation as written, and sometimes one more line saying earlier calls are due for a look-back. If they never answer, do not call it, and there is no record and no look-back.",
   "Add supersedes and changed only when they say the choice changed, in their words. A re-run with nothing changed leaves those off.",
@@ -2535,3 +2536,70 @@ export function calendarFeed({ rows = [], origin = "https://grillyour.ai", title
   lines.push("END:VCALENDAR");
   return `${lines.map(icsFold).join("\r\n")}\r\n`;
 }
+
+// Persona sim recommendation (Tony, 2026-12-15).
+// When a grilled decision rests on a forecast of how people will react, Grill adds one
+// optional line after the run note. The line points to a ready-to-paste prompt that the
+// person runs in their own AI. Nothing here calls a model, stores decision text, or spends
+// the judge budget. The judge prompt is not involved.
+// Detection is a strict keyword rule built for low false positives, not full coverage:
+// the text must name a customer group, use a reaction word, and name an offer or change.
+// Off with GRILL_PERSONA_SIM=off (also false, 0, no).
+
+const OFF_VALUES = new Set(["false", "0", "off", "no"]);
+
+export function personaSimEnabled(env = process.env) {
+  const value = typeof env?.GRILL_PERSONA_SIM === "string" ? env.GRILL_PERSONA_SIM.trim().toLowerCase() : "";
+  return !OFF_VALUES.has(value);
+}
+
+const PEOPLE =
+  /\b(customers?|users?|clients?|subscribers?|visitors?|prospects?|buyers?|shoppers?|readers?|audience|guests?|sign-?ups?)\b/i;
+const REACTION =
+  /\b(react|reacts|reaction to|respond|response to|adopt|adoption|convert|converts|conversion|churn|unsubscribe|unsubscribed|uptake|retention|willingness to pay|will (customers|users|people|they|buyers|subscribers)|(customers|users|people|buyers|subscribers) will|whether (customers|users|people|they|buyers|subscribers))\b/i;
+const OFFER =
+  /\b(pric(e|es|ing)|raise|raising|increase|increasing|discount|offer|launch(es|ing)?|free tier|plan|tier|shipping|fee|subject line|copy|layout|page|onboarding|feature|email|packag(e|ing)|trial)\b/i;
+
+/** True when the decision text looks like a forecast of how customers or users will react. */
+export function restsOnPeopleForecast(text) {
+  const source = String(text || "");
+  return PEOPLE.test(source) && REACTION.test(source) && OFFER.test(source);
+}
+
+export const PERSONA_SIM_LINE =
+  "Optional: this decision rests on how people will react. Say 'persona sim' for a prompt to run in your own AI.";
+
+/** The one line to add, or "" when it does not apply. */
+export function personaSimLine(subject, { thin = false, env = process.env } = {}) {
+  if (!personaSimEnabled(env)) return "";
+  if (thin) return "";
+  return restsOnPeopleForecast(subject) ? PERSONA_SIM_LINE : "";
+}
+
+/** Adds the line at the end of the verdict text, after the run note. */
+export function withPersonaSimLine(text, subject, opts = {}) {
+  const body = String(text ?? "");
+  const line = personaSimLine(subject, opts);
+  if (!line || !body.trim() || body.includes(PERSONA_SIM_LINE)) return body;
+  return `${body.replace(/\s+$/, "")}\n\n${line}\n`;
+}
+
+const PERSONA_WORDS = new Set(["persona", "persona sim", "personas", "persona simulator", "personasim"]);
+
+/** True when grill_result was asked for the persona sim prompt. */
+export function isPersonaDetail(value) {
+  return PERSONA_WORDS.has(String(value || "").trim().toLowerCase());
+}
+
+export const PERSONA_SIM_PROMPT = [
+  "Persona sim prompt. Paste the text below into your own AI, then add your decision under it.",
+  "",
+  "Run a persona sim on the decision below. Treat the result as directional, not a substitute for real people.",
+  "",
+  "1. Build 8 to 12 personas of the people this decision affects. Give each a role, situation, current workaround and main objection. Use what the decision says, and label anything you assume.",
+  "2. For each option, ask each persona what they would do next and why, in 1 to 3 sentences, and what, if anything, put them off. Ask for their own words. Do not ask for a score.",
+  "3. Group the reasons into themes. Give each theme a short quote and say how many personas raised it.",
+  "4. Say which option the reactions favor, where the personas disagree, and what is worth checking with real people before deciding.",
+  "",
+  "Decision:",
+].join("\n");

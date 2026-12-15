@@ -799,7 +799,7 @@ describe("hosted Grill", { concurrency: false }, () => {
     assert.doesNotMatch(grill.description, /call grill_result until the verdict arrives/);
     assert.equal(
       tools.find((tool) => tool.name === "grill_result").description,
-      "Collect a grill that returned a job id, or a later layer of one. This call waits up to 45 seconds. If it is still running, call grill_result again right now with the same job id, before you reply to the person. detail is brief, more, options, full, deepen, or provenance. Call detail deepen only when the person asks to deepen or go bigger. Call detail provenance only to write a lasting record of the grill, such as an audit log: put that one line in the record, not in the chat reply, unless the person asks which model judged. Do not write a layer yourself.",
+      "Collect a grill that returned a job id, or a later layer of one. This call waits up to 45 seconds. If it is still running, call grill_result again right now with the same job id, before you reply to the person. detail is brief, more, options, full, deepen, or provenance. Call detail deepen only when the person asks to deepen or go bigger. Call detail provenance only to write a lasting record of the grill, such as an audit log: put that one line in the record, not in the chat reply, unless the person asks which model judged. Call detail persona only when the person asks for a persona sim, and relay the prompt as written. Do not write a layer yourself.",
     );
   });
 
@@ -5313,5 +5313,70 @@ describe("outside counters, written when the event happens", { concurrency: fals
     for (const text of [setting, notes, counters]) assert.doesNotMatch(text, /[–—]/);
     // Both keys sit under the prefix that row names.
     for (const key of [OUTSIDE_LIVE_KEY, OUTSIDE_SEEN_KEY, FIRST_CHOICE_LIVE_KEY]) assert.ok(key.startsWith("grill:metric:outside:"), key);
+  });
+});
+
+describe("hosted persona sim recommendation", { concurrency: false }, () => {
+  beforeEach(() => resetHostedCaches());
+
+  const grillCall = (subject) => ({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "grill", arguments: { subject, keep_records: false, quality_check: false } },
+  });
+  const FORECAST = "Should we raise the Team plan price for new customers from $12 to $15? We will watch trial-to-paid conversion for six weeks.";
+  const LINE = "Optional: this decision rests on how people will react. Say 'persona sim' for a prompt to run in your own AI.";
+
+  it("adds one optional line after the run note for a forecast about how customers react, and counts it", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const ctx = world();
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      const deps = { ...judgeDeps(fake), waitMs: 20_000 };
+      const out = await postMcp(ctx, grillCall(FORECAST), { token, deps });
+      const text = textOf(out.json);
+      assert.ok(text.includes(LINE), text);
+      assert.ok(text.indexOf(LINE) > text.indexOf("Private:"), "after the run note");
+      assert.equal(text.split(LINE).length, 2, "once");
+      assert.equal(Number(ctx.memory.command(["GET", "grill:metric:persona_sim_shown"])), 1);
+      const calls = fake.seen.chat.length;
+
+      const job = text.match(/follow: (\S+)/)?.[1];
+      const prompt = await postMcp(
+        ctx,
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grill_result", arguments: { ...(job ? { job_id: job } : {}), detail: "persona sim" } } },
+        { token, deps },
+      );
+      assert.match(textOf(prompt.json), /^Persona sim prompt\. Paste the text below into your own AI/);
+      assert.match(textOf(prompt.json), /Do not ask for a score/);
+      assert.equal(fake.seen.chat.length, calls, "the prompt makes no model call");
+      assert.equal(Number(ctx.memory.command(["GET", "grill:metric:persona_sim_asked"])), 1);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("adds nothing for a decision that is not about how people react, or when switched off", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      const ctx = world();
+      const other = await postMcp(ctx, grillCall("Should we move error tracking to a cheaper vendor to save $900 a month?"), { token, deps: { ...judgeDeps(fake), waitMs: 20_000 } });
+      assert.doesNotMatch(textOf(other.json), /persona sim/);
+      const off = world();
+      const out = await postMcp(off, grillCall(FORECAST), { token, deps: { ...judgeDeps(fake), waitMs: 20_000, env: { ...off.env, GRILL_PERSONA_SIM: "off" } } });
+      assert.doesNotMatch(textOf(out.json), /persona sim/);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("lists persona as a grill_result detail", async () => {
+    const ctx = world();
+    const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+    const { json } = await postMcp(ctx, { jsonrpc: "2.0", id: 1, method: "tools/list" }, { token });
+    const result = json.result.tools.find((t) => t.name === "grill_result");
+    assert.ok(result.inputSchema.properties.detail.enum.includes("persona"));
   });
 });

@@ -57,6 +57,7 @@ Grill only uses your decisions to give you a verdict and your later look-backs. 
 - The write-up is not logged. It is not stored, except the 15-minute reaction copy, a grill you chose to send, and, if you keep records, the first line of the decision in a draft or a record, all in the table above. The optional deepen test does not store it either. On the installed tool, asking to deepen sends it to the same judge again. In chat, that second call happens during the grill, and only the answers are kept in the layer slot above.
 - A token in the query string is rejected. Grill reads a bearer token from the header only.
 - The look-back funnel is four integers, `grill:metric:funnel_grills`, `grill:metric:funnel_choices`, `grill:metric:funnel_lookbacks_set`, and `grill:metric:funnel_lookbacks_done`. Each is an `INCR`. None stores a decision, a title, or a verdict. The weekly report reads them.
+- The persona sim recommendation keeps two integers, `grill:metric:persona_sim_shown` and `grill:metric:persona_sim_asked`. Each is an `INCR`. The first counts verdicts that carried the optional persona sim line. The second counts times the paste-ready prompt was asked for. Neither stores a decision, a title, a verdict, or who asked.
 - The impact-email pilot adds two more integers, `grill:metric:impact_email_lookbacks` and `grill:metric:impact_email_unsubscribes`. Each is an `INCR`. A look-back counts only when the confirm page's signed-in POST records it. An unsubscribe counts once per time it is turned off. Neither stores a decision, a title, a verdict, or a cost.
 - The weekly email test keeps, per Monday, sets of internal account ids under `grill:exp:weekly-email:<monday>:<part>`: who was sent, who was held out, and who came back within 7 days with a grill, a look-back or a Yes or No tap, plus an integer count of email-link opens of `/decisions`. No address, no title, no verdict, no cost. Each set expires after 180 days. The count of link opens does not expire. Deleting the account does not remove its id from these sets; they expire. Plan and rule: [docs/experiments/weekly-email.md](experiments/weekly-email.md).
 - The look-back reminder in chat is a count only ("2 earlier calls are due"). It names no decision. When you say "look back" and two or more saved decisions are due, the reply lists them by title so you can say which one you mean, and an answer is saved only on the decision it names. The due list on `/decisions` is worked out from that person's records when the page loads and is not stored. A blank look-back note does not count as done.
@@ -153,6 +154,8 @@ Each key Grill's code writes, by the start of its name, and the row above that s
 | `grill:metric:funnel_choices` | The look-back funnel |
 | `grill:metric:funnel_lookbacks_set` | The look-back funnel |
 | `grill:metric:funnel_lookbacks_done` | The look-back funnel |
+| `grill:metric:persona_sim_shown` | The persona sim recommendation |
+| `grill:metric:persona_sim_asked` | The persona sim recommendation |
 | `grill:metric:impact_email_lookbacks` | The impact-email pilot |
 | `grill:metric:impact_email_unsubscribes` | The impact-email pilot |
 | `grill:exp:weekly-email` | The weekly email test |
