@@ -4,7 +4,7 @@
 // Title, body, files, and diff come from the API. The pull request branch is
 // not checked out and its code is not run.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,14 +13,16 @@ import { classify, commentPlan, loadConfig } from "./automergeCore.mjs";
 import {
   GRILL_MARKER,
   GRILL_QUESTION,
-  actionableDegraded,
   alreadyGrilled,
-  buildWriteUp,
-  companyCheck,
+  DIFF_CHUNK_CAP,
+  chunkedDiffEnabled,
+  combineChunkReview,
   formatGrillComment,
+  labelsAfterCoverage,
   judgePlan,
+  mapPool,
+  planReviewWriteUps,
   reviewOutcome,
-  verdictBadge,
 } from "./grillPrCore.mjs";
 import { stripSecrets } from "./judgeCore.mjs";
 
@@ -140,8 +142,8 @@ function headMoved(repo, prNumber, sha) {
   return stdout.trim().toLowerCase() !== sha;
 }
 
-function runJudge(subjectPath, plan) {
-  const args = [
+function judgeArgs(subjectPath, plan) {
+  return [
     join(ROOT, "scripts/judge.mjs"),
     "--file",
     subjectPath,
@@ -150,6 +152,9 @@ function runJudge(subjectPath, plan) {
     "--json",
     ...plan.authorArgs,
   ];
+}
+
+function judgeEnv(plan) {
   const env = { ...process.env };
   for (const key of ["JUDGE_FIXTURE", "JUDGE_OPENROUTER_URL", "JUDGE_DECISIONS_URL", "JUDGE_CHECK", "JUDGE_MODEL"]) {
     delete env[key];
@@ -157,12 +162,59 @@ function runJudge(subjectPath, plan) {
   env.JUDGE_MODEL = plan.judgeModel;
   env.OPENROUTER_API_KEY = process.env.GRILL_CI_OPENROUTER_KEY;
   env.JUDGE_TIMEOUT_MS = "480000";
-  return spawnSync(process.execPath, args, {
+  return env;
+}
+
+function runJudge(subjectPath, plan) {
+  return spawnSync(process.execPath, judgeArgs(subjectPath, plan), {
     cwd: ROOT,
-    env,
+    env: judgeEnv(plan),
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
     timeout: 13 * 60 * 1000,
+  });
+}
+
+function runJudgeAsync(subjectPath, plan) {
+  const cap = 8 * 1024 * 1024;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const child = spawn(process.execPath, judgeArgs(subjectPath, plan), {
+      cwd: ROOT,
+      env: judgeEnv(plan),
+      timeout: 13 * 60 * 1000,
+    });
+    let stdout = "";
+    let stderr = "";
+    let overflow = false;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (overflow) return;
+      stdout += chunk;
+      if (stdout.length > cap) overflow = true;
+    });
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < cap) stderr += chunk;
+    });
+    child.on("error", (error) => done({ status: null, stdout, stderr, error }));
+    child.on("close", (status, signal) => {
+      if (overflow) {
+        done({ status: null, stdout: "", stderr, error: new Error("judge output exceeded the capture limit") });
+        return;
+      }
+      done({
+        status,
+        stdout,
+        stderr,
+        error: signal ? new Error(`judge stopped (${signal})`) : undefined,
+      });
+    });
   });
 }
 
@@ -174,7 +226,7 @@ function parseJudge(stdout) {
   return JSON.parse(text.slice(start, end + 1));
 }
 
-function main() {
+async function main() {
   const repo = requiredEnv("REPO", /^[^/\s]+\/[^/\s]+$/);
   const prNumber = requiredEnv("PR_NUMBER", /^\d+$/);
   const sha = requiredEnv("HEAD_SHA", /^[0-9a-fA-F]{7,64}$/).toLowerCase();
@@ -292,7 +344,7 @@ function main() {
   }
   console.log(`Author model vendor: ${plan.authorVendor}. Judge: ${plan.judgeModel}. Excluded: ${plan.excludedVendors.join(", ")}.`);
 
-  const writeUp = buildWriteUp({
+  const planned = planReviewWriteUps({
     title: pr.title ?? "",
     body: pr.body ?? "",
     tier: result.tier,
@@ -306,30 +358,40 @@ function main() {
     })),
     diff: fetched.diff,
     diffCharBudget: config.diffCharBudget,
+    chunked: chunkedDiffEnabled(process.env, { defaultOn: true, configFlag: config.chunkedDiff }),
   });
-  if (writeUp.secrets.length > 0) {
+  if (planned.secrets.length > 0) {
     throw new Error("The write-up still contains a secret-shaped string. Nothing was sent.");
   }
 
   const dir = mkdtempSync(join(tmpdir(), "grill-ci-"));
-  const subjectPath = join(dir, "subject.md");
-  let child;
-  let judgeStarted = 0;
+  let children = [];
   let judgeMs = Number.NaN;
   try {
-    writeFileSync(subjectPath, writeUp.text, { mode: 0o600 });
-    judgeStarted = Date.now();
-    child = runJudge(subjectPath, plan);
+    const paths = planned.texts.map((text, index) => {
+      const subjectPath = join(dir, planned.texts.length === 1 ? "subject.md" : `subject-${index}.md`);
+      writeFileSync(subjectPath, text, { mode: 0o600 });
+      return subjectPath;
+    });
+    const judgeStarted = Date.now();
+    if (paths.length === 1) {
+      children = [runJudge(paths[0], plan)];
+    } else {
+      console.log(`Reviewing the diff in ${paths.length} parts.`);
+      children = await mapPool(paths, DIFF_CHUNK_CAP, (subjectPath) => runJudgeAsync(subjectPath, plan));
+    }
     judgeMs = Date.now() - judgeStarted;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 
-  if (!child || child.status !== 0 || child.error) {
-    const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
-    console.error(detail.slice(0, 4000));
-    upsert(repo, prNumber, comments, formatGrillComment({ kind: "error" }));
-    throw new Error("judge failed");
+  for (const child of children) {
+    if (!child || child.status !== 0 || child.error) {
+      const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
+      console.error(detail.slice(0, 4000));
+      upsert(repo, prNumber, comments, formatGrillComment({ kind: "error" }));
+      throw new Error("judge failed");
+    }
   }
 
   if (headMoved(repo, prNumber, sha)) {
@@ -337,25 +399,30 @@ function main() {
     return;
   }
 
-  let judged;
-  try {
-    judged = parseJudge(child.stdout);
-  } catch (err) {
-    console.error(stripSecrets(err instanceof Error ? err.message : String(err)).text);
-    upsert(repo, prNumber, comments, formatGrillComment({ kind: "error" }));
-    throw err;
+  const judgedList = [];
+  for (const child of children) {
+    try {
+      judgedList.push(parseJudge(child.stdout));
+    } catch (err) {
+      console.error(stripSecrets(err instanceof Error ? err.message : String(err)).text);
+      upsert(repo, prNumber, comments, formatGrillComment({ kind: "error" }));
+      throw err;
+    }
   }
-  const badge = verdictBadge(judged.verdict);
-  const notes = actionableDegraded(judged.degraded);
-  const check = companyCheck({
-    servedModel: judged.servedModel,
+
+  const combined = combineChunkReview(judgedList, {
     authorVendor: plan.authorVendor,
     excludedVendors: plan.excludedVendors,
   });
   const outcome = reviewOutcome({
-    check,
-    badge,
-    degradedNotes: notes,
+    check: combined.check,
+    badge: combined.badge,
+    degradedNotes: combined.notes,
+    needsReviewLabel: config.needsReviewLabel,
+    grillSolidLabel: config.grillSolidLabel,
+  });
+  const labelPlan = labelsAfterCoverage(outcome.labels, {
+    unreviewedFiles: planned.unreviewedFiles,
     needsReviewLabel: config.needsReviewLabel,
     grillSolidLabel: config.grillSolidLabel,
   });
@@ -363,32 +430,34 @@ function main() {
     sha,
     tier: result.tier,
     reasons,
-    servedModel: judged.servedModel,
-    costUsd: judged.costUsd,
+    servedModel: combined.servedModel,
+    costUsd: combined.costUsd,
     ms: judgeMs,
-    companyLine: check.line,
-    verdictReason: judged.verdictReason,
-    challenges: judged.challenges,
-    badge,
+    companyLine: combined.companyLine,
+    verdictReason: combined.verdictReason,
+    challenges: combined.challenges,
+    badge: combined.badge,
+    partCount: planned.partCount,
+    unreviewedFiles: planned.unreviewedFiles,
   };
   if (outcome.failJob) {
     upsert(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "not-decorrelated" }));
-    applyLabels(repo, prNumber, pr.labels, outcome.labels);
-    throw new Error(`${check.line} The job fails.`);
+    applyLabels(repo, prNumber, pr.labels, labelPlan);
+    throw new Error(`${combined.companyLine} The job fails.`);
   }
   if (outcome.kind === "degraded") {
-    upsert(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "degraded", degraded: notes }));
+    upsert(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "degraded", degraded: combined.notes }));
     console.log("Degraded judge run. No label change.");
     return;
   }
 
-  applyLabels(repo, prNumber, pr.labels, outcome.labels);
+  applyLabels(repo, prNumber, pr.labels, labelPlan);
   upsert(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "result" }));
-  console.log(`${check.line} Verdict ${badge}. Model ${judged.servedModel || "unavailable"}. Cost ${judged.costUsd ?? "unknown"}.`);
+  console.log(`${combined.companyLine} Verdict ${combined.badge}. Model ${combined.servedModel || "unavailable"}. Cost ${combined.costUsd ?? "unknown"}.`);
 }
 
 try {
-  main();
+  await main();
 } catch (err) {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);

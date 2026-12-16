@@ -8,15 +8,22 @@ import { fileURLToPath } from "node:url";
 import { COMMENT_MARKER, commentPlan, loadConfig } from "./automergeCore.mjs";
 import { RUN_PRIVACY_LINE, redactSensitive } from "./judgeCore.mjs";
 import {
+  CHUNKED_DIFF_ENV,
+  DIFF_CHUNK_CAP,
   GRILL_MARKER,
   GRILL_QUESTION,
   actionableDegraded,
   alreadyGrilled,
   buildWriteUp,
+  chunkedDiffEnabled,
+  combineChunkReview,
   companyCheck,
   formatGrillComment,
   grillLabels,
   judgePlan,
+  labelsAfterCoverage,
+  mergeJudgements,
+  planReviewWriteUps,
   reviewOutcome,
   writtenByModel,
 } from "./grillPrCore.mjs";
@@ -67,6 +74,269 @@ describe("the write-up", () => {
     assert.match(writeUp.text, /\[redacted\]/);
     assert.match(writeUp.text, /\[email\]/);
     assert.deepEqual(redactSensitive(writeUp.text).secrets, []);
+  });
+});
+
+function gitFile(path, marker, hunks = 1) {
+  const lines = [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+  ];
+  for (let i = 0; i < hunks; i++) {
+    lines.push(`@@ -1 +1 @@`, `+${marker}${i}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function diffOf(text) {
+  return text.split("## Diff").slice(1).join("## Diff");
+}
+
+const SHARED = {
+  title: "Add a refund path",
+  body: "Refunds go through the existing charge helper.",
+  tier: "high",
+  reasons: ["api/pay.mjs is high risk because it matches api/**."],
+};
+
+describe("chunked diffs", () => {
+  it("leaves a diff that fits as one write-up, the same text as today", () => {
+    const diff = gitFile("src/app.mjs", "SMALL");
+    const files = [{ path: "src/app.mjs", status: "modified", additions: 1, deletions: 0 }];
+    const today = buildWriteUp({ ...SHARED, files, diff, diffCharBudget: 24000 });
+    const planned = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: 24000, chunked: true });
+    assert.equal(planned.partCount, 1);
+    assert.deepEqual(planned.unreviewedFiles, []);
+    assert.equal(planned.texts[0], today.text);
+    assert.equal(planned.texts[0].includes("This is part"), false);
+    assert.equal(planned.texts[0].includes("The diff is truncated"), false);
+  });
+
+  it("splits a large diff on file boundaries, code before docs and tests, and merges the reviews", () => {
+    const code = gitFile("api/pay.mjs", "CODE");
+    const other = gitFile("src/app.mjs", "APPP");
+    const test = gitFile("scripts/pay.test.mjs", "TEST");
+    const doc = gitFile("docs/guide.md", "DOCS");
+    const diff = doc + test + other + code;
+    const files = [doc, test, other, code].map((_, index) => {
+      const path = ["docs/guide.md", "scripts/pay.test.mjs", "src/app.mjs", "api/pay.mjs"][index];
+      return { path, status: "modified", additions: 1, deletions: 0 };
+    });
+    const budget = Math.max(code.length, other.length, test.length, doc.length);
+    const planned = planReviewWriteUps({
+      ...SHARED,
+      files,
+      diff,
+      diffCharBudget: budget,
+      chunked: true,
+      maxChunks: DIFF_CHUNK_CAP,
+    });
+    assert.ok(planned.partCount >= 2);
+    assert.ok(planned.partCount <= 4);
+    assert.deepEqual(planned.unreviewedFiles, []);
+    assert.match(diffOf(planned.texts[0]), /diff --git a\/api\/pay\.mjs/);
+    assert.equal(diffOf(planned.texts[0]).includes("diff --git a/docs/guide.md"), false);
+    assert.equal(diffOf(planned.texts[0]).includes("diff --git a/scripts/pay.test.mjs"), false);
+    for (const text of planned.texts) {
+      assert.match(text, /Title: Add a refund path/);
+      assert.match(text, /Refunds go through the existing charge helper/);
+      const list = text.split("## Changed files")[1].split("## Diff")[0];
+      assert.match(list, /api\/pay\.mjs/);
+      assert.match(list, /src\/app\.mjs/);
+      assert.match(list, /scripts\/pay\.test\.mjs/);
+      assert.match(list, /docs\/guide\.md/);
+      assert.equal(text.includes("The diff is truncated"), false);
+    }
+    const codeAt = planned.texts.findIndex((text) => diffOf(text).includes("diff --git a/api/pay.mjs"));
+    const docAt = planned.texts.findIndex((text) => diffOf(text).includes("diff --git a/docs/guide.md"));
+    const testAt = planned.texts.findIndex((text) => diffOf(text).includes("diff --git a/scripts/pay.test.mjs"));
+    assert.ok(codeAt >= 0 && codeAt < docAt && codeAt < testAt);
+
+    const merged = mergeJudgements([
+      {
+        verdict: "holds",
+        verdictReason: "The charge helper still commits.",
+        challenges: [{ severity: "minor", confidence: "low", challenge: "The name is vague.", falsifier: "Rename the helper." }],
+        costUsd: 0.01,
+        servedModel: "google/gemini-2.5-pro",
+      },
+      {
+        verdict: "weak",
+        verdictReason: "A retry can charge twice.",
+        challenges: [{ severity: "serious", confidence: "high", challenge: "The webhook is not idempotent.", falsifier: "Replay the webhook." }],
+        costUsd: 0.02,
+        servedModel: "google/gemini-2.5-pro",
+      },
+    ]);
+    assert.equal(merged.verdict, "weak");
+    assert.equal(merged.challenges[0].severity, "serious");
+    assert.equal(merged.costUsd, 0.03);
+    assert.equal(merged.servedModel, "google/gemini-2.5-pro");
+    assert.match(merged.verdictReason, /Part 1: The charge helper still commits/);
+    assert.match(merged.verdictReason, /Part 2: A retry can charge twice/);
+    const combined = combineChunkReview([
+      { verdict: "holds", verdictReason: "Fine.", challenges: [], servedModel: "google/gemini-2.5-pro", costUsd: 0.01 },
+      { verdict: "refuted", verdictReason: "The row is half-written.", challenges: [], servedModel: "google/gemini-2.5-pro", costUsd: 0.01 },
+    ], { authorVendor: "anthropic", excludedVendors: ["anthropic"] });
+    assert.equal(combined.badge, "doesn't hold up");
+    assert.equal(combined.check.decorrelated, true);
+    const one = combineChunkReview([
+      { verdict: "holds", verdictReason: "Fine as written.", challenges: [{ severity: "minor", challenge: "Naming.", falsifier: "Rename." }], servedModel: "google/gemini-2.5-pro", costUsd: 0.01 },
+    ], { authorVendor: "openai", excludedVendors: ["openai"] });
+    assert.equal(one.verdictReason, "Fine as written.");
+    assert.equal(one.companyLine, "Author model vendor: openai, judge: google (different company ✓)");
+  });
+
+  it("stops after the chunk cap and names the files that were not reviewed", () => {
+    const codePaths = ["src/a0.mjs", "src/a1.mjs", "src/a2.mjs", "src/a3.mjs", "src/a4.mjs", "src/a5.mjs"];
+    const sections = codePaths.map((path, index) => gitFile(path, `CODE${index}`));
+    const doc = gitFile("docs/late.md", "DOCLATE");
+    const generated = gitFile("dist/bundle.min.js", "GENFILE");
+    const budget = sections[0].length;
+    const planned = planReviewWriteUps({
+      ...SHARED,
+      files: [...codePaths, "docs/late.md", "dist/bundle.min.js"].map((path) => ({
+        path, status: "modified", additions: 1, deletions: 0,
+      })),
+      diff: doc + generated + sections.join(""),
+      diffCharBudget: budget,
+      chunked: true,
+      maxChunks: DIFF_CHUNK_CAP,
+    });
+    assert.equal(planned.partCount, DIFF_CHUNK_CAP);
+    assert.equal(DIFF_CHUNK_CAP, 6);
+    const dropped = planned.unreviewedFiles.map((file) => file.path);
+    assert.ok(dropped.includes("docs/late.md"));
+    assert.ok(dropped.includes("dist/bundle.min.js"));
+    for (const path of codePaths) assert.equal(dropped.includes(path), false, path);
+    for (const text of planned.texts) {
+      assert.equal(diffOf(text).includes("DOCLATE"), false);
+      assert.equal(diffOf(text).includes("GENFILE"), false);
+      assert.match(text.split("## Changed files")[1], /docs\/late\.md/);
+    }
+    const body = formatGrillComment({
+      kind: "result",
+      sha: SHA,
+      tier: "high",
+      badge: "shaky",
+      partCount: planned.partCount,
+      unreviewedFiles: planned.unreviewedFiles,
+      challenges: [],
+      servedModel: "google/gemini-2.5-pro",
+      costUsd: 0.02,
+    });
+    assert.match(body, /Reviewed in 6 parts/);
+    assert.match(body, /Part of this diff was not reviewed/);
+    assert.match(body, /docs\/late\.md/);
+    assert.match(body, /dist\/bundle\.min\.js/);
+    assert.equal(body.includes("(part of this file)"), false);
+
+    const huge = gitFile("api/pay.mjs", "HUNK", 8).replace(/\+HUNK\d/g, (token, offset) => `+HUNK${token.slice(5)}${"y".repeat(180)}`);
+    const partial = planReviewWriteUps({
+      ...SHARED,
+      files: [{ path: "api/pay.mjs", status: "modified", additions: 8, deletions: 0 }],
+      diff: huge,
+      diffCharBudget: 420,
+      chunked: true,
+      maxChunks: 2,
+    });
+    assert.equal(partial.partCount, 2);
+    assert.equal(partial.unreviewedFiles.length, 1);
+    assert.equal(partial.unreviewedFiles[0].path, "api/pay.mjs");
+    assert.equal(partial.unreviewedFiles[0].partial, true);
+    const partialComment = formatGrillComment({
+      kind: "result",
+      sha: SHA,
+      tier: "high",
+      badge: "shaky",
+      partCount: partial.partCount,
+      unreviewedFiles: partial.unreviewedFiles,
+      servedModel: "google/gemini-2.5-pro",
+      costUsd: 0,
+    });
+    assert.match(partialComment, /api\/pay\.mjs \(part of this file\)/);
+    assert.match(partialComment, /Part of this diff was not reviewed/);
+    assert.match(partialComment, /This is not a complete review/);
+    assert.match(partialComment, /judged on its own/);
+  });
+
+  it("does not call a partial read solid, and one excluded part fails the whole review", () => {
+    const held = Array.from({ length: 6 }, () => ({
+      verdict: "holds",
+      verdictReason: "This part holds.",
+      challenges: [],
+      servedModel: "google/gemini-2.5-pro",
+      costUsd: 0.01,
+    }));
+    const combined = combineChunkReview(held, { authorVendor: "anthropic", excludedVendors: ["anthropic"] });
+    assert.equal(combined.badge, "solid");
+    assert.equal(combined.check.decorrelated, true);
+    const solid = reviewOutcome({ check: combined.check, badge: combined.badge, degradedNotes: combined.notes });
+    assert.deepEqual(solid.labels, { add: ["grill-solid"], remove: ["needs-review"] });
+    const partial = labelsAfterCoverage(solid.labels, {
+      unreviewedFiles: [{ path: "src/missed.mjs", partial: false }],
+    });
+    assert.deepEqual(partial, { add: [], remove: [] });
+    const shaky = labelsAfterCoverage(
+      { add: ["needs-review"], remove: ["grill-solid"] },
+      { unreviewedFiles: [{ path: "src/missed.mjs" }] },
+    );
+    assert.deepEqual(shaky, { add: ["needs-review"], remove: ["grill-solid"] });
+    assert.match(readFileSync(join(ROOT, "scripts/grillPr.mjs"), "utf8"), /labelsAfterCoverage\(outcome\.labels/);
+    const action = readFileSync(join(ROOT, "pr-review/review.mjs"), "utf8");
+    assert.match(action, /advisoryResult\(reviewOutcome/);
+    assert.doesNotMatch(action, /--add-label|ensureLabel/);
+
+    const mixed = combineChunkReview([
+      { verdict: "holds", verdictReason: "Fine.", challenges: [], servedModel: "google/gemini-2.5-pro", costUsd: 0.01 },
+      { verdict: "weak", verdictReason: "A same-company part.", challenges: [], servedModel: "anthropic/claude-opus-4", costUsd: 0.01 },
+    ], { authorVendor: "anthropic", excludedVendors: ["anthropic"] });
+    assert.equal(mixed.check.decorrelated, false);
+    assert.equal(mixed.check.verifiable, true);
+    assert.match(mixed.companyLine, /Part 1:.*google/);
+    assert.match(mixed.companyLine, /Part 2:.*anthropic \(NOT decorrelated\)/);
+    const failed = reviewOutcome({ check: mixed.check, badge: mixed.badge, degradedNotes: mixed.notes });
+    assert.equal(failed.failJob, true);
+    assert.equal(failed.kind, "not-decorrelated");
+    assert.deepEqual(failed.labels, { add: ["needs-review"], remove: ["grill-solid"] });
+  });
+
+  it("turns chunking off from the env var or the config flag and then truncates in one read", () => {
+    assert.equal(chunkedDiffEnabled({}, { defaultOn: true }), true);
+    assert.equal(chunkedDiffEnabled({}, { defaultOn: false }), false);
+    assert.equal(chunkedDiffEnabled({ [CHUNKED_DIFF_ENV]: "0" }, { defaultOn: true }), false);
+    assert.equal(chunkedDiffEnabled({ [CHUNKED_DIFF_ENV]: "off" }, { defaultOn: true, configFlag: true }), false);
+    assert.equal(chunkedDiffEnabled({ [CHUNKED_DIFF_ENV]: "1" }, { defaultOn: false }), true);
+    assert.equal(chunkedDiffEnabled({}, { defaultOn: true, configFlag: false }), false);
+    assert.equal(chunkedDiffEnabled({}, { defaultOn: false, configFlag: true }), true);
+    const raw = JSON.parse(readFileSync(join(ROOT, ".github/automerge.json"), "utf8"));
+    assert.equal(loadConfig(raw).chunkedDiff, undefined);
+    assert.equal(loadConfig({ ...raw, chunkedDiff: false }).chunkedDiff, false);
+    assert.throws(() => loadConfig({ ...raw, chunkedDiff: "no" }), /chunkedDiff/);
+
+    const tail = "UNIQUE_TAIL_SHOULD_BE_GONE";
+    const diff = `${gitFile("api/pay.mjs", "KEEP")}${"changed line\n".repeat(40)}${tail}`;
+    const planned = planReviewWriteUps({
+      ...SHARED,
+      files: [{ path: "api/pay.mjs", status: "modified", additions: 40, deletions: 0 }],
+      diff,
+      diffCharBudget: 400,
+      chunked: false,
+    });
+    assert.equal(planned.partCount, 1);
+    assert.deepEqual(planned.unreviewedFiles, []);
+    assert.match(planned.texts[0], /The diff is truncated/);
+    assert.equal(planned.texts[0].includes(tail), false);
+    const forcedOff = planReviewWriteUps({
+      ...SHARED,
+      files: [{ path: "api/pay.mjs", status: "modified", additions: 1, deletions: 0 }],
+      diff: gitFile("api/pay.mjs", "CODE") + gitFile("docs/guide.md", "DOCS"),
+      diffCharBudget: gitFile("api/pay.mjs", "CODE").length,
+      chunked: chunkedDiffEnabled({ [CHUNKED_DIFF_ENV]: "0" }, { defaultOn: true }),
+    });
+    assert.equal(forcedOff.partCount, 1);
+    assert.match(forcedOff.texts[0], /The diff is truncated/);
   });
 });
 
@@ -416,11 +686,14 @@ describe("the grill workflow contract", () => {
     assert.match(runner, /GRILL_QUESTION/);
     assert.match(runner, /"--json"/);
     assert.match(runner, /judgePlan/);
-    assert.match(runner, /companyCheck/);
+    assert.match(runner, /combineChunkReview/);
+    assert.match(runner, /labelsAfterCoverage/);
     assert.match(runner, /reviewOutcome/);
+    assert.match(runner, /chunkedDiffEnabled\(process\.env, \{ defaultOn: true, configFlag: config\.chunkedDiff \}\)/);
     assert.match(runner, /env\.JUDGE_MODEL = plan\.judgeModel/);
     assert.doesNotMatch(runner, /gemini-2\.5-pro|gpt-5\.6-sol/);
     const core = readFileSync(join(ROOT, "scripts/grillPrCore.mjs"), "utf8");
+    assert.match(core, /export function companyCheck/);
     assert.match(core, /openrouter\/auto/);
     assert.doesNotMatch(core, /gemini-2\.5-pro|gpt-5\.6-sol|defaultJudgeModel|alternateJudgeModel/);
     assert.doesNotMatch(yaml, /gemini-2\.5-pro|gpt-5\.6-sol/);

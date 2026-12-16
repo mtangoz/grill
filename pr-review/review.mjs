@@ -6,7 +6,7 @@
 // It does not check out the pull request branch, does not run that branch's code,
 // does not add labels, and does not fail the check.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -27,13 +27,14 @@ import {
 import {
   GRILL_MARKER,
   GRILL_QUESTION,
-  actionableDegraded,
-  buildWriteUp,
-  companyCheck,
+  DIFF_CHUNK_CAP,
+  chunkedDiffEnabled,
+  combineChunkReview,
   formatGrillComment,
   judgePlan,
+  mapPool,
+  planReviewWriteUps,
   reviewOutcome,
-  verdictBadge,
 } from "../scripts/grillPrCore.mjs";
 import { stripSecrets } from "../scripts/judgeCore.mjs";
 
@@ -139,6 +140,49 @@ function runJudge(subjectPath, plan, key) {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
     timeout: 13 * 60 * 1000,
+  });
+}
+
+function runJudgeAsync(subjectPath, plan, key) {
+  const cap = 8 * 1024 * 1024;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const child = spawn(process.execPath, [JUDGE, ...judgeArgv(subjectPath, plan)], {
+      cwd: ROOT,
+      env: judgeChildEnv(process.env, plan, key),
+      timeout: 13 * 60 * 1000,
+    });
+    let stdout = "";
+    let stderr = "";
+    let overflow = false;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (overflow) return;
+      stdout += chunk;
+      if (stdout.length > cap) overflow = true;
+    });
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < cap) stderr += chunk;
+    });
+    child.on("error", (error) => done({ status: null, stdout, stderr, error }));
+    child.on("close", (status, signal) => {
+      if (overflow) {
+        done({ status: null, stdout: "", stderr, error: new Error("judge output exceeded the capture limit") });
+        return;
+      }
+      done({
+        status,
+        stdout,
+        stderr,
+        error: signal ? new Error(`judge stopped (${signal})`) : undefined,
+      });
+    });
   });
 }
 
@@ -327,7 +371,7 @@ async function main() {
     return;
   }
 
-  const writeUp = buildWriteUp({
+  const planned = planReviewWriteUps({
     title: pr.title ?? "",
     body: pr.body ?? "",
     tier: classified.tier,
@@ -341,33 +385,67 @@ async function main() {
     })),
     diff: fetched.diff,
     diffCharBudget: config.diffCharBudget,
+    chunked: chunkedDiffEnabled(process.env, { defaultOn: false }),
   });
-  if (writeUp.secrets.length > 0) {
-    console.error(`Secret-shaped strings remained: ${writeUp.secrets.length}. Nothing was sent.`);
+  if (planned.writeUps.some((writeUp) => writeUp.secrets.length > 0)) {
+    console.error(`Secret-shaped strings remained: ${planned.secrets.length}. Nothing was sent.`);
     post(repo, prNumber, comments, blockedComment("secrets"), botLogin);
     return;
   }
 
-  let judged;
+  let judgedList = [];
   let judgeMs = Number.NaN;
   if (auth.mode === "grill-key") {
-    const hosted = await runHosted(writeUp.text, plan, auth.key);
-    judgeMs = hosted.ms;
-    if (hosted.comment) {
-      post(repo, prNumber, comments, hosted.comment, botLogin);
-      console.log("Posted.");
-      return;
+    if (planned.texts.length === 1) {
+      const hosted = await runHosted(planned.texts[0], plan, auth.key);
+      judgeMs = hosted.ms;
+      if (hosted.comment) {
+        post(repo, prNumber, comments, hosted.comment, botLogin);
+        console.log("Posted.");
+        return;
+      }
+      judgedList = [hosted.judged];
+    } else {
+      console.log(`Reviewing the diff in ${planned.texts.length} parts.`);
+      const started = Date.now();
+      const hosted = await mapPool(planned.texts, DIFF_CHUNK_CAP, (text) => runHosted(text, plan, auth.key));
+      judgeMs = Date.now() - started;
+      const failed = hosted.find((result) => result.comment);
+      if (failed) {
+        post(repo, prNumber, comments, failed.comment, botLogin);
+        console.log("Posted.");
+        return;
+      }
+      judgedList = hosted.map((result) => result.judged);
     }
-    judged = hosted.judged;
   } else {
     const dir = mkdtempSync(join(tmpdir(), "grill-action-"));
-    const subjectPath = join(dir, "subject.md");
-    let child;
     try {
-      writeFileSync(subjectPath, writeUp.text, { mode: 0o600 });
+      const paths = planned.texts.map((text, index) => {
+        const subjectPath = join(dir, planned.texts.length === 1 ? "subject.md" : `subject-${index}.md`);
+        writeFileSync(subjectPath, text, { mode: 0o600 });
+        return subjectPath;
+      });
       const judgeStarted = Date.now();
-      child = runJudge(subjectPath, plan, auth.key);
+      const children = paths.length === 1
+        ? [runJudge(paths[0], plan, auth.key)]
+        : await mapPool(paths, DIFF_CHUNK_CAP, (subjectPath) => runJudgeAsync(subjectPath, plan, auth.key));
       judgeMs = Date.now() - judgeStarted;
+      for (const child of children) {
+        if (!child || child.status !== 0 || child.error) {
+          const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
+          console.error(detail.slice(0, 4000));
+          post(repo, prNumber, comments, blockedComment("error"), botLogin);
+          return;
+        }
+        try {
+          judgedList.push(parseJudge(child.stdout));
+        } catch (err) {
+          logError(err);
+          post(repo, prNumber, comments, blockedComment("error"), botLogin);
+          return;
+        }
+      }
     } catch (err) {
       logError(err);
       post(repo, prNumber, comments, blockedComment("error"), botLogin);
@@ -375,36 +453,20 @@ async function main() {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    if (!child || child.status !== 0 || child.error) {
-      const detail = stripSecrets(`${child?.stderr || ""}\n${child?.stdout || ""}\n${child?.error?.message || ""}`).text;
-      console.error(detail.slice(0, 4000));
-      post(repo, prNumber, comments, blockedComment("error"), botLogin);
-      return;
-    }
-    try {
-      judged = parseJudge(child.stdout);
-    } catch (err) {
-      logError(err);
-      post(repo, prNumber, comments, blockedComment("error"), botLogin);
-      return;
-    }
   }
   if (headMoved(repo, prNumber, sha)) {
     console.log("Head moved while the judge ran. Dropping this result.");
     return;
   }
 
-  const badge = verdictBadge(judged.verdict);
-  const notes = actionableDegraded(judged.degraded);
-  const check = companyCheck({
-    servedModel: judged.servedModel,
+  const combined = combineChunkReview(judgedList, {
     authorVendor: plan.authorVendor,
     excludedVendors: plan.excludedVendors,
   });
   const outcome = advisoryResult(reviewOutcome({
-    check,
-    badge,
-    degradedNotes: notes,
+    check: combined.check,
+    badge: combined.badge,
+    degradedNotes: combined.notes,
     needsReviewLabel: config.needsReviewLabel,
     grillSolidLabel: config.grillSolidLabel,
   }));
@@ -412,26 +474,28 @@ async function main() {
     sha,
     tier: classified.tier,
     reasons,
-    servedModel: judged.servedModel,
-    costUsd: judged.costUsd,
+    servedModel: combined.servedModel,
+    costUsd: combined.costUsd,
     ms: judgeMs,
-    companyLine: check.line,
-    verdictReason: judged.verdictReason,
-    challenges: judged.challenges,
-    badge,
+    companyLine: combined.companyLine,
+    verdictReason: combined.verdictReason,
+    challenges: combined.challenges,
+    badge: combined.badge,
+    partCount: planned.partCount,
+    unreviewedFiles: planned.unreviewedFiles,
   };
   if (outcome.kind === "not-decorrelated") {
     post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "not-decorrelated" }), botLogin);
-    console.log(`${check.line} Advisory only.`);
+    console.log(`${combined.companyLine} Advisory only.`);
     return;
   }
   if (outcome.kind === "degraded") {
-    post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "degraded", degraded: notes }), botLogin);
+    post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "degraded", degraded: combined.notes }), botLogin);
     console.log("Degraded judge run. No label change.");
     return;
   }
   post(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "result" }), botLogin);
-  console.log(`${check.line} Verdict ${badge}. Model ${judged.servedModel || "unavailable"}. Cost ${judged.costUsd ?? "unknown"}.`);
+  console.log(`${combined.companyLine} Verdict ${combined.badge}. Model ${combined.servedModel || "unavailable"}. Cost ${combined.costUsd ?? "unknown"}.`);
 }
 
 const invoked = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";

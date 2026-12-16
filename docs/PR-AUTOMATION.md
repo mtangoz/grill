@@ -88,7 +88,7 @@ A diff over 4,000 changed lines, or a diff body over 500,000 characters, is stil
 
 The job checks out `github.event.pull_request.base.sha` and runs `scripts/grillPr.mjs` from that commit. The script reads the title, body, and changed-file list with `gh`, and the diff with `Accept: application/vnd.github.diff`. It writes a subject file under the runner temp directory and deletes it after the judge returns.
 
-The subject tells the judge what the pull request claims (title and body), the risk tier and why, the changed files, and the diff. The diff is capped at 24,000 characters and the subject says when that cap cut it. Secret-shaped strings and contact details are stripped before the judge sees the text. The question passed to `scripts/judge.mjs` is: "Should this PR be merged as is? What could break, what's untested, and what's the cheapest check before merging?"
+The subject tells the judge what the pull request claims (title and body), the risk tier and why, the changed files, and the diff. A diff that fits in 24,000 characters is one judge call. A longer diff is split on file boundaries into parts of about 24,000 characters, at most 6 parts. Each part includes the title, the description, and the full changed-file list. Higher-risk code is sent before tests, docs, and generated files. If the diff needs more than 6 parts, the comment names the files that were not reviewed. Set `chunkedDiff` to false in `.github/automerge.json`, or set `GRILL_CHUNKED_DIFF=0`, to use one read that cuts the diff at 24,000 characters. Secret-shaped strings and contact details are stripped before the judge sees the text. The question passed to `scripts/judge.mjs` is: "Should this PR be merged as is? What could break, what's untested, and what's the cheapest check before merging?"
 
 The judge runs with `OPENROUTER_API_KEY` set from the repository secret `GRILL_CI_OPENROUTER_KEY`. If that secret is missing, the job posts one comment that Grill CI is not configured and exits successfully. That comment does not record the head SHA, so the next push grills the pull request once the secret exists.
 
@@ -126,7 +126,7 @@ A finished grill, a size skip, and a low-risk follow-up that replaces an older g
 Labels:
 
 - `shaky` or `doesn't hold up` adds `needs-review` and removes `grill-solid`. `needs-review` is a blocking label, so auto-merge turns off.
-- `solid` or `solid if` adds `grill-solid` and removes `needs-review`. `grill-solid` does not make the pull request low risk.
+- `solid` or `solid if` adds `grill-solid` and removes `needs-review`. `grill-solid` does not make the pull request low risk. If some files were not reviewed, Grill CI does not add `grill-solid` and does not clear `needs-review`.
 - A low-risk follow-up does not clear labels. Remove `needs-review` yourself if that diff should auto-merge.
 
 The verdict is advisory. The job passes for a solid verdict and for a shaky one. It fails when the judge run errors, and it fails when the model that answered is from an excluded company. It does not block merging unless branch protection is later told to require it. `needs-review` still blocks auto-merge.

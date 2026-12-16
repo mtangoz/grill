@@ -390,15 +390,18 @@ describe("the action folder", () => {
     assert.match(action, /openrouter-key/);
     assert.ok(action.indexOf("grill-key") < action.indexOf("openrouter-key"));
     assert.match(action, /github\.action_path \}\}\/review\.mjs/);
+    assert.match(action, /chunked-diff/);
+    assert.match(action, /GRILL_CHUNKED_DIFF: \$\{\{ inputs\.chunked-diff \}\}/);
     assert.match(action, /exit 0/);
     assert.doesNotMatch(action, /pull_request_target/);
     assert.doesNotMatch(action, /actions\/checkout/);
     assert.doesNotMatch(action, /JUDGE_MODEL|GRILL_JUDGE_COMMIT|gemini-|gpt-|claude-/);
 
     assert.match(runner, /application\/vnd\.github\.diff/);
-    assert.match(runner, /buildWriteUp/);
+    assert.match(runner, /planReviewWriteUps/);
     assert.match(runner, /judgePlan/);
-    assert.match(runner, /companyCheck/);
+    assert.match(runner, /combineChunkReview/);
+    assert.match(runner, /chunkedDiffEnabled\(process\.env, \{ defaultOn: false \}\)/);
     assert.match(runner, /advisoryResult\(reviewOutcome/);
     assert.match(runner, /formatGrillComment/);
     assert.match(runner, /decideReview/);
