@@ -477,7 +477,9 @@ describe("the site build", () => {
   });
 
   // Search engines read one schema.org block. It restates the homepage and adds no offer,
-  // rating, or review. ProductivityApplication is the closer schema.org category: Grill is a
+  // rating, review, price, address, or Organization. alternateName is the names people search.
+  // keywords are product terms already visible on the page, so a generic "Grill" can be tied
+  // to this site. ProductivityApplication is the closer schema.org category: Grill is a
   // tool for challenging a plan before you act, not a business system. The block is data.
   // Every other <script> has to be one the build already emitted.
   it("publishes one SoftwareApplication JSON-LD block and no other script", () => {
@@ -527,11 +529,41 @@ describe("the site build", () => {
       const meta = home.match(/<meta name="description" content="([^"]*)">/)?.[1]
         ?.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       assert.equal(parsed.description, meta);
-      const forbidden = ["offers", "aggregateRating", "review"];
+      assert.deepEqual(parsed.alternateName, ["Grill your AI", "grillyour.ai"]);
+      // Product terms a scanner may read from keywords. Keep a term only when the homepage
+      // already shows it. Do not add page copy to make one qualify.
+      const CANDIDATES = ["AI second opinion", "independent judge", "decision review", "MCP server", "ChatGPT app"];
+      const body = home.split(/<body[^>]*>/i)[1]?.split(/<\/body>/i)[0] ?? "";
+      const visible = body
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+      const onPage = CANDIDATES.filter((term) => visible.includes(term.toLowerCase()));
+      assert.ok(onPage.length > 0, "the homepage shows none of the product terms");
+      assert.equal(typeof parsed.keywords, "string");
+      const terms = parsed.keywords.split(",").map((term) => term.trim()).filter((term) => term.length > 0);
+      for (const term of terms) {
+        assert.ok(CANDIDATES.includes(term), `keyword is not a homepage product term: ${term}`);
+        assert.ok(visible.includes(term.toLowerCase()), `keyword is not in the homepage's visible text: ${term}`);
+      }
+      assert.deepEqual(terms, onPage);
+      assert.equal(parsed.keywords, onPage.join(", "));
+      const forbidden = ["offers", "aggregateRating", "review", "price", "priceCurrency", "address"];
       const walk = (node) => {
         if (!node || typeof node !== "object") return;
         for (const key of Object.keys(node)) {
           assert.equal(forbidden.includes(key), false, key);
+          if (key === "@type") {
+            const types = [].concat(node[key]);
+            assert.equal(types.includes("Organization"), false, "Organization");
+          }
           walk(node[key]);
         }
       };

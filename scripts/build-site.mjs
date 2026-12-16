@@ -37,12 +37,15 @@ const DESCRIPTION =
 // One schema.org block on the homepage. The description is the meta description above.
 // ProductivityApplication is the closer category: Grill challenges a plan before you act.
 // Nothing here is an offer, a rating, a review, or a claim the homepage does not already make.
+// alternateName is what people search. keywords are product terms already visible on the page.
 const SOFTWARE_APPLICATION = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: "Grill",
+  alternateName: ["Grill your AI", "grillyour.ai"],
   url: SITE_URL,
   description: DESCRIPTION,
+  keywords: "independent judge",
   applicationCategory: "ProductivityApplication",
   operatingSystem: "Any",
   sameAs: [GITHUB_URL],
