@@ -46,7 +46,9 @@ describe("account CI keys", () => {
   it("compares hashes in constant time and rejects a miss", () => {
     const hash = hashAccountKey(mintAccountKey().key, PEPPER);
     assert.equal(acceptStoredHash(hash, hash), true);
-    assert.equal(acceptStoredHash(hash, `${hash.slice(0, -1)}0`), false);
+    const miss = `${hash.slice(0, -1)}${hash.endsWith("0") ? "1" : "0"}`;
+    assert.notEqual(miss, hash);
+    assert.equal(acceptStoredHash(hash, miss), false);
     assert.equal(acceptStoredHash(hash, ""), false);
     assert.equal(acceptStoredHash("", hash), false);
     assert.equal(hashesEqual("ab", "ab"), true);
