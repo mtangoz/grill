@@ -267,7 +267,7 @@ const VERDICT_SEVERITY = Object.freeze({
 /**
  * On unless this repository's config says otherwise, or the env var forces a side.
  * Callers pass `defaultOn` for when neither the env var nor `chunkedDiff` is set.
- * This repo's CI defaults on. The reusable action defaults off.
+ * This repo's CI and the reusable action both default on. Set the env var to 0 to turn it off.
  */
 export function chunkedDiffEnabled(env = {}, { defaultOn = false, configFlag } = {}) {
   const raw = String(env?.[CHUNKED_DIFF_ENV] ?? "").trim().toLowerCase();
@@ -717,11 +717,14 @@ export function grillLabels(badge, { needsReviewLabel = "needs-review", grillSol
 }
 
 /**
- * A partial read must not clear a review hold or add the solid label.
- * A shaky partial read still adds needs-review. A complete read is unchanged.
+ * A partial read, or a review split into more than one part, must not clear a
+ * review hold or add the solid label. Each part was judged on its own, so a
+ * problem that shows up only across parts may have been missed. A shaky result
+ * still adds needs-review. A single complete part is unchanged.
  */
 export function labelsAfterCoverage(labels, {
   unreviewedFiles = [],
+  partCount = 1,
   needsReviewLabel = "needs-review",
   grillSolidLabel = "grill-solid",
 } = {}) {
@@ -729,12 +732,25 @@ export function labelsAfterCoverage(labels, {
     add: Array.isArray(labels?.add) ? [...labels.add] : [],
     remove: Array.isArray(labels?.remove) ? [...labels.remove] : [],
   };
-  if (!Array.isArray(unreviewedFiles) || unreviewedFiles.length === 0) return plan;
+  const unread = Array.isArray(unreviewedFiles) && unreviewedFiles.length > 0;
+  const count = Number(partCount);
+  const split = Number.isInteger(count) && count > 1;
+  if (!unread && !split) return plan;
   const same = (left, right) => String(left).toLowerCase() === String(right).toLowerCase();
   return {
     add: plan.add.filter((name) => !same(name, grillSolidLabel)),
     remove: plan.remove.filter((name) => !same(name, needsReviewLabel)),
   };
+}
+
+function resultClose(state) {
+  const count = Number(state?.partCount);
+  const unread = Array.isArray(state?.unreviewedFiles) && state.unreviewedFiles.length > 0;
+  const heldBack = (Number.isInteger(count) && count > 1) || unread;
+  const solidLine = heldBack
+    ? "This review does not add `grill-solid` and does not clear `needs-review`. A shaky result still adds `needs-review`."
+    : "A solid verdict clears `needs-review`.";
+  return `The verdict is advisory. The job fails when the served model is from an excluded company. \`needs-review\` blocks auto-merge. \`grill-solid\` does not make a pull request low risk. ${solidLine} Use \`do-not-merge\` when a later solid grill should still not merge.`;
 }
 
 function reasonBlock(reasons) {
@@ -854,7 +870,7 @@ export function formatGrillComment(state = {}) {
     challengeBlock(state.challenges),
     coverageBlock(state),
     `Cost: ${formatCost(state.costUsd)}.`,
-    "The verdict is advisory. The job fails when the served model is from an excluded company. `needs-review` blocks auto-merge. `grill-solid` does not make a pull request low risk. A solid verdict clears `needs-review`. Use `do-not-merge` when a later solid grill should still not merge.",
+    resultClose(state),
     runNote(state),
   ]);
 }

@@ -3165,8 +3165,14 @@ describe("hosted mappings and ledger pins", () => {
     assert.ok(apiFns.length <= 12, apiFns.join(", "));
     const hosted = readFileSync(join(ROOT, "api/_hosted.mjs"), "utf8");
     const urls = [...hosted.matchAll(/https?:\/\/[^\s"'`]+/g)].map((match) => match[0]);
-    // The Google Calendar address is a subscribe link on the page for the person to click. The server never fetches it.
-    assert.deepEqual(urls, ["https://api.clerk.com", "https://auth.agentid.com/v0/userinfo", "https://calendar.google.com/calendar/r", "https://grillyour.ai/"]);
+    // Calendar and the pull request review readme are links on the page. The server never fetches them.
+    assert.deepEqual(urls, [
+      "https://api.clerk.com",
+      "https://auth.agentid.com/v0/userinfo",
+      "https://calendar.google.com/calendar/r",
+      "https://grillyour.ai/",
+      "https://github.com/mtangoz/grill/blob/main/pr-review/README.md",
+    ]);
     assert.doesNotMatch(hosted, /fetch\([^)]*GOOGLE_CALENDAR_SUBSCRIBE/);
     const childEnv = hosted.slice(hosted.indexOf("function judgeChildEnv"), hosted.indexOf("function startJudge"));
     assert.doesNotMatch(childEnv, /JUDGE_MODEL/);

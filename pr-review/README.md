@@ -4,7 +4,7 @@ Grill is an independent judge that isn't grading its own work. This action posts
 
 The risk classes are the same ones Grill uses on its own pull requests. A small diff on a safe path is low risk and is not sent to the judge. Anything else is medium, or high when the path or the size is high risk. A diff that is too large is skipped. Strings that look like secrets are removed first. The pull request branch is not checked out, and its code is not run.
 
-A diff that fits in one read is one judge call. Set `chunked-diff` to `1` to review a larger diff in up to 6 parts. Each part includes the title, the description, and the full file list. Higher-risk code is reviewed before tests, docs, and generated files. The comment names any file that was not reviewed. Leave `chunked-diff` empty for a single read.
+A diff that fits in one read is one judge call. A larger diff is reviewed in up to 6 parts. Each part includes the title, the description, and the full file list. Higher-risk code is reviewed before tests, docs, and generated files. The comment names any file that was not reviewed. Set `chunked-diff` to `0` for a single read that cuts the diff.
 
 The judge is OpenRouter's Auto Router, `openrouter/auto`. No model is pinned. If the pull request names the company that wrote it, that company is left out. The login `claude[bot]` means Anthropic. The login `chatgpt-codex-connector[bot]` means OpenAI. A head branch that starts with `claude/` or `codex/` is read the same way. Anyone else can add one line to the pull request body:
 
@@ -51,4 +51,4 @@ jobs:
 
 `github-token`. Used to read the pull request and to post the comment. It defaults to the workflow token. The job needs `contents: read` and `pull-requests: write`.
 
-`chunked-diff`. Optional. Set to `1` to review a large diff in up to 6 parts. Empty means one read.
+`chunked-diff`. Optional. Defaults to `1`, which reviews a large diff in up to 6 parts. Set to `0` for one read that cuts the diff. A workflow pinned to an older commit keeps that commit's default.

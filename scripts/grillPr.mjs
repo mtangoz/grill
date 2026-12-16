@@ -423,6 +423,7 @@ async function main() {
   });
   const labelPlan = labelsAfterCoverage(outcome.labels, {
     unreviewedFiles: planned.unreviewedFiles,
+    partCount: planned.partCount,
     needsReviewLabel: config.needsReviewLabel,
     grillSolidLabel: config.grillSolidLabel,
   });

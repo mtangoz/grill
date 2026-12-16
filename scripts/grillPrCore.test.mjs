@@ -283,7 +283,7 @@ describe("chunked diffs", () => {
       { unreviewedFiles: [{ path: "src/missed.mjs" }] },
     );
     assert.deepEqual(shaky, { add: ["needs-review"], remove: ["grill-solid"] });
-    assert.match(readFileSync(join(ROOT, "scripts/grillPr.mjs"), "utf8"), /labelsAfterCoverage\(outcome\.labels/);
+    assert.match(readFileSync(join(ROOT, "scripts/grillPr.mjs"), "utf8"), /labelsAfterCoverage\(outcome\.labels, \{[\s\S]*?partCount: planned\.partCount,/);
     const action = readFileSync(join(ROOT, "pr-review/review.mjs"), "utf8");
     assert.match(action, /advisoryResult\(reviewOutcome/);
     assert.doesNotMatch(action, /--add-label|ensureLabel/);
@@ -300,6 +300,35 @@ describe("chunked diffs", () => {
     assert.equal(failed.failJob, true);
     assert.equal(failed.kind, "not-decorrelated");
     assert.deepEqual(failed.labels, { add: ["needs-review"], remove: ["grill-solid"] });
+  });
+
+  it("does not mark a multi-part review solid, and a single part still can", () => {
+    const solid = { add: ["grill-solid"], remove: ["needs-review"] };
+    const shaky = { add: ["needs-review"], remove: ["grill-solid"] };
+    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 1, unreviewedFiles: [] }), solid);
+    assert.deepEqual(labelsAfterCoverage(shaky, { partCount: 1 }), shaky);
+    assert.deepEqual(labelsAfterCoverage(solid), solid);
+    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 2, unreviewedFiles: [] }), { add: [], remove: [] });
+    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 6 }), { add: [], remove: [] });
+    assert.deepEqual(labelsAfterCoverage(shaky, { partCount: 3, unreviewedFiles: [] }), shaky);
+    assert.deepEqual(
+      labelsAfterCoverage(solid, { partCount: 2, unreviewedFiles: [{ path: "src/a.mjs" }] }),
+      { add: [], remove: [] },
+    );
+    assert.deepEqual(
+      labelsAfterCoverage(
+        { add: ["Grill-Solid"], remove: ["Needs-Review"] },
+        { partCount: 2 },
+      ),
+      { add: [], remove: [] },
+    );
+    const one = formatGrillComment({ kind: "result", sha: SHA, tier: "medium", badge: "solid", partCount: 1, challenges: [] });
+    const many = formatGrillComment({ kind: "result", sha: SHA, tier: "medium", badge: "solid", partCount: 2, unreviewedFiles: [], challenges: [] });
+    assert.match(one, /A solid verdict clears `needs-review`/);
+    assert.doesNotMatch(one, /does not add `grill-solid`/);
+    assert.match(many, /This review does not add `grill-solid` and does not clear `needs-review`/);
+    assert.match(many, /A shaky result still adds `needs-review`/);
+    assert.doesNotMatch(many, /A solid verdict clears `needs-review`/);
   });
 
   it("turns chunking off from the env var or the config flag and then truncates in one read", () => {
