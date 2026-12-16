@@ -4195,6 +4195,8 @@ const ACCOUNT_STYLE = `<style>
     @media (prefers-color-scheme: dark) {
       #delete-account summary, #delete-account a.danger { color: #f0b4aa; }
     }
+    #ci-keys pre.config { margin: 0.55rem 0 0.7rem; max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
+    #ci-keys ol { margin-top: 0.35rem; }
     </style>`;
 
 function checksLeftCount(freeLeft, prepaid) {
@@ -4244,6 +4246,14 @@ function renderAccount(account, credit, extra = {}) {
   );
 }
 
+/** The action step from pr-review/example.yml. A test checks it stays that step. */
+const PR_REVIEW_STEP = [
+  "      - uses: mtangoz/grill/pr-review@<sha>",
+  '        with: {grill-key: "${{ secrets.GRILL_KEY }}"}',
+].join("\n");
+
+const PR_REVIEW_README = "https://github.com/mtangoz/grill/blob/main/pr-review/README.md";
+
 function renderCiKeys(keys, field, newKey) {
   const rows = (Array.isArray(keys) ? keys : []).map((row) => {
     const created = formatDay(String(row.createdAt || "").slice(0, 10));
@@ -4266,6 +4276,14 @@ function renderCiKeys(keys, field, newKey) {
     ${once}
     ${list}
     ${create}
+    <p><strong>On a pull request</strong></p>
+    <ol>
+      <li>Create a key.</li>
+      <li>Save it as the GitHub Actions secret <code>GRILL_KEY</code>.</li>
+      <li>Add a workflow that uses <code>mtangoz/grill/pr-review@&lt;sha&gt;</code> and passes that secret as <code>grill-key</code>.</li>
+    </ol>
+    <pre class="config">${esc(PR_REVIEW_STEP)}</pre>
+    <p class="small">Pin a full commit SHA in place of <code>&lt;sha&gt;</code>. Do not use <code>@main</code>. The <a href="${PR_REVIEW_README}">full example</a> is in pr-review/README.md.</p>
   </section>`;
 }
 

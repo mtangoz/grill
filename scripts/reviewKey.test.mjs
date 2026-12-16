@@ -130,6 +130,33 @@ async function postReview(ctx, key, body, extra = {}) {
 }
 
 describe("CI keys on the account page", () => {
+  it("shows pull request setup under the CI key, from the action example", async () => {
+    resetHostedCaches();
+    const page = await accountPage(world(), `__session=${session()}`);
+    const start = page.html.indexOf('id="ci-keys"');
+    const end = page.html.indexOf('id="account-details"');
+    assert.ok(start > 0 && end > start);
+    const section = page.html.slice(start, end);
+    const example = readFileSync(join(ROOT, "pr-review/example.yml"), "utf8").trim();
+    const step = example.split("\n").filter((line) => line.includes("pr-review@<sha>") || line.includes("grill-key")).join("\n");
+    assert.equal(step.split("\n").length, 2);
+    const shown = step.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+    assert.ok(section.includes(shown), "the step on the page is the example.yml step");
+    assert.match(section, /Create a key/);
+    assert.match(section, /GitHub Actions secret <code>GRILL_KEY<\/code>/);
+    assert.match(section, /mtangoz\/grill\/pr-review@&lt;sha&gt;/);
+    assert.match(section, /grill-key/);
+    assert.match(section, /https:\/\/github\.com\/mtangoz\/grill\/blob\/main\/pr-review\/README\.md/);
+    assert.match(section, /Pin a full commit SHA in place of <code>&lt;sha&gt;<\/code>\. Do not use <code>@main<\/code>/);
+    assert.doesNotMatch(section, /[\u2013\u2014]/);
+    assert.doesNotMatch(section, /\bPro\b/);
+    assert.doesNotMatch(section, /subscri/i);
+    assert.doesNotMatch(section, /[$€£]\s?\d/);
+    assert.doesNotMatch(section, /openrouter/i);
+    assert.doesNotMatch(section, /usage limit/i);
+    assert.doesNotMatch(section, /checks? (left|a month|count)/i);
+  });
+
   it("shows the full key once, lists the prefix, and revokes immediately", async () => {
     resetHostedCaches();
     const ctx = world();

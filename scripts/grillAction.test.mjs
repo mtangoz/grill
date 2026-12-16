@@ -392,6 +392,13 @@ describe("the action folder", () => {
     assert.match(action, /github\.action_path \}\}\/review\.mjs/);
     assert.match(action, /chunked-diff/);
     assert.match(action, /GRILL_CHUNKED_DIFF: \$\{\{ inputs\.chunked-diff \}\}/);
+    assert.match(action, /chunked-diff:[\s\S]*default: "1"/);
+    assert.match(action, /Set to 0 for one read/);
+    assert.match(readme, /Set `chunked-diff` to `0` for a single read/);
+    assert.match(readme, /Defaults to `1`/);
+    assert.doesNotMatch(readme, /Set `chunked-diff` to `1`/);
+    assert.doesNotMatch(readme, /Empty means one read/);
+    assert.doesNotMatch(readme, /Leave `chunked-diff` empty/);
     assert.match(action, /exit 0/);
     assert.doesNotMatch(action, /pull_request_target/);
     assert.doesNotMatch(action, /actions\/checkout/);
@@ -401,7 +408,8 @@ describe("the action folder", () => {
     assert.match(runner, /planReviewWriteUps/);
     assert.match(runner, /judgePlan/);
     assert.match(runner, /combineChunkReview/);
-    assert.match(runner, /chunkedDiffEnabled\(process\.env, \{ defaultOn: false \}\)/);
+    assert.match(runner, /chunkedDiffEnabled\(process\.env, \{ defaultOn: true \}\)/);
+    assert.doesNotMatch(runner, /defaultOn: false/);
     assert.match(runner, /advisoryResult\(reviewOutcome/);
     assert.match(runner, /formatGrillComment/);
     assert.match(runner, /decideReview/);

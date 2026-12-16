@@ -385,7 +385,7 @@ async function main() {
     })),
     diff: fetched.diff,
     diffCharBudget: config.diffCharBudget,
-    chunked: chunkedDiffEnabled(process.env, { defaultOn: false }),
+    chunked: chunkedDiffEnabled(process.env, { defaultOn: true }),
   });
   if (planned.writeUps.some((writeUp) => writeUp.secrets.length > 0)) {
     console.error(`Secret-shaped strings remained: ${planned.secrets.length}. Nothing was sent.`);

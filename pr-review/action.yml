@@ -13,9 +13,9 @@ inputs:
     required: false
     default: ${{ github.token }}
   chunked-diff:
-    description: Set to 1 to review a large diff in up to 6 parts. Empty keeps a single read.
+    description: Reviews a large diff in up to 6 parts. Set to 0 for one read that cuts the diff.
     required: false
-    default: ""
+    default: "1"
 
 runs:
   using: composite
