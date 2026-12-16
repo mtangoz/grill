@@ -18,6 +18,7 @@ import {
   chunkedDiffEnabled,
   combineChunkReview,
   formatGrillComment,
+  labelsAfterCoverage,
   judgePlan,
   mapPool,
   planReviewWriteUps,
@@ -420,6 +421,11 @@ async function main() {
     needsReviewLabel: config.needsReviewLabel,
     grillSolidLabel: config.grillSolidLabel,
   });
+  const labelPlan = labelsAfterCoverage(outcome.labels, {
+    unreviewedFiles: planned.unreviewedFiles,
+    needsReviewLabel: config.needsReviewLabel,
+    grillSolidLabel: config.grillSolidLabel,
+  });
   const shared = {
     sha,
     tier: result.tier,
@@ -436,7 +442,7 @@ async function main() {
   };
   if (outcome.failJob) {
     upsert(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "not-decorrelated" }));
-    applyLabels(repo, prNumber, pr.labels, outcome.labels);
+    applyLabels(repo, prNumber, pr.labels, labelPlan);
     throw new Error(`${combined.companyLine} The job fails.`);
   }
   if (outcome.kind === "degraded") {
@@ -445,7 +451,7 @@ async function main() {
     return;
   }
 
-  applyLabels(repo, prNumber, pr.labels, outcome.labels);
+  applyLabels(repo, prNumber, pr.labels, labelPlan);
   upsert(repo, prNumber, comments, formatGrillComment({ ...shared, kind: "result" }));
   console.log(`${combined.companyLine} Verdict ${combined.badge}. Model ${combined.servedModel || "unavailable"}. Cost ${combined.costUsd ?? "unknown"}.`);
 }

@@ -716,6 +716,27 @@ export function grillLabels(badge, { needsReviewLabel = "needs-review", grillSol
   return { add: [], remove: [] };
 }
 
+/**
+ * A partial read must not clear a review hold or add the solid label.
+ * A shaky partial read still adds needs-review. A complete read is unchanged.
+ */
+export function labelsAfterCoverage(labels, {
+  unreviewedFiles = [],
+  needsReviewLabel = "needs-review",
+  grillSolidLabel = "grill-solid",
+} = {}) {
+  const plan = {
+    add: Array.isArray(labels?.add) ? [...labels.add] : [],
+    remove: Array.isArray(labels?.remove) ? [...labels.remove] : [],
+  };
+  if (!Array.isArray(unreviewedFiles) || unreviewedFiles.length === 0) return plan;
+  const same = (left, right) => String(left).toLowerCase() === String(right).toLowerCase();
+  return {
+    add: plan.add.filter((name) => !same(name, grillSolidLabel)),
+    remove: plan.remove.filter((name) => !same(name, needsReviewLabel)),
+  };
+}
+
 function reasonBlock(reasons) {
   const lines = (Array.isArray(reasons) ? reasons : []).map(reasonText).filter(Boolean).slice(0, 12);
   if (lines.length === 0) return "";
@@ -740,14 +761,16 @@ function finish(parts) {
 function coverageBlock(state) {
   const lines = [];
   const count = Number(state.partCount);
-  if (Number.isInteger(count) && count > 1) lines.push(`Reviewed in ${count} parts.`);
+  if (Number.isInteger(count) && count > 1) {
+    lines.push(`Reviewed in ${count} parts. Each part was judged on its own, with the full changed-file list. A problem that shows up only when two parts of the diff are read together may not have been seen.`);
+  }
   const files = Array.isArray(state.unreviewedFiles) ? state.unreviewedFiles : [];
   if (files.length === 0) return lines.join("\n\n");
   const named = files.map((file) => {
     const path = typeof file === "string" ? file : (typeof file?.path === "string" && file.path ? file.path : "(unnamed file)");
     return typeof file === "object" && file?.partial ? `- ${path} (part of this file)` : `- ${path}`;
   });
-  lines.push(`**Part of this diff was not reviewed.**\n${named.join("\n")}`);
+  lines.push(`**Part of this diff was not reviewed.** This is not a complete review.\n${named.join("\n")}`);
   return lines.join("\n\n");
 }
 

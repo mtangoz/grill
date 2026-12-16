@@ -21,6 +21,7 @@ import {
   formatGrillComment,
   grillLabels,
   judgePlan,
+  labelsAfterCoverage,
   mergeJudgements,
   planReviewWriteUps,
   reviewOutcome,
@@ -256,6 +257,49 @@ describe("chunked diffs", () => {
     });
     assert.match(partialComment, /api\/pay\.mjs \(part of this file\)/);
     assert.match(partialComment, /Part of this diff was not reviewed/);
+    assert.match(partialComment, /This is not a complete review/);
+    assert.match(partialComment, /judged on its own/);
+  });
+
+  it("does not call a partial read solid, and one excluded part fails the whole review", () => {
+    const held = Array.from({ length: 6 }, () => ({
+      verdict: "holds",
+      verdictReason: "This part holds.",
+      challenges: [],
+      servedModel: "google/gemini-2.5-pro",
+      costUsd: 0.01,
+    }));
+    const combined = combineChunkReview(held, { authorVendor: "anthropic", excludedVendors: ["anthropic"] });
+    assert.equal(combined.badge, "solid");
+    assert.equal(combined.check.decorrelated, true);
+    const solid = reviewOutcome({ check: combined.check, badge: combined.badge, degradedNotes: combined.notes });
+    assert.deepEqual(solid.labels, { add: ["grill-solid"], remove: ["needs-review"] });
+    const partial = labelsAfterCoverage(solid.labels, {
+      unreviewedFiles: [{ path: "src/missed.mjs", partial: false }],
+    });
+    assert.deepEqual(partial, { add: [], remove: [] });
+    const shaky = labelsAfterCoverage(
+      { add: ["needs-review"], remove: ["grill-solid"] },
+      { unreviewedFiles: [{ path: "src/missed.mjs" }] },
+    );
+    assert.deepEqual(shaky, { add: ["needs-review"], remove: ["grill-solid"] });
+    assert.match(readFileSync(join(ROOT, "scripts/grillPr.mjs"), "utf8"), /labelsAfterCoverage\(outcome\.labels/);
+    const action = readFileSync(join(ROOT, "pr-review/review.mjs"), "utf8");
+    assert.match(action, /advisoryResult\(reviewOutcome/);
+    assert.doesNotMatch(action, /--add-label|ensureLabel/);
+
+    const mixed = combineChunkReview([
+      { verdict: "holds", verdictReason: "Fine.", challenges: [], servedModel: "google/gemini-2.5-pro", costUsd: 0.01 },
+      { verdict: "weak", verdictReason: "A same-company part.", challenges: [], servedModel: "anthropic/claude-opus-4", costUsd: 0.01 },
+    ], { authorVendor: "anthropic", excludedVendors: ["anthropic"] });
+    assert.equal(mixed.check.decorrelated, false);
+    assert.equal(mixed.check.verifiable, true);
+    assert.match(mixed.companyLine, /Part 1:.*google/);
+    assert.match(mixed.companyLine, /Part 2:.*anthropic \(NOT decorrelated\)/);
+    const failed = reviewOutcome({ check: mixed.check, badge: mixed.badge, degradedNotes: mixed.notes });
+    assert.equal(failed.failJob, true);
+    assert.equal(failed.kind, "not-decorrelated");
+    assert.deepEqual(failed.labels, { add: ["needs-review"], remove: ["grill-solid"] });
   });
 
   it("turns chunking off from the env var or the config flag and then truncates in one read", () => {
@@ -643,6 +687,7 @@ describe("the grill workflow contract", () => {
     assert.match(runner, /"--json"/);
     assert.match(runner, /judgePlan/);
     assert.match(runner, /combineChunkReview/);
+    assert.match(runner, /labelsAfterCoverage/);
     assert.match(runner, /reviewOutcome/);
     assert.match(runner, /chunkedDiffEnabled\(process\.env, \{ defaultOn: true, configFlag: config\.chunkedDiff \}\)/);
     assert.match(runner, /env\.JUDGE_MODEL = plan\.judgeModel/);
