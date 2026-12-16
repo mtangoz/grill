@@ -277,7 +277,7 @@ describe("chunked diffs", () => {
     const partial = labelsAfterCoverage(solid.labels, {
       unreviewedFiles: [{ path: "src/missed.mjs", partial: false }],
     });
-    assert.deepEqual(partial, { add: [], remove: [] });
+    assert.deepEqual(partial, { add: [], remove: ["grill-solid"] });
     const shaky = labelsAfterCoverage(
       { add: ["needs-review"], remove: ["grill-solid"] },
       { unreviewedFiles: [{ path: "src/missed.mjs" }] },
@@ -308,27 +308,85 @@ describe("chunked diffs", () => {
     assert.deepEqual(labelsAfterCoverage(solid, { partCount: 1, unreviewedFiles: [] }), solid);
     assert.deepEqual(labelsAfterCoverage(shaky, { partCount: 1 }), shaky);
     assert.deepEqual(labelsAfterCoverage(solid), solid);
-    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 2, unreviewedFiles: [] }), { add: [], remove: [] });
-    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 6 }), { add: [], remove: [] });
+    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 2, unreviewedFiles: [] }), { add: [], remove: ["grill-solid"] });
+    assert.deepEqual(labelsAfterCoverage(solid, { partCount: 6 }), { add: [], remove: ["grill-solid"] });
     assert.deepEqual(labelsAfterCoverage(shaky, { partCount: 3, unreviewedFiles: [] }), shaky);
     assert.deepEqual(
       labelsAfterCoverage(solid, { partCount: 2, unreviewedFiles: [{ path: "src/a.mjs" }] }),
-      { add: [], remove: [] },
+      { add: [], remove: ["grill-solid"] },
     );
     assert.deepEqual(
       labelsAfterCoverage(
         { add: ["Grill-Solid"], remove: ["Needs-Review"] },
         { partCount: 2 },
       ),
-      { add: [], remove: [] },
+      { add: [], remove: ["grill-solid"] },
     );
     const one = formatGrillComment({ kind: "result", sha: SHA, tier: "medium", badge: "solid", partCount: 1, challenges: [] });
     const many = formatGrillComment({ kind: "result", sha: SHA, tier: "medium", badge: "solid", partCount: 2, unreviewedFiles: [], challenges: [] });
+    const unread = formatGrillComment({
+      kind: "result",
+      sha: SHA,
+      tier: "medium",
+      badge: "solid",
+      partCount: 1,
+      unreviewedFiles: [{ path: "src/missed.mjs" }],
+      challenges: [],
+    });
     assert.match(one, /A solid verdict clears `needs-review`/);
-    assert.doesNotMatch(one, /does not add `grill-solid`/);
-    assert.match(many, /This review does not add `grill-solid` and does not clear `needs-review`/);
+    assert.doesNotMatch(one, /removes `grill-solid`/);
+    assert.match(many, /This review removes `grill-solid` and does not clear `needs-review`/);
     assert.match(many, /A shaky result still adds `needs-review`/);
     assert.doesNotMatch(many, /A solid verdict clears `needs-review`/);
+    assert.match(unread, /This review removes `grill-solid` and does not clear `needs-review`/);
+    assert.doesNotMatch(unread, /A solid verdict clears `needs-review`/);
+  });
+
+  it("takes an earlier grill-solid off after a split or partial review", () => {
+    // applyLabels adds missing names, then removes names that are already on the pull request.
+    const left = (current, plan) => {
+      const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+      const next = [...current];
+      for (const name of plan.add) {
+        if (!next.some((have) => same(have, name))) next.push(name);
+      }
+      return next.filter((name) => !plan.remove.some((gone) => same(name, gone)));
+    };
+    const solid = grillLabels("solid");
+    const shaky = grillLabels("shaky");
+
+    const splitSolid = labelsAfterCoverage(solid, { partCount: 2, unreviewedFiles: [] });
+    assert.deepEqual(splitSolid, { add: [], remove: ["grill-solid"] });
+    assert.deepEqual(left(["grill-solid"], splitSolid), []);
+    assert.deepEqual(left(["grill-solid", "needs-review"], splitSolid), ["needs-review"]);
+
+    const partialSolid = labelsAfterCoverage(solid, {
+      partCount: 1,
+      unreviewedFiles: [{ path: "src/missed.mjs", partial: false }],
+    });
+    assert.deepEqual(partialSolid, { add: [], remove: ["grill-solid"] });
+    assert.deepEqual(left(["grill-solid"], partialSolid), []);
+
+    const splitShaky = labelsAfterCoverage(shaky, { partCount: 3, unreviewedFiles: [] });
+    assert.deepEqual(splitShaky, { add: ["needs-review"], remove: ["grill-solid"] });
+    assert.deepEqual(left(["grill-solid"], splitShaky), ["needs-review"]);
+    assert.deepEqual(
+      labelsAfterCoverage(grillLabels("doesn't hold up"), { partCount: 2 }),
+      { add: ["needs-review"], remove: ["grill-solid"] },
+    );
+    assert.deepEqual(
+      labelsAfterCoverage({ add: ["needs-review"], remove: ["Grill-Solid"] }, { partCount: 2 }),
+      { add: ["needs-review"], remove: ["Grill-Solid"] },
+    );
+
+    const one = labelsAfterCoverage(solid, { partCount: 1, unreviewedFiles: [] });
+    assert.deepEqual(one, solid);
+    assert.deepEqual(left(["needs-review"], one), ["grill-solid"]);
+    assert.deepEqual(left(["grill-solid"], one), ["grill-solid"]);
+    assert.deepEqual(
+      labelsAfterCoverage(grillLabels("solid if"), { partCount: 1, unreviewedFiles: [] }),
+      grillLabels("solid if"),
+    );
   });
 
   it("turns chunking off from the env var or the config flag and then truncates in one read", () => {
