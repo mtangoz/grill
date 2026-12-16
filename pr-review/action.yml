@@ -12,6 +12,10 @@ inputs:
     description: Token used to read the pull request and post one comment. Defaults to the workflow token.
     required: false
     default: ${{ github.token }}
+  chunked-diff:
+    description: Set to 1 to review a large diff in up to 6 parts. Empty keeps a single read.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -26,6 +30,7 @@ runs:
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         GRILL_KEY: ${{ inputs.grill-key }}
         OPENROUTER_API_KEY: ${{ inputs.openrouter-key }}
+        GRILL_CHUNKED_DIFF: ${{ inputs.chunked-diff }}
       run: |
         if ! command -v node >/dev/null 2>&1 || ! command -v gh >/dev/null 2>&1; then
           echo "Grill review needs Node.js 20 or newer and the GitHub CLI. Nothing was posted."

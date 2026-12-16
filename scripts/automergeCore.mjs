@@ -40,6 +40,12 @@ function expectPositiveInt(value, name) {
   return value;
 }
 
+function optionalBoolean(value, name) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") throw new Error(`${name} must be true or false`);
+  return value;
+}
+
 function expectLabel(value, name) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)) {
     throw new Error(`${name} must be a simple label name`);
@@ -107,6 +113,7 @@ export function loadConfig(raw) {
     grillSkipChangedLines,
     grillSkipDiffChars,
     diffCharBudget,
+    chunkedDiff: optionalBoolean(raw.chunkedDiff, "chunkedDiff"),
     blockingLabels,
     automergeLabel,
     needsReviewLabel,
