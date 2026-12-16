@@ -718,9 +718,13 @@ export function grillLabels(badge, { needsReviewLabel = "needs-review", grillSol
 
 /**
  * A partial read, or a review split into more than one part, must not clear a
- * review hold or add the solid label. Each part was judged on its own, so a
- * problem that shows up only across parts may have been missed. A shaky result
- * still adds needs-review. A single complete part is unchanged.
+ * review hold or leave the solid label on the pull request. An earlier
+ * single-part review may already have added that label, so a held-back review
+ * puts it on the remove list. applyLabels drops a label in that list when the
+ * pull request already has it.
+ * Each part was judged on its own, so a problem that shows up only across
+ * parts may have been missed. A shaky result still adds needs-review. A single
+ * complete part is unchanged.
  */
 export function labelsAfterCoverage(labels, {
   unreviewedFiles = [],
@@ -737,9 +741,11 @@ export function labelsAfterCoverage(labels, {
   const split = Number.isInteger(count) && count > 1;
   if (!unread && !split) return plan;
   const same = (left, right) => String(left).toLowerCase() === String(right).toLowerCase();
+  const remove = plan.remove.filter((name) => !same(name, needsReviewLabel));
+  if (!remove.some((name) => same(name, grillSolidLabel))) remove.push(grillSolidLabel);
   return {
     add: plan.add.filter((name) => !same(name, grillSolidLabel)),
-    remove: plan.remove.filter((name) => !same(name, needsReviewLabel)),
+    remove,
   };
 }
 
@@ -748,7 +754,7 @@ function resultClose(state) {
   const unread = Array.isArray(state?.unreviewedFiles) && state.unreviewedFiles.length > 0;
   const heldBack = (Number.isInteger(count) && count > 1) || unread;
   const solidLine = heldBack
-    ? "This review does not add `grill-solid` and does not clear `needs-review`. A shaky result still adds `needs-review`."
+    ? "This review removes `grill-solid` and does not clear `needs-review`. A shaky result still adds `needs-review`."
     : "A solid verdict clears `needs-review`.";
   return `The verdict is advisory. The job fails when the served model is from an excluded company. \`needs-review\` blocks auto-merge. \`grill-solid\` does not make a pull request low risk. ${solidLine} Use \`do-not-merge\` when a later solid grill should still not merge.`;
 }

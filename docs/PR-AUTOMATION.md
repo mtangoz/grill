@@ -126,7 +126,7 @@ A finished grill, a size skip, and a low-risk follow-up that replaces an older g
 Labels:
 
 - `shaky` or `doesn't hold up` adds `needs-review` and removes `grill-solid`. `needs-review` is a blocking label, so auto-merge turns off.
-- `solid` or `solid if` adds `grill-solid` and removes `needs-review`, when the review was a single part and every file was reviewed. `grill-solid` does not make the pull request low risk. A review split into more than one part, or one that left files unread, does not add `grill-solid` and does not clear `needs-review`. A shaky result still adds `needs-review`.
+- `solid` or `solid if` adds `grill-solid` and removes `needs-review`, when the review was a single part and every file was reviewed. `grill-solid` does not make the pull request low risk. A review split into more than one part, or one that left files unread, removes `grill-solid` and does not clear `needs-review`. A shaky result still adds `needs-review`.
 - A low-risk follow-up does not clear labels. Remove `needs-review` yourself if that diff should auto-merge.
 
 The verdict is advisory. The job passes for a solid verdict and for a shaky one. It fails when the judge run errors, and it fails when the model that answered is from an excluded company. It does not block merging unless branch protection is later told to require it. `needs-review` still blocks auto-merge.
