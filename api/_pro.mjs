@@ -264,11 +264,20 @@ export async function createCappedKey({ env, fetch: fetchImpl, name, limit, rese
   return { key, hash, limitUsd: cap };
 }
 
-/** Set a key's cap and make it reset monthly. Used to move a one-off starter key to a monthly allowance. */
-export async function setMonthlyLimit(hash, limit, { env, fetch: fetchImpl }) {
+/**
+ * Set a key's cap. `reset: "monthly"` makes it refill each month.
+ * `reset: "none"` clears a monthly reset, so the cap is the whole allowance.
+ */
+export async function setKeyLimit(hash, limit, { env, fetch: fetchImpl, reset = "monthly" }) {
   const { router } = clients(env, fetchImpl);
-  const r = await router.update(hash, { limit, limit_reset: "monthly" });
-  if (!r.ok) throw new UpstreamError(`the router didn't accept a monthly limit (${r.status})`);
+  const body = reset === "monthly" ? { limit, limit_reset: "monthly" } : { limit, limit_reset: null };
+  const r = await router.update(hash, body);
+  if (!r.ok) throw new UpstreamError(`the router didn't accept the key limit (${r.status})`);
+}
+
+/** Set a key's cap and make it reset monthly. Used to move a one-off starter key to a monthly allowance. */
+export async function setMonthlyLimit(hash, limit, opts) {
+  await setKeyLimit(hash, limit, { ...opts, reset: "monthly" });
 }
 
 /** Switch every listed key off. A key the router has already forgotten is fine. */

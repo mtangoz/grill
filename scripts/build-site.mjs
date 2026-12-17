@@ -712,7 +712,7 @@ writeBuilt(
     "",
     "[Add Grill to ChatGPT or Claude](https://grillyour.ai/start/)",
     "",
-    "100 free checks a month. No card.",
+    "5 free checks for a new account. No card.",
     "",
     "[Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.](https://grillyour.ai/terms)",
     "",

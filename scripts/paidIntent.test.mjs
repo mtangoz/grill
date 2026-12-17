@@ -76,7 +76,7 @@ describe("paid intent", () => {
       const page = await handlePricing(new Request("https://grillyour.ai/pricing"), { env: process.env, fetch: globalThis.fetch });
       const html = await page.text();
       assert.equal(page.status, 200);
-      assert.match(html, /100 free checks a month\. No card\. Resets on the 1st\./);
+      assert.match(html, /5 free checks for a new account\. No card\. They do not reset\. An account from before this change keeps 100 free checks a month, which reset on the 1st\./);
       assert.match(html, /Need more\? Add 100 checks for \$5 /);
       assert.match(html, /Automatic add is off unless you tick it/);
       assert.match(html, /up to \$20 a month/);

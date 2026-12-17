@@ -15,7 +15,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCappedKey, esc, page, readManagedKey, removeManagedKey, setMonthlyLimit, WELCOME_HEADERS } from "./_pro.mjs";
+import { createCappedKey, esc, page, readManagedKey, removeManagedKey, setKeyLimit, setMonthlyLimit, WELCOME_HEADERS } from "./_pro.mjs";
 import { autoChoiceKey, autoChoiceRecord, chargeAutoTopup, startTopupCheckout, topupPriceLabel } from "./_topup.mjs";
 import { assignFoundingMember, foundingMemberLine, readFoundingNumber } from "./_founding.mjs";
 import { countAccountRef, normalizeRef, refFromCookie, refOnceKey, refSetAt } from "./_start.mjs";
@@ -104,7 +104,6 @@ import {
   JUDGE_PACKET_MAX,
   MAX_SUBJECT_CHARS,
   JUDGE_PAGE_UNVERIFIED_LINE,
-  OUT_OF_CREDIT,
   RECORDS_NOTE,
   RECORDS_QUESTION,
   RUNNING_JOB_LIMIT,
@@ -235,11 +234,17 @@ import {
   allowanceLine,
   autoChargeNote,
   capPerson,
+  checksResetLine,
+  freeChecksCounterKey,
   freeChecksFor,
-  freeChecksKey,
   freeChecksOffer,
-  freeMonthlyChecks,
+  freeKeyUsd,
+  howChecksLead,
+  inviteAllowanceClause,
+  moreChecksSummary,
   personCapUsd,
+  accountKeyStoppedLine,
+  usesLifetimeFreeChecks,
   toMicros,
   TYPICAL_GRILL_USD,
   wwwAuthenticate,
@@ -1314,6 +1319,8 @@ async function saveAccount(account, deps) {
   if (account.human && account.human !== account.email) copy.human = account.human;
   // Set when this sign-in spends a key minted for someone else. Deleting it must not revoke that key.
   if (account.capFrom) copy.capFrom = account.capFrom;
+  // The key holder's createdAt. Empty means that holder had no time, so this sign-in stays grandfathered.
+  if (account.capFrom && typeof account.allowanceCreatedAt === "string") copy.allowanceCreatedAt = account.allowanceCreatedAt;
   if (typeof account.stripeCustomerId === "string" && account.stripeCustomerId.startsWith("cus_")) copy.stripeCustomerId = account.stripeCustomerId;
   const openSessions = openTopupSessions(account);
   if (openSessions.length) copy.topupOpenSessions = openSessions;
@@ -1506,7 +1513,10 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
     account.email = own;
     await saveAccount(account, deps);
   }
-  if (account.keyCipher && account.keyHash) return account;
+  if (account.keyCipher && account.keyHash) {
+    await backfillAllowanceCreatedAt(account, deps);
+    return account;
+  }
   if ((account.human || account.email) !== capEmail) {
     account.human = capEmail;
     await saveAccount(account, deps);
@@ -1525,6 +1535,7 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
         account.keyName = holder.keyName || null;
         account.capFrom = prior;
         account.human = capEmail;
+        account.allowanceCreatedAt = typeof holder.createdAt === "string" ? holder.createdAt : "";
         await saveAccount(account, deps);
         return account;
       }
@@ -1535,14 +1546,15 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
   const name = `grill-h-${randomBytes(8).toString("hex")}`;
   const master = keyFromEnv(deps.env, "GRILL_KEY_ENCRYPTION_KEY");
   if (!master) throw new Coded("key-encryption");
+  const lifetime = usesLifetimeFreeChecks(deps.env, account);
   let made;
   try {
     made = await createCappedKey({
       env: deps.env,
       fetch: deps.fetch,
       name,
-      limit: personCapUsd(deps.env, account),
-      reset: "monthly",
+      limit: lifetime ? freeKeyUsd(deps.env, account) : personCapUsd(deps.env, account),
+      reset: lifetime ? null : "monthly",
     });
   } catch {
     throw new Coded("starter-key");
@@ -1564,10 +1576,28 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
   account.keyCipher = encryptString(made.key, master);
   account.keyHash = made.hash;
   account.keyLimitUsd = made.limitUsd;
-  account.keyReset = "monthly";
+  account.keyReset = lifetime ? "lifetime" : "monthly";
   account.keyName = name;
   await saveAccount(account, deps);
   return account;
+}
+
+/**
+ * Copy the key holder's createdAt onto an agent that shares that key.
+ * A holder we cannot read is left unset, and an unset time is grandfathered,
+ * so this request cannot downgrade the person the cap belongs to.
+ */
+async function backfillAllowanceCreatedAt(account, deps) {
+  if (!account?.capFrom || typeof account.allowanceCreatedAt === "string") return;
+  let holder = null;
+  try {
+    holder = await loadAccount(account.capFrom, deps);
+  } catch {
+    return;
+  }
+  if (!holder) return;
+  account.allowanceCreatedAt = typeof holder.createdAt === "string" ? holder.createdAt : "";
+  await saveAccount(account, deps);
 }
 
 /**
@@ -1587,25 +1617,29 @@ async function readTopup(account, deps) {
 }
 
 async function ensureMonthlyAllowance(account, deps) {
+  const lifetime = usesLifetimeFreeChecks(deps.env, account);
   const topup = await readTopup(account, deps);
   let usage = 0;
   if (account.keyHash && topupsEnabled(deps.env) && topup.checks > 0) {
     try {
       const live = await readManagedKey(account.keyHash, { env: deps.env, fetch: deps.fetch });
-      usage = Number(live?.usageUsd) || 0;
+      usage = Number(lifetime ? live?.usageTotalUsd : live?.usageUsd) || 0;
     } catch {
       usage = 0;
     }
   }
-  const cap = keyLimitWithTopup(deps.env, topup.budgetMicros / 1_000_000, topup.checks, usage, personCapUsd(deps.env, account));
-  if (!account.keyHash || (account.keyReset === "monthly" && Number(account.keyLimitUsd) === cap)) return;
+  const freeUsd = lifetime ? freeKeyUsd(deps.env, account) : personCapUsd(deps.env, account);
+  const cap = keyLimitWithTopup(deps.env, topup.budgetMicros / 1_000_000, topup.checks, usage, freeUsd);
+  const reset = lifetime ? "lifetime" : "monthly";
+  if (!account.keyHash || (account.keyReset === reset && Number(account.keyLimitUsd) === cap)) return;
   try {
-    await setMonthlyLimit(account.keyHash, cap, { env: deps.env, fetch: deps.fetch });
+    if (lifetime) await setKeyLimit(account.keyHash, cap, { env: deps.env, fetch: deps.fetch, reset: "none" });
+    else await setMonthlyLimit(account.keyHash, cap, { env: deps.env, fetch: deps.fetch });
   } catch {
     logHosted(deps.requestId || "credit", "key-monthly");
     return;
   }
-  account.keyReset = "monthly";
+  account.keyReset = reset;
   account.keyLimitUsd = cap;
   await saveAccount(account, deps);
 }
@@ -2089,7 +2123,8 @@ async function countSpend(account, deps, costUsd, { completed = false, chargeMic
   const micros = chargeMicros == null ? toMicros(chargeableUsd(costUsd)) : Math.max(0, Math.floor(Number(chargeMicros) || 0));
   const personKey = personSpendKey(capPerson(account), month);
   const before = Number(await redis(deps, ["GET", personKey])) || 0;
-  const usedKey = freeChecksKey(capPerson(account), month);
+  const lifetime = usesLifetimeFreeChecks(deps.env, account);
+  const usedKey = freeChecksCounterKey(deps.env, account, capPerson(account), month);
   const used = Number(await redis(deps, ["GET", usedKey])) || 0;
   const allot = allotGrill({
     usedChecks: used,
@@ -2110,7 +2145,8 @@ async function countSpend(account, deps, costUsd, { completed = false, chargeMic
   if (topupsEnabled(deps.env) && allot.paidMicros > 0) await drawTopup(account, deps, allot.paidMicros);
   if (allot.freeChecks > 0) {
     await redis(deps, ["INCRBY", usedKey, String(allot.freeChecks)]);
-    await redis(deps, ["EXPIRE", usedKey, String(CAP_COUNTER_TTL_SECONDS)]);
+    // A lifetime counter must not expire: a TTL would hand the free checks back.
+    if (!lifetime) await redis(deps, ["EXPIRE", usedKey, String(CAP_COUNTER_TTL_SECONDS)]);
   }
   return { freePart: allot.freeMicros, paidPart: allot.paidMicros, checks: allot.paidChecks, freeChecks: allot.freeChecks };
 }
@@ -2119,7 +2155,7 @@ async function refillPrepaid(account, deps) {
   if (!autoTopupEnabled(deps.env) || account?.autoTopup !== true) return "";
   const month = isoMonth(typeof deps.now === "number" ? deps.now : Date.now());
   const userMicros = Number(await redis(deps, ["GET", personSpendKey(capPerson(account), month)])) || 0;
-  const freeUsed = Number(await redis(deps, ["GET", freeChecksKey(capPerson(account), month)])) || 0;
+  const freeUsed = Number(await redis(deps, ["GET", freeChecksCounterKey(deps.env, account, capPerson(account), month)])) || 0;
   const dollarFull = userMicros >= toMicros(personCapUsd(deps.env, account));
   const checksFull = freeUsed >= freeChecksFor(deps.env, account);
   if (!dollarFull && !checksFull) return "";
@@ -2141,7 +2177,7 @@ async function capReached(account, deps) {
   const month = isoMonth(typeof deps.now === "number" ? deps.now : Date.now());
   const serviceMicros = Number(await redis(deps, ["GET", serviceSpendKey(month)])) || 0;
   const userMicros = Number(await redis(deps, ["GET", personSpendKey(capPerson(account), month)])) || 0;
-  const freeChecksUsed = Number(await redis(deps, ["GET", freeChecksKey(capPerson(account), month)])) || 0;
+  const freeChecksUsed = Number(await redis(deps, ["GET", freeChecksCounterKey(deps.env, account, capPerson(account), month)])) || 0;
   const topup = await readTopup(account, deps);
   const revenueMicros = topupsEnabled(deps.env) ? Number(await redis(deps, ["GET", serviceRevenueKey(month)])) || 0 : 0;
   return capBlock({
@@ -2181,6 +2217,7 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
         topupChecks: topup.checks,
         topupBudgetMicros: topup.budgetMicros,
         allowance: freeChecksFor(deps.env, account),
+        account,
       }),
       isError: true,
     };
@@ -2311,7 +2348,7 @@ async function callGrill(args, account, payload, params, deps) {
     return toolText(EMAIL_CLAIMED_TEXT, true);
   }
   const refilled = await refillPrepaid(account, deps);
-  if (refilled === "failed") return toolText(autoTopupFailedText(deps.origin));
+  if (refilled === "failed") return toolText(autoTopupFailedText(deps.origin, deps.env, account));
   const capped = await capReached(account, deps);
   if (capped) {
     logHosted(deps.requestId, `cap-${capped.which}`);
@@ -2329,6 +2366,7 @@ async function callGrill(args, account, payload, params, deps) {
           topupChecks: topup.checks,
           topupBudgetMicros: topup.budgetMicros,
           allowance: freeChecksFor(deps.env, account),
+          account,
         }),
         true,
       );
@@ -4023,7 +4061,7 @@ const LOW_FREE_CHECKS = 10;
 async function freeChecksRemaining(account, deps) {
   const cap = freeChecksFor(deps.env, account);
   const month = isoMonth(typeof deps.now === "number" ? deps.now : Date.now());
-  const used = Number(await redis(deps, ["GET", freeChecksKey(capPerson(account), month)])) || 0;
+  const used = Number(await redis(deps, ["GET", freeChecksCounterKey(deps.env, account, capPerson(account), month)])) || 0;
   return Math.max(0, cap - Math.max(0, Math.floor(used)));
 }
 
@@ -4215,7 +4253,7 @@ function renderAccount(account, credit, extra = {}) {
   const left = checksLeftCount(freeLeft, prepaid);
   const noun = left === 1 ? "check" : "checks";
   const allowance = esc(allowanceLine(freeLeft, extra.env, account));
-  const stopped = credit?.out ? `<p>${esc(OUT_OF_CREDIT)}</p>` : "";
+  const stopped = credit?.out ? `<p>${esc(accountKeyStoppedLine(extra.env, account))}</p>` : "";
   return appPage(
     "Your Grill account",
     `${ACCOUNT_STYLE}
@@ -4224,10 +4262,10 @@ function renderAccount(account, credit, extra = {}) {
     ${extra.low || ""}
     <section id="checks">
       <p class="balance"><span class="num">${left}</span> ${noun} left</p>
-      <p class="small">${prepaid > 0 ? "Free checks reset on the 1st. Prepaid checks carry over." : "Free checks reset on the 1st."}</p>
+      <p class="small">${esc(checksResetLine(extra.env, account, prepaid))}</p>
       ${stopped}
       ${renderTopup(extra, { account, freeLeft, prepaid })}
-      ${renderHowChecks(extra, allowance)}
+      ${renderHowChecks(extra, allowance, account)}
     </section>
     <section id="settings">
       <h2>Settings</h2>
@@ -4394,19 +4432,17 @@ function renderTopup(extra, { account = null, freeLeft = 0, prepaid = 0 } = {}) 
   const allowance = freeChecksFor(extra.env, account);
   const buy = !pack.priceId || urgent
     ? form
-    : `<details class="more-checks"><summary>Need more than ${allowance} a month? Add ${pack.checks} checks for ${price} ▸</summary>${form}</details>`;
+    : `<details class="more-checks"><summary>${esc(moreChecksSummary(allowance, pack.checks, topupPriceLabel(pack.priceCents), extra.env, account))} ▸</summary>${form}</details>`;
   return `${buy}${auto && (auto.hasCard || auto.on) ? renderAutoTopup(auto, field) : ""}`;
 }
 
-function renderHowChecks(extra, allowance) {
+function renderHowChecks(extra, allowance, account = null) {
   const topup = extra.topup;
   if (!topup) {
     return `<details class="how"><summary>How checks work</summary><p>${allowance}</p></details>`;
   }
   const checks = Math.max(0, Math.floor(Number(topup.checks) || 0));
-  const lead = topup.auto
-    ? `Prepaid checks left: ${checks}. Unused checks carry over. The free monthly allowance still resets on the 1st. ${autoChargeNote(extra.env)}`
-    : `Prepaid checks left: ${checks}. Unused checks carry over. The free monthly allowance still resets on the 1st. Nothing is charged later on its own.`;
+  const lead = howChecksLead({ env: extra.env, account, checks, auto: Boolean(topup.auto) });
   return `<details class="how">
     <summary>How checks work</summary>
     <p>${allowance}</p>
@@ -4670,7 +4706,7 @@ function renderRedeemForm(error, env = {}) {
     "Enter an invite code · Grill",
     `${REDEEM_NARROW}
     <h1>Enter an invite code</h1>
-    <p>Grill in chat is invite-only. A code lets you in as an early tester: free, ${esc(String(freeMonthlyChecks(env)))} checks a month, reset on the 1st.</p>
+    <p>Grill in chat is invite-only. A code lets you in as an early tester: free, ${esc(inviteAllowanceClause(env))}.</p>
     ${note}
     <form method="post" action="/redeem">
       <label for="code">Invite code</label>
@@ -4686,7 +4722,7 @@ function renderRedeemConfirm(code, env = {}) {
     "Use this invite code? · Grill",
     `${REDEEM_NARROW}
     <h1>Use this invite code?</h1>
-    <p>This gives you early-tester access: free, ${esc(String(freeMonthlyChecks(env)))} checks a month, reset on the 1st.</p>
+    <p>This gives you early-tester access: free, ${esc(inviteAllowanceClause(env))}.</p>
     <p class="banner">${esc(code)}</p>
     <form method="post" action="/redeem">
       <input type="hidden" name="code" value="${esc(code)}">

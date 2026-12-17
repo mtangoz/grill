@@ -27,7 +27,7 @@ const ANSWERS = [
   "Planned. No further way in is listed here. The free tool stays free.",
   "If you say yes to keeping records, choices you make are saved at grillyour.ai/decisions (Your grills), with a 14-day look-back and an optional calendar link. You can also say \"look back\" in chat. It stays private, and off until you opt in.",
   "No. The counts at grillyour.ai/how-we-test/ (How Grill tests its judge) are from a weekly regression check on made-up cases. Those cases were used to write the judge’s instructions, so a full catch score says nothing about how good the judge is, and the false-alarm sample is too small to say what the real rate is. Whether an independent judge catches more than the same model starting fresh is not a claim Grill makes. Examples on this site use invented numbers. They are not a benchmark.",
-  "Grill in chat includes 100 free checks a month. They reset on the 1st. Unused free checks do not roll over. Extra checks are a pack on the account page.",
+  "Grill in chat includes 5 free checks for a new account. They do not reset. An account from before this change keeps 100 free checks a month. Extra checks are a pack on the account page.",
 ];
 
 // The page lede. The one-line summary the build gives the page, in its head and in llms.txt,
