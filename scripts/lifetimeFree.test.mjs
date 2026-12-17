@@ -343,6 +343,7 @@ describe("hosted enforcement", () => {
       assert.equal(ctx.expires.includes(life), false, "the lifetime counter is not given a TTL");
       assert.equal(ctx.router.creates.length, 1);
       assert.equal(ctx.router.creates[0].limit, freeKeyUsd(ctx.env, NEW));
+      assert.equal(ctx.router.creates[0].limit_reset, null);
       assert.equal(ctx.router.patches.some((row) => row.limit_reset === "monthly"), false);
       const stored = await storedAccount(ctx);
       assert.equal(stored.keyReset, "lifetime");
@@ -473,6 +474,64 @@ describe("hosted enforcement", () => {
     const stored = JSON.parse(await memory.command(["GET", hostedAccountKey(account.id)]));
     assert.equal(stored.keyReset, "lifetime");
     assert.equal(stored.keyLimitUsd, patch.limit);
+  });
+
+  it("keeps a post-cutoff founding member on a monthly key when a pack is credited", async () => {
+    const memory = createMemoryRedis();
+    const router = { patches: [], usage: 0.1 };
+    const founder = "founder@example.com";
+    const env = on({
+      GRILL_TOPUPS: "on",
+      GRILL_TOPUP_PRICE_ID: PRICE,
+      GRILL_OPEN_SIGNUP: "on",
+      OPENROUTER_MANAGEMENT_KEY: "sk-or-v1-management-made-up-0000",
+    });
+    const fetchImpl = async (url, init = {}) => {
+      const u = String(url);
+      if (u.startsWith("https://openrouter.ai/api/v1/keys/") && init.method === "PATCH") {
+        router.patches.push(JSON.parse(init.body));
+        return Response.json({ data: { hash: "hash_founder" } });
+      }
+      if (u.startsWith("https://openrouter.ai/api/v1/keys/")) {
+        return Response.json({ data: { hash: "hash_founder", limit: 5, usage: router.usage, usage_monthly: router.usage, disabled: false } });
+      }
+      throw new Error(`unexpected fetch ${init.method || "GET"} ${u}`);
+    };
+    const account = {
+      id: "g_founder1234",
+      email: founder,
+      createdAt: "2026-06-01T00:00:00.000Z",
+      keyHash: "hash_founder",
+      keyLimitUsd: 5,
+      keyReset: "monthly",
+    };
+    await memory.command(["SET", hostedAccountKey(account.id), JSON.stringify(account)]);
+    await memory.command(["SET", foundingMemberKey(founder), "4"]);
+    const credited = await applyTopupEvent(
+      {
+        id: "evt_topupfounder1",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_test_foundersession1",
+            object: "checkout.session",
+            mode: "payment",
+            status: "complete",
+            payment_status: "paid",
+            currency: "usd",
+            amount_total: 500,
+            metadata: { grill_topup: "1", grill_account: account.id },
+          },
+        },
+      },
+      { env, fetch: fetchImpl, command: async (args) => memory.command(args) },
+    );
+    assert.equal(credited.action, "credited");
+    assert.equal(router.patches.at(-1).limit_reset, "monthly");
+    const stored = JSON.parse(await memory.command(["GET", hostedAccountKey(account.id)]));
+    assert.equal(stored.keyReset, "monthly");
+    assert.equal(stored.foundingNumber, undefined);
+    assert.equal(Number(await memory.command(["HGET", topupBalanceKey(founder), "checks"])), 100);
   });
 
   it("does not lower a lifetime key when its spend cannot be read during a pack credit", async () => {

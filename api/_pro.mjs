@@ -247,7 +247,10 @@ export async function checkSession(sessionId, { env, fetch: fetchImpl, now = Dat
 export async function createCappedKey({ env, fetch: fetchImpl, name, limit, reset = "monthly" }) {
   const { router } = clients(env, fetchImpl);
   const cap = Number.isFinite(limit) && limit > 0 && limit <= 50 ? limit : limitUsd(env);
-  const created = await router.create({ name, limit: cap });
+  const createBody = { name, limit: cap };
+  // A lifetime or starter key must say so on create. Omitting the field leaves the reset to the router's default.
+  if (reset !== "monthly") createBody.limit_reset = null;
+  const created = await router.create(createBody);
   const key = created.body?.key;
   const data = created.body?.data;
   if (!created.ok || typeof key !== "string" || !key || typeof data?.hash !== "string" || !data.hash) {
