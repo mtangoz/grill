@@ -2768,7 +2768,7 @@ export function calendarFeed({ rows = [], origin = "https://grillyour.ai", title
   return `${lines.map(icsFold).join("\r\n")}\r\n`;
 }
 
-// Persona sim recommendation (Tony, 2026-12-15).
+// Persona sim recommendation (owner decision, 2026-12-15).
 // When a grilled decision rests on a forecast of how people will react, Grill adds one
 // optional line after the run note. The line points to a ready-to-paste prompt that the
 // person runs in their own AI. Nothing here calls a model, stores decision text, or spends
