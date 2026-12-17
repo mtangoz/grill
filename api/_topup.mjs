@@ -1,7 +1,7 @@
 // Prepaid check packs for a hosted account. Off unless GRILL_TOPUPS=on.
 // One-time Stripe Checkout. The webhook credits checks and raises the router key.
 // The pack's internal budget is never put in a page or a chat reply.
-import { isStripeCustomerId, proClients, readManagedKey, setKeyLimit, setMonthlyLimit, UpstreamError } from "./_pro.mjs";
+import { isStripeCustomerId, managedKeySpendUsd, proClients, readManagedKey, setKeyLimit, setMonthlyLimit, UpstreamError } from "./_pro.mjs";
 import { redisCommand } from "./_account.mjs";
 import {
   autoTopupAttemptKey,
@@ -214,12 +214,20 @@ async function creditBalance(redis, { env, fetchImpl, account, pack }) {
     const lifetime = usesLifetimeFreeChecks(env, account);
     let usage = 0;
     if (lifetime) {
+      // A failed read must not be treated as zero spend. That would write a cap
+      // under money already spent and lock the key right after the pack is bought.
+      let live = null;
       try {
-        const live = await readManagedKey(account.keyHash, { env, fetch: fetchImpl });
-        usage = Number(live?.usageTotalUsd) || 0;
+        live = await readManagedKey(account.keyHash, { env, fetch: fetchImpl });
       } catch {
-        usage = 0;
+        live = null;
       }
+      const spent = managedKeySpendUsd(live, { total: true });
+      if (spent == null) {
+        await undo();
+        throw new UpstreamError("the router didn't return lifetime key usage");
+      }
+      usage = spent;
     }
     const limit = lifetime
       ? keyLimitWithTopup(env, left / 1_000_000, checksLeft, usage, freeKeyUsd(env, account))

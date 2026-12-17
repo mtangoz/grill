@@ -292,6 +292,16 @@ export async function removeManagedKey(hash, { env, fetch: fetchImpl }) {
   await router.remove(hash);
 }
 
+/**
+ * Spend already on a managed key. Null when the read is missing or the number
+ * cannot be trusted. Zero is a real zero, not a stand-in for a failed read.
+ */
+export function managedKeySpendUsd(live, { total = false } = {}) {
+  if (!live || typeof live !== "object") return null;
+  const n = Number(total ? live.usageTotalUsd : live.usageUsd);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /** Usage and cap for one key, from the management API. Null when the router has forgotten it. */
 export async function readManagedKey(hash, { env, fetch: fetchImpl }) {
   const { router } = clients(env, fetchImpl);

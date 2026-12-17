@@ -3,6 +3,7 @@
  * The installed local tool does not import this file.
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import { foundingEntitled } from "../api/_founding.mjs";
 import { addDays, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseOutcomes, parseRecords, plainVerdict, REVIEW_DAYS, reviewDateFor, shortDecision } from "./reflection.mjs";
 import { CHALLENGE_KINDS, CLOSING_ASK, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
@@ -727,19 +728,29 @@ function governingCreatedMs(account) {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** A shared key whose holder time is missing, blank, or not a time. */
+function holderTimeUnknown(account) {
+  if (!account?.capFrom) return false;
+  const raw = account.allowanceCreatedAt;
+  if (typeof raw !== "string" || !raw.trim()) return true;
+  return !Number.isFinite(Date.parse(raw));
+}
+
 /**
  * True when this account gets a lifetime free allowance.
  * Internal addresses stay on the monthly internal allowance.
+ * A founding number stays on the monthly allowance.
  * No cutoff, a bad cutoff, a missing createdAt, or a time before the cutoff: false.
+ * A shared key with no usable holder time keeps the reset mode it already has.
  */
 export function usesLifetimeFreeChecks(env = {}, account = null) {
   if (isInternalAccount(account, env)) return false;
   const cutoff = lifetimeCutoffMs(env);
   if (cutoff == null) return false;
-  // An agent shares someone else's key. Until that holder's createdAt is copied
-  // across, keep the key's current mode. Guessing from the agent's own time
-  // could turn a lifetime key monthly, or the other way around.
-  if (account?.capFrom && typeof account.allowanceCreatedAt !== "string") return account.keyReset === "lifetime";
+  if (foundingEntitled(Number(account?.foundingNumber))) return false;
+  // An agent shares someone else's key. A blank or broken holder time must not
+  // flip a lifetime key (no monthly reset) back to monthly, or the other way.
+  if (holderTimeUnknown(account)) return account.keyReset === "lifetime";
   const created = governingCreatedMs(account);
   if (created == null) return false;
   return created >= cutoff;

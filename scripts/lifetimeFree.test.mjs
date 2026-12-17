@@ -5,6 +5,7 @@ import { createSign, randomBytes } from "node:crypto";
 import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { handleAccount, handleMcp, resetHostedCaches } from "../api/_hosted.mjs";
+import { foundingMemberKey } from "../api/_founding.mjs";
 import { applyTopupEvent } from "../api/_topup.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
 import {
@@ -149,8 +150,24 @@ describe("the cutoff switch", () => {
     assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: undefined, keyReset: "lifetime" }), true);
     assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: undefined, keyReset: "monthly" }), false);
     assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: "" }), false);
+    assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: "", keyReset: "lifetime" }), true);
+    assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: "not-a-time", keyReset: "lifetime" }), true);
+    assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: "not-a-time", keyReset: "monthly" }), false);
+    assert.equal(freeChecksFor(env, { ...agent, allowanceCreatedAt: "", keyReset: "lifetime" }), 5);
     assert.equal(usesLifetimeFreeChecks(env, { ...agent, allowanceCreatedAt: "2026-06-01T00:00:00.000Z" }), true);
     assert.equal(freeChecksFor(env, { ...agent, allowanceCreatedAt: "2026-06-01T00:00:00.000Z" }), 5);
+  });
+
+  it("keeps a founding number on the monthly allowance even when createdAt is after the cutoff", () => {
+    const env = on();
+    const founder = { ...NEW, foundingNumber: 7 };
+    assert.equal(usesLifetimeFreeChecks(env, founder), false);
+    assert.equal(freeChecksFor(env, founder), 100);
+    assert.equal(freeKeyUsd(env, founder), 5);
+    assert.equal(allowanceLine(90, env, founder), "Free: 100 checks a month, resets on the 1st. 90 left this month.");
+    assert.equal(usesLifetimeFreeChecks(env, { ...NEW, foundingNumber: 0 }), true);
+    assert.equal(usesLifetimeFreeChecks(env, { ...NEW, foundingNumber: 101 }), true);
+    assert.equal(usesLifetimeFreeChecks(env, { ...PAST, foundingNumber: 1 }), false);
   });
 });
 
@@ -248,13 +265,14 @@ function world(extra = {}) {
       router.limit = body.limit;
       return Response.json({ key: "sk-or-v1-made-up-tester-key-0001", data: { hash: "hash_tester_1", limit: body.limit, limit_reset: null } });
     }
-    if (u.startsWith("https://openrouter.ai/api/v1/keys/")) {
+      if (u.startsWith("https://openrouter.ai/api/v1/keys/")) {
       if (init.method === "PATCH") {
         const body = JSON.parse(init.body);
         router.patches.push(body);
         if (Number.isFinite(body.limit)) router.limit = body.limit;
         return Response.json({ data: { hash: "hash_tester_1" } });
       }
+      if (router.failUsage) return new Response("no", { status: 500 });
       return Response.json({ data: { hash: "hash_tester_1", limit: router.limit, usage: router.usage, usage_monthly: router.usage, disabled: false } });
     }
     throw new Error(`unexpected fetch ${init.method || "GET"} ${u}`);
@@ -314,7 +332,7 @@ describe("hosted enforcement", () => {
     const fake = await startFakeOpenRouter();
     try {
       resetHostedCaches();
-      const ctx = world(on({ GRILL_TOPUPS: "on" }));
+      const ctx = world(on({ GRILL_TOPUPS: "on", GRILL_OPEN_SIGNUP: "on" }));
       const november = Date.UTC(2026, 10, 20);
       const december = Date.UTC(2026, 11, 1, 0, 5, 0);
       const life = freeChecksKey(email, isoMonth(november), { lifetime: true });
@@ -388,7 +406,7 @@ describe("hosted enforcement", () => {
       assert.ok(ctx.router.patches.some((row) => row.limit_reset === "monthly"));
 
       resetHostedCaches();
-      const live = world(on({ GRILL_TOPUPS: "on" }));
+      const live = world(on({ GRILL_TOPUPS: "on", GRILL_OPEN_SIGNUP: "on" }));
       const opened = await grill(live, fake, { id: 2, now: november });
       assert.equal(opened.result.isError, false, toolTextOf(opened));
       const key = live.accountKeys.at(-1);
@@ -455,5 +473,116 @@ describe("hosted enforcement", () => {
     const stored = JSON.parse(await memory.command(["GET", hostedAccountKey(account.id)]));
     assert.equal(stored.keyReset, "lifetime");
     assert.equal(stored.keyLimitUsd, patch.limit);
+  });
+
+  it("does not lower a lifetime key when its spend cannot be read during a pack credit", async () => {
+    const memory = createMemoryRedis();
+    const router = { patches: [] };
+    const env = on({
+      GRILL_TOPUPS: "on",
+      GRILL_TOPUP_PRICE_ID: PRICE,
+      GRILL_OPEN_SIGNUP: "on",
+      OPENROUTER_MANAGEMENT_KEY: "sk-or-v1-management-made-up-0000",
+    });
+    const fetchImpl = async (url, init = {}) => {
+      const u = String(url);
+      if (u.startsWith("https://openrouter.ai/api/v1/keys/") && init.method === "PATCH") {
+        router.patches.push(JSON.parse(init.body));
+        return Response.json({ data: { hash: "hash_spent" } });
+      }
+      if (u.startsWith("https://openrouter.ai/api/v1/keys/")) return new Response("no", { status: 500 });
+      throw new Error(`unexpected fetch ${init.method || "GET"} ${u}`);
+    };
+    const account = {
+      id: "g_account1234",
+      email,
+      createdAt: "2026-06-01T00:00:00.000Z",
+      keyHash: "hash_spent",
+      keyLimitUsd: 8,
+      keyReset: "lifetime",
+    };
+    await memory.command(["SET", hostedAccountKey(account.id), JSON.stringify(account)]);
+    await assert.rejects(
+      () =>
+        applyTopupEvent(
+          {
+            id: "evt_topup12345678",
+            type: "checkout.session.completed",
+            data: {
+              object: {
+                id: "cs_test_topupsession1",
+                object: "checkout.session",
+                mode: "payment",
+                status: "complete",
+                payment_status: "paid",
+                currency: "usd",
+                amount_total: 500,
+                metadata: { grill_topup: "1", grill_account: account.id },
+              },
+            },
+          },
+          { env, fetch: fetchImpl, command: async (args) => memory.command(args) },
+        ),
+      /lifetime key usage/,
+    );
+    assert.deepEqual(router.patches, []);
+    assert.equal(Number(await memory.command(["HGET", topupBalanceKey(email), "checks"])) || 0, 0);
+    const stored = JSON.parse(await memory.command(["GET", hostedAccountKey(account.id)]));
+    assert.equal(stored.keyLimitUsd, 8);
+    assert.equal(stored.keyReset, "lifetime");
+  });
+
+  it("does not rewrite a lifetime key cap when spend cannot be read on the account", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world(on({ GRILL_TOPUPS: "on", GRILL_OPEN_SIGNUP: "on" }));
+      const november = Date.UTC(2026, 10, 20);
+      const first = await grill(ctx, fake, { now: november });
+      assert.equal(first.result.isError, false, toolTextOf(first));
+      const key = ctx.accountKeys.at(-1);
+      const row = JSON.parse(await ctx.redis(["GET", key]));
+      row.keyLimitUsd = 8;
+      row.keyReset = "lifetime";
+      await ctx.redis(["SET", key, JSON.stringify(row)]);
+      const balance = topupBalanceKey(email);
+      await ctx.redis(["HSET", balance, "checks", "40"]);
+      await ctx.redis(["HSET", balance, "budget_micros", String(toMicros(3))]);
+      ctx.router.patches.length = 0;
+      ctx.router.failUsage = true;
+      ctx.router.usage = 6;
+      resetHostedCaches();
+      const cookie = `__session=${signJwt({ iss: "https://clerk.example.test", sub: "user_tester", exp: Math.floor(Date.now() / 1000) + 3600 })}`;
+      await handleAccount(new Request("https://grillyour.ai/account", { headers: { cookie } }), ctx);
+      const lowered = keyLimitWithTopup(ctx.env, 3, 40, 0, freeKeyUsd(ctx.env, NEW));
+      assert.ok(lowered < 8, "a zero-usage cap would shrink the key");
+      assert.equal(ctx.router.patches.some((patch) => patch.limit === lowered || patch.limit < 8), false);
+      const stored = JSON.parse(await ctx.redis(["GET", key]));
+      assert.equal(stored.keyLimitUsd, 8);
+      assert.equal(stored.keyReset, "lifetime");
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("keeps a founding member who signed up after the cutoff on the monthly key", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world(on({ GRILL_TOPUPS: "on", GRILL_OPEN_SIGNUP: "on" }));
+      await ctx.redis(["SET", foundingMemberKey(email), "4"]);
+      const november = Date.UTC(2026, 10, 20);
+      const first = await grill(ctx, fake, { now: november });
+      assert.equal(first.result.isError, false, toolTextOf(first));
+      assert.equal(Number(await ctx.redis(["GET", freeChecksKey(email, isoMonth(november))])), 1);
+      assert.equal(await ctx.redis(["GET", freeChecksKey(email, isoMonth(november), { lifetime: true })]), null);
+      assert.equal(ctx.router.creates[0].limit, 5);
+      assert.ok(ctx.router.patches.some((row) => row.limit_reset === "monthly"));
+      const stored = await storedAccount(ctx);
+      assert.equal(stored.keyReset, "monthly");
+      assert.equal(stored.foundingNumber, undefined, "the number stays in the founding store, not a second copy");
+    } finally {
+      await fake.close();
+    }
   });
 });

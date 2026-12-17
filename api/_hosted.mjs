@@ -15,9 +15,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCappedKey, esc, page, readManagedKey, removeManagedKey, setKeyLimit, setMonthlyLimit, WELCOME_HEADERS } from "./_pro.mjs";
+import { createCappedKey, esc, managedKeySpendUsd, page, readManagedKey, removeManagedKey, setKeyLimit, setMonthlyLimit, WELCOME_HEADERS } from "./_pro.mjs";
 import { autoChoiceKey, autoChoiceRecord, chargeAutoTopup, startTopupCheckout, topupPriceLabel } from "./_topup.mjs";
-import { assignFoundingMember, foundingMemberLine, readFoundingNumber } from "./_founding.mjs";
+import { assignFoundingMember, foundingEntitled, foundingMemberLine, readFoundingNumber } from "./_founding.mjs";
 import { countAccountRef, normalizeRef, refFromCookie, refOnceKey, refSetAt } from "./_start.mjs";
 import { waitlistFormHtml } from "./_waitlist.mjs";
 import { sendResendEmail } from "./_notify.mjs";
@@ -1513,6 +1513,7 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
     account.email = own;
     await saveAccount(account, deps);
   }
+  await attachFoundingNumber(account, deps, capEmail);
   if (account.keyCipher && account.keyHash) {
     await backfillAllowanceCreatedAt(account, deps);
     return account;
@@ -1582,6 +1583,13 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
   return account;
 }
 
+/** A founding number keeps the monthly allowance even when createdAt is after the cutoff. */
+async function attachFoundingNumber(account, deps, capEmail) {
+  const email = capEmail || account?.human || account?.email;
+  const number = await foundingNumber(email, deps);
+  if (foundingEntitled(number)) account.foundingNumber = number;
+}
+
 /**
  * Copy the key holder's createdAt onto an agent that shares that key.
  * A holder we cannot read is left unset, and an unset time is grandfathered,
@@ -1621,11 +1629,23 @@ async function ensureMonthlyAllowance(account, deps) {
   const topup = await readTopup(account, deps);
   let usage = 0;
   if (account.keyHash && topupsEnabled(deps.env) && topup.checks > 0) {
+    let live = null;
+    let failed = false;
     try {
-      const live = await readManagedKey(account.keyHash, { env: deps.env, fetch: deps.fetch });
-      usage = Number(lifetime ? live?.usageTotalUsd : live?.usageUsd) || 0;
+      live = await readManagedKey(account.keyHash, { env: deps.env, fetch: deps.fetch });
     } catch {
-      usage = 0;
+      failed = true;
+    }
+    if (lifetime) {
+      const spent = failed ? null : managedKeySpendUsd(live, { total: true });
+      // Do not write a cap computed as if this key had never spent anything.
+      if (spent == null) {
+        logHosted(deps.requestId || "credit", "key-usage");
+        return;
+      }
+      usage = spent;
+    } else if (!failed) {
+      usage = Number(live?.usageUsd) || 0;
     }
   }
   const freeUsd = lifetime ? freeKeyUsd(deps.env, account) : personCapUsd(deps.env, account);
