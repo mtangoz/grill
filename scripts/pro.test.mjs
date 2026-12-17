@@ -266,7 +266,7 @@ describe("issuing a key", () => {
     const f = fakeFetch([[`POST ${ROUTER_API}/keys`, { body: { key: KEY, data: { hash: HASH, limit: 0.5, limit_reset: null } } }]]);
     const out = await createCappedKey({ env: ENV, fetch: f, name: "grill-pro-acct", limit: 0.5, reset: null });
     assert.deepEqual(out, { key: KEY, hash: HASH, limitUsd: 0.5 });
-    assert.deepEqual(JSON.parse(f.calls[0].init.body), { name: "grill-pro-acct", limit: 0.5 });
+    assert.deepEqual(JSON.parse(f.calls[0].init.body), { name: "grill-pro-acct", limit: 0.5, limit_reset: null });
     assert.equal(f.calls[0].init.headers["HTTP-Referer"], "https://grillyour.ai");
     assert.equal(f.calls[0].init.headers["X-Title"], "Grill");
     assert.equal(f.calls.length, 1, "no monthly PATCH");

@@ -247,7 +247,10 @@ export async function checkSession(sessionId, { env, fetch: fetchImpl, now = Dat
 export async function createCappedKey({ env, fetch: fetchImpl, name, limit, reset = "monthly" }) {
   const { router } = clients(env, fetchImpl);
   const cap = Number.isFinite(limit) && limit > 0 && limit <= 50 ? limit : limitUsd(env);
-  const created = await router.create({ name, limit: cap });
+  const createBody = { name, limit: cap };
+  // A lifetime or starter key must say so on create. Omitting the field leaves the reset to the router's default.
+  if (reset !== "monthly") createBody.limit_reset = null;
+  const created = await router.create(createBody);
   const key = created.body?.key;
   const data = created.body?.data;
   if (!created.ok || typeof key !== "string" || !key || typeof data?.hash !== "string" || !data.hash) {
@@ -264,11 +267,20 @@ export async function createCappedKey({ env, fetch: fetchImpl, name, limit, rese
   return { key, hash, limitUsd: cap };
 }
 
-/** Set a key's cap and make it reset monthly. Used to move a one-off starter key to a monthly allowance. */
-export async function setMonthlyLimit(hash, limit, { env, fetch: fetchImpl }) {
+/**
+ * Set a key's cap. `reset: "monthly"` makes it refill each month.
+ * `reset: "none"` clears a monthly reset, so the cap is the whole allowance.
+ */
+export async function setKeyLimit(hash, limit, { env, fetch: fetchImpl, reset = "monthly" }) {
   const { router } = clients(env, fetchImpl);
-  const r = await router.update(hash, { limit, limit_reset: "monthly" });
-  if (!r.ok) throw new UpstreamError(`the router didn't accept a monthly limit (${r.status})`);
+  const body = reset === "monthly" ? { limit, limit_reset: "monthly" } : { limit, limit_reset: null };
+  const r = await router.update(hash, body);
+  if (!r.ok) throw new UpstreamError(`the router didn't accept the key limit (${r.status})`);
+}
+
+/** Set a key's cap and make it reset monthly. Used to move a one-off starter key to a monthly allowance. */
+export async function setMonthlyLimit(hash, limit, opts) {
+  await setKeyLimit(hash, limit, { ...opts, reset: "monthly" });
 }
 
 /** Switch every listed key off. A key the router has already forgotten is fine. */
@@ -281,6 +293,16 @@ export async function disableManagedKeys(hashes, { env, fetch: fetchImpl }) {
 export async function removeManagedKey(hash, { env, fetch: fetchImpl }) {
   const { router } = clients(env, fetchImpl);
   await router.remove(hash);
+}
+
+/**
+ * Spend already on a managed key. Null when the read is missing or the number
+ * cannot be trusted. Zero is a real zero, not a stand-in for a failed read.
+ */
+export function managedKeySpendUsd(live, { total = false } = {}) {
+  if (!live || typeof live !== "object") return null;
+  const n = Number(total ? live.usageTotalUsd : live.usageUsd);
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 /** Usage and cap for one key, from the management API. Null when the router has forgotten it. */

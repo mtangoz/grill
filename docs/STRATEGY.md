@@ -103,8 +103,8 @@ This section sets no price and names no paid feature.
 
 - **Only prepaid check packs are for sale today.** A signed-in person can buy a pack of checks from the account page, with optional auto top-up, for use beyond the free allowance. Pro plan billing is built and switched off (`GRILL_PRO_BILLING`).
 - **What the launch list was promised is live and free.** The launch list was told saved history and look-back reminders would come as an optional Pro plan. Both work today, free, with Grill in your chat.
-- **The free promises that are live:** every hosted account gets 100 free checks a month, reset on the 1st (the account page and the terms). The public spots offer is closed. Someone who already has a founding number keeps Grill free for them. The installed tool is free on your own key and stays account-free. The decision-handling code stays open source under the MIT license, for good.
-- **So there is no defined paid product for one person.** The free allowance is 100 checks a month. Saved records and reminders are already free.
+- **The free promises that are live:** a new hosted account gets 5 free checks, once, when `GRILL_LIFETIME_FREE_CUTOFF` is set. They do not reset. An account created before that cutoff, or while the cutoff is unset, keeps 100 free checks a month, reset on the 1st (the account page and the terms). The public spots offer is closed. Someone who already has a founding number keeps Grill free for them. The installed tool is free on your own key and stays account-free. The decision-handling code stays open source under the MIT license, for good.
+- **So there is no defined paid product for one person.** The free allowance is 5 checks for a new account, or 100 a month for an account from before the change. Saved records and reminders are already free.
 - **The first thing that could be charged for** is a team record, or a record a third party relies on. There is no evidence yet that anyone would pay for either. The team pilot (recommendation 6) is how to find out.
 
 ## Recommendations, in order

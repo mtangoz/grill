@@ -1,7 +1,8 @@
 // Prepaid check packs for a hosted account. Off unless GRILL_TOPUPS=on.
 // One-time Stripe Checkout. The webhook credits checks and raises the router key.
 // The pack's internal budget is never put in a page or a chat reply.
-import { isStripeCustomerId, proClients, setMonthlyLimit, UpstreamError } from "./_pro.mjs";
+import { foundingEntitled, readFoundingNumber } from "./_founding.mjs";
+import { isStripeCustomerId, managedKeySpendUsd, proClients, readManagedKey, setKeyLimit, setMonthlyLimit, UpstreamError } from "./_pro.mjs";
 import { redisCommand } from "./_account.mjs";
 import {
   autoTopupAttemptKey,
@@ -9,9 +10,11 @@ import {
   autoTopupEnabled,
   autoTopupLockKey,
   autoTopupSpentKey,
+  freeKeyUsd,
   hostedAccountKey,
   isoMonth,
   keyLimitWithTopup,
+  usesLifetimeFreeChecks,
   serviceRevenueKey,
   topupBalanceKey,
   topupPaymentKey,
@@ -209,15 +212,44 @@ async function creditBalance(redis, { env, fetchImpl, account, pack }) {
   if (account.keyHash) {
     const left = Number(await redis(["HGET", balanceKey, "budget_micros"])) || 0;
     const checksLeft = Number(await redis(["HGET", balanceKey, "checks"])) || 0;
-    const limit = keyLimitWithTopup(env, left / 1_000_000, checksLeft);
     try {
-      await setMonthlyLimit(account.keyHash, limit, { env, fetch: fetchImpl });
+      const number = await readFoundingNumber(redis, account.human || account.email);
+      if (foundingEntitled(number)) account.foundingNumber = number;
+    } catch (error) {
+      await undo();
+      throw error;
+    }
+    const lifetime = usesLifetimeFreeChecks(env, account);
+    delete account.foundingNumber;
+    let usage = 0;
+    if (lifetime) {
+      // A failed read must not be treated as zero spend. That would write a cap
+      // under money already spent and lock the key right after the pack is bought.
+      let live = null;
+      try {
+        live = await readManagedKey(account.keyHash, { env, fetch: fetchImpl });
+      } catch {
+        live = null;
+      }
+      const spent = managedKeySpendUsd(live, { total: true });
+      if (spent == null) {
+        await undo();
+        throw new UpstreamError("the router didn't return lifetime key usage");
+      }
+      usage = spent;
+    }
+    const limit = lifetime
+      ? keyLimitWithTopup(env, left / 1_000_000, checksLeft, usage, freeKeyUsd(env, account))
+      : keyLimitWithTopup(env, left / 1_000_000, checksLeft);
+    try {
+      if (lifetime) await setKeyLimit(account.keyHash, limit, { env, fetch: fetchImpl, reset: "none" });
+      else await setMonthlyLimit(account.keyHash, limit, { env, fetch: fetchImpl });
     } catch (error) {
       await undo();
       throw error;
     }
     account.keyLimitUsd = limit;
-    account.keyReset = "monthly";
+    account.keyReset = lifetime ? "lifetime" : "monthly";
   }
   return undo;
 }

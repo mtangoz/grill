@@ -151,11 +151,11 @@ describe("user-facing copy", () => {
       if (BANNED.test(text)) hits.push(path.slice(ROOT.length + 1));
     }
     assert.deepEqual(hits, []);
-    assert.match(readFileSync(join(ROOT, "site/page.html"), "utf8"), /100 free checks a month\. No card\./);
+    assert.match(readFileSync(join(ROOT, "site/page.html"), "utf8"), /5 free checks for a new account\. No card\./);
     assert.match(readFileSync(join(ROOT, "site/terms.html"), "utf8"), /100 free checks a month/);
-    assert.match(readFileSync(join(ROOT, "site/faq.html"), "utf8"), /100 free checks a month/);
-    assert.match(readFileSync(join(ROOT, "site/start.html"), "utf8"), /100 free checks a month\. No card\./);
-    assert.match(readFileSync(join(ROOT, "README.md"), "utf8"), /100 free checks a month/);
+    assert.match(readFileSync(join(ROOT, "site/faq.html"), "utf8"), /5 free checks for a new account/);
+    assert.match(readFileSync(join(ROOT, "site/start.html"), "utf8"), /5 free checks for a new account\. No card\./);
+    assert.match(readFileSync(join(ROOT, "README.md"), "utf8"), /5 free checks/);
   });
 });
 

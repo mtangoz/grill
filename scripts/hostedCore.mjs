@@ -3,6 +3,7 @@
  * The installed local tool does not import this file.
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import { foundingEntitled } from "../api/_founding.mjs";
 import { addDays, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseOutcomes, parseRecords, plainVerdict, REVIEW_DAYS, reviewDateFor, shortDecision } from "./reflection.mjs";
 import { CHALLENGE_KINDS, CLOSING_ASK, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
@@ -551,6 +552,13 @@ export const DEFAULT_USER_MONTHLY_CAP_USD = TESTER_MONTHLY_USD;
 export const DEFAULT_FREE_CHECKS = 100;
 /** Free checks each UTC month for an address on GRILL_INTERNAL_EMAILS. */
 export const DEFAULT_INTERNAL_FREE_CHECKS = 2000;
+/** Lifetime free checks for an account created on or after GRILL_LIFETIME_FREE_CUTOFF. */
+export const DEFAULT_LIFETIME_FREE_CHECKS = 5;
+/**
+ * Extra reference checks of dollar room on a lifetime router key, so one long grill
+ * can finish. Same headroom a prepaid balance leaves on the key.
+ */
+export const LIFETIME_KEY_HEADROOM_CHECKS = 3;
 /** Per-person dollar safety cap, in dollars, for an address on that same list. Not shown. */
 export const DEFAULT_INTERNAL_PERSON_CAP_USD = 50;
 export const CAP_COUNTER_TTL_SECONDS = 40 * 24 * 60 * 60;
@@ -604,9 +612,11 @@ export function topupPaymentKey(paymentIntentId) {
 }
 
 /** The in-chat stop when an automatic add was attempted and the card did not pay. No price. */
-export function autoTopupFailedText(origin = "") {
+export function autoTopupFailedText(origin = "", env = {}, account = null) {
   const base = accountPageUrl(origin);
-  return `You've run out of checks, so this one didn't run. The automatic top-up didn't go through. Add checks at ${base}. Free checks start again on the 1st.`;
+  const lead = `You've run out of checks, so this one didn't run. The automatic top-up didn't go through. Add checks at ${base}.`;
+  if (usesLifetimeFreeChecks(env, account)) return lead;
+  return `${lead} Free checks start again on the 1st.`;
 }
 
 export const DEFAULT_TOPUP_CHECKS = 100;
@@ -625,6 +635,22 @@ export function topupChecks(env = {}) {
 /** Free checks each UTC month. GRILL_FREE_CHECKS overrides the default. A bad value keeps it. */
 export function freeMonthlyChecks(env = {}) {
   return wholeIn(env.GRILL_FREE_CHECKS, 0, 100_000) ?? DEFAULT_FREE_CHECKS;
+}
+
+/** Lifetime free checks. GRILL_LIFETIME_FREE_CHECKS overrides the default. A bad value keeps 5. */
+export function lifetimeFreeChecks(env = {}) {
+  return wholeIn(env.GRILL_LIFETIME_FREE_CHECKS, 0, 100_000) ?? DEFAULT_LIFETIME_FREE_CHECKS;
+}
+
+/**
+ * Milliseconds of GRILL_LIFETIME_FREE_CUTOFF, or null when the switch is off.
+ * Unset, empty, or not a parseable time leaves every account on the monthly allowance.
+ */
+export function lifetimeCutoffMs(env = {}) {
+  const raw = typeof env?.GRILL_LIFETIME_FREE_CUTOFF === "string" ? env.GRILL_LIFETIME_FREE_CUTOFF.trim() : "";
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /** The person the per-person cap and the free-check counter are keyed to. */
@@ -690,8 +716,50 @@ export function internalFreeChecks(env = {}) {
   return wholeIn(env.GRILL_INTERNAL_FREE_CHECKS, 0, 100_000) ?? DEFAULT_INTERNAL_FREE_CHECKS;
 }
 
+/**
+ * The createdAt that decides the allowance. An agent shares the key holder's time
+ * (`allowanceCreatedAt`). Missing, blank, or unparseable means grandfathered.
+ */
+function governingCreatedMs(account) {
+  if (!account || typeof account !== "object") return null;
+  const raw = account.capFrom ? account.allowanceCreatedAt : account.createdAt;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** A shared key whose holder time is missing, blank, or not a time. */
+function holderTimeUnknown(account) {
+  if (!account?.capFrom) return false;
+  const raw = account.allowanceCreatedAt;
+  if (typeof raw !== "string" || !raw.trim()) return true;
+  return !Number.isFinite(Date.parse(raw));
+}
+
+/**
+ * True when this account gets a lifetime free allowance.
+ * Internal addresses stay on the monthly internal allowance.
+ * A founding number stays on the monthly allowance.
+ * No cutoff, a bad cutoff, a missing createdAt, or a time before the cutoff: false.
+ * A shared key with no usable holder time keeps the reset mode it already has.
+ */
+export function usesLifetimeFreeChecks(env = {}, account = null) {
+  if (isInternalAccount(account, env)) return false;
+  const cutoff = lifetimeCutoffMs(env);
+  if (cutoff == null) return false;
+  if (foundingEntitled(Number(account?.foundingNumber))) return false;
+  // An agent shares someone else's key. A blank or broken holder time must not
+  // flip a lifetime key (no monthly reset) back to monthly, or the other way.
+  if (holderTimeUnknown(account)) return account.keyReset === "lifetime";
+  const created = governingCreatedMs(account);
+  if (created == null) return false;
+  return created >= cutoff;
+}
+
 export function freeChecksFor(env = {}, account = null) {
-  return isInternalAccount(account, env) ? internalFreeChecks(env) : freeMonthlyChecks(env);
+  if (isInternalAccount(account, env)) return internalFreeChecks(env);
+  if (usesLifetimeFreeChecks(env, account)) return lifetimeFreeChecks(env);
+  return freeMonthlyChecks(env);
 }
 
 /** Dollar safety cap for one account. The service-wide cap is separate and still applies. */
@@ -740,26 +808,43 @@ export function accountPageUrl(origin = "") {
   return `${base}/account`;
 }
 
-/** The in-chat stop when this month's free checks are used up and top-ups are on. No price. */
-export function userAllowanceUsedText(origin = "", env = {}, allowance) {
+/** The in-chat stop when free checks are used up and top-ups are on. No price. A lifetime allowance does not mention the 1st. */
+export function userAllowanceUsedText(origin = "", env = {}, allowance, account = null) {
+  const url = accountPageUrl(origin);
+  if (usesLifetimeFreeChecks(env, account)) {
+    const n = allowance == null ? lifetimeFreeChecks(env) : Math.max(0, Math.floor(Number(allowance) || 0));
+    return `You've used your ${n} free checks, so this one didn't run. Add checks at ${url}.`;
+  }
   const n = allowance == null ? freeMonthlyChecks(env) : Math.max(0, Math.floor(Number(allowance) || 0));
-  return `You've used this month's ${n} free checks, so this one didn't run. It resets next month on the 1st at 00:00 UTC. Add checks at ${accountPageUrl(origin)}.`;
+  return `You've used this month's ${n} free checks, so this one didn't run. It resets next month on the 1st at 00:00 UTC. Add checks at ${url}.`;
 }
 
-/** Prepaid checks are gone. They do not come back on a date. The free checks still do. */
-export function topupExhaustedText(origin = "") {
-  return `Your prepaid balance is used up, so this one didn't run. A prepaid balance does not reset on a clock. Free checks reset next month on the 1st at 00:00 UTC. Add checks at ${accountPageUrl(origin)}.`;
+/** Top-ups are off, and a lifetime allowance is used up. No price, and no claim that it resets. */
+export function lifetimeAllowanceStoppedText(origin = "", env = {}, allowance) {
+  const n = allowance == null ? lifetimeFreeChecks(env) : Math.max(0, Math.floor(Number(allowance) || 0));
+  return `You've used your ${n} free checks, so this one didn't run. Nothing was charged to you.`;
+}
+
+/** Prepaid checks are gone. They do not come back on a date. Monthly free checks still do. Lifetime ones do not. */
+export function topupExhaustedText(origin = "", env = {}, account = null) {
+  const url = accountPageUrl(origin);
+  const lead = `Your prepaid balance is used up, so this one didn't run. A prepaid balance does not reset on a clock.`;
+  if (usesLifetimeFreeChecks(env, account)) return `${lead} Add checks at ${url}.`;
+  return `${lead} Free checks reset next month on the 1st at 00:00 UTC. Add checks at ${url}.`;
 }
 
 /**
  * The router key has nothing left. With top-ups off that is the monthly limit.
  * With top-ups on, a balance that was bought and is now empty is the prepaid stop.
  */
-export function keyAllowanceText({ env = {}, origin = "", topupPresent = false, topupChecks = 0, topupBudgetMicros = 0, allowance } = {}) {
-  if (!topupsEnabled(env)) return OUT_OF_CREDIT;
+export function keyAllowanceText({ env = {}, origin = "", topupPresent = false, topupChecks = 0, topupBudgetMicros = 0, allowance, account = null } = {}) {
+  if (!topupsEnabled(env)) {
+    if (usesLifetimeFreeChecks(env, account)) return lifetimeAllowanceStoppedText(origin, env, allowance);
+    return OUT_OF_CREDIT;
+  }
   const checks = Math.max(0, Number(topupChecks) || 0);
-  if (topupPresent && !(checks > 0)) return topupExhaustedText(origin);
-  return userAllowanceUsedText(origin, env, allowance);
+  if (topupPresent && !(checks > 0)) return topupExhaustedText(origin, env, account);
+  return userAllowanceUsedText(origin, env, allowance, account);
 }
 
 /** The OpenRouter key for a hosted account stays finite. */
@@ -837,10 +922,19 @@ export function personSpendKey(email, month) {
   return `grill:hosted:capspend:person:${hash}:${month}`;
 }
 
-/** Free checks used this UTC month. A new month is a new key, so it resets on the 1st. The person is a hash. */
-export function freeChecksKey(person, month) {
+/**
+ * Free checks used. A monthly key includes the UTC month, so it resets on the 1st.
+ * A lifetime key does not include a month and is not given a TTL. The person is a hash.
+ */
+export function freeChecksKey(person, month, options = {}) {
   const hash = createHash("sha256").update(String(person || "").trim().toLowerCase()).digest("hex");
+  if (options?.lifetime === true) return `grill:hosted:freechecks:${hash}:life`;
   return `grill:hosted:freechecks:${hash}:${month}`;
+}
+
+/** The free-check counter for this account: lifetime, or this UTC month. */
+export function freeChecksCounterKey(env, account, person, month) {
+  return freeChecksKey(person, month, { lifetime: usesLifetimeFreeChecks(env, account) });
 }
 
 /** Prepaid checks and internal budget left. Not month-scoped: unused checks carry over. The person is a hash. */
@@ -874,15 +968,60 @@ export function userMonthlyCapUsd(env = {}) {
 }
 
 /** The allowance, without how many are left. Pages that are not the account use this. */
-export function freeChecksOffer(env = {}) {
+export function freeChecksOffer(env = {}, account = null) {
+  if (account && usesLifetimeFreeChecks(env, account)) return `Free: ${lifetimeFreeChecks(env)} checks, once. They do not reset.`;
+  if (account) return `Free: ${freeChecksFor(env, account)} checks a month, resets on the 1st.`;
+  if (lifetimeCutoffMs(env) != null) return `Free for a new account: ${lifetimeFreeChecks(env)} checks, once. They do not reset.`;
   return `Free: ${freeMonthlyChecks(env)} checks a month, resets on the 1st.`;
 }
 
 /** The allowance line /account shows. A count of checks, not a dollar amount. */
 export function allowanceLine(remainingChecks, env = {}, account = null) {
   const left = Math.max(0, Math.floor(Number(remainingChecks) || 0));
+  if (usesLifetimeFreeChecks(env, account)) {
+    return `Free: ${freeChecksFor(env, account)} checks, once. They do not reset. ${left} left.`;
+  }
   const offer = `Free: ${freeChecksFor(env, account)} checks a month, resets on the 1st`;
   return `${offer}. ${left} left this month.`;
+}
+
+/** The short line under the balance on /account. */
+export function checksResetLine(env = {}, account = null, prepaid = 0) {
+  const paid = Math.max(0, Math.floor(Number(prepaid) || 0)) > 0;
+  if (usesLifetimeFreeChecks(env, account)) {
+    return paid ? "Free checks do not reset. Prepaid checks carry over." : "Free checks do not reset.";
+  }
+  return paid ? "Free checks reset on the 1st. Prepaid checks carry over." : "Free checks reset on the 1st.";
+}
+
+/** The "How checks work" sentence. The account page can name a pack. Chat does not use this. */
+export function howChecksLead({ env = {}, account = null, checks = 0, auto = false } = {}) {
+  const left = Math.max(0, Math.floor(Number(checks) || 0));
+  const free = usesLifetimeFreeChecks(env, account)
+    ? "The free checks do not reset."
+    : "The free monthly allowance still resets on the 1st.";
+  const charge = auto ? autoChargeNote(env) : "Nothing is charged later on its own.";
+  return `Prepaid checks left: ${left}. Unused checks carry over. ${free} ${charge}`;
+}
+
+/** The quiet pack line on /account. `price` is already a label such as "$5". */
+export function moreChecksSummary(allowance, packChecks, price, env = {}, account = null) {
+  const n = Math.max(0, Math.floor(Number(allowance) || 0));
+  const pack = Math.max(0, Math.floor(Number(packChecks) || 0));
+  if (usesLifetimeFreeChecks(env, account)) return `Need more than ${n} free checks? Add ${pack} checks for ${price}`;
+  return `Need more than ${n} a month? Add ${pack} checks for ${price}`;
+}
+
+/** What /redeem promises a new account. With the cutoff unset, this is the monthly allowance. */
+export function inviteAllowanceClause(env = {}) {
+  if (lifetimeCutoffMs(env) != null) return `${lifetimeFreeChecks(env)} free checks. They do not reset`;
+  return `${freeMonthlyChecks(env)} checks a month, reset on the 1st`;
+}
+
+/** Shown on /account when the router key has nothing left. Lifetime copy does not say it resets. */
+export function accountKeyStoppedLine(env = {}, account = null) {
+  if (!usesLifetimeFreeChecks(env, account)) return OUT_OF_CREDIT;
+  return "The free allowance on this account is used up. It does not reset.";
 }
 
 /** "2026-10" in UTC. */
@@ -913,6 +1052,19 @@ export function checkUnitUsd(env = {}) {
     if (Number.isFinite(n) && n > 0 && n <= 10) return Math.round(n * 1_000_000) / 1_000_000;
   }
   return TYPICAL_GRILL_USD;
+}
+
+/**
+ * Dollar ceiling for the free part of a router key.
+ * A monthly account keeps the per-person safety cap, and the key resets each month.
+ * A lifetime account gets the reference cost of its free checks plus room for one long
+ * grill. That amount does not reset, and it is never above the safety cap.
+ */
+export function freeKeyUsd(env = {}, account = null) {
+  if (!usesLifetimeFreeChecks(env, account)) return personCapUsd(env, account);
+  const checks = lifetimeFreeChecks(env) + LIFETIME_KEY_HEADROOM_CHECKS;
+  const budget = Math.round(checks * checkUnitUsd(env) * 100) / 100;
+  return Math.min(budget, personCapUsd(env, account));
 }
 
 /**
@@ -1132,13 +1284,19 @@ export function capBlock({ serviceMicros = 0, userMicros = 0, env = {}, topupChe
   const checks = Math.max(0, Number(topupChecks) || 0);
   const allowance = freeChecksFor(env, account);
   const checksFull = Math.max(0, Math.floor(Number(freeChecksUsed) || 0)) >= allowance;
+  const lifetime = usesLifetimeFreeChecks(env, account);
   // A prepaid check balance is not stopped by the free checks or either dollar cap.
   if (topupsEnabled(env) && checks > 0) return null;
   if (serviceFull) return { text: SERVICE_CAP_TEXT, which: "service" };
   if (spend >= free || checksFull) {
-    if (!topupsEnabled(env)) return { text: USER_CAP_TEXT, which: "user" };
-    if (topupPresent) return { text: topupExhaustedText(origin), which: "topup" };
-    return { text: userAllowanceUsedText(origin, env, allowance), which: "user" };
+    if (!topupsEnabled(env)) {
+      if (lifetime && checksFull) return { text: lifetimeAllowanceStoppedText(origin, env, allowance), which: "user" };
+      return { text: USER_CAP_TEXT, which: "user" };
+    }
+    if (topupPresent) return { text: topupExhaustedText(origin, env, account), which: "topup" };
+    // The dollar safety cap can fill before a lifetime allowance does. That cap still resets.
+    if (lifetime && !checksFull) return { text: USER_CAP_TEXT, which: "user" };
+    return { text: userAllowanceUsedText(origin, env, allowance, account), which: "user" };
   }
   return null;
 }

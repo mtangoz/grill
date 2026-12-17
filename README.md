@@ -119,7 +119,7 @@ For an assistant relaying Grill: show the run note after the verdict as written.
 
 ## What it costs
 
-Grill is free. On your own key you pay the router. Copy and paste uses the assistants you already have. An account in chat includes 100 free checks a month, reset on the 1st.
+Grill is free. On your own key you pay the router. Copy and paste uses the assistants you already have. A new account in chat includes 5 free checks. They do not reset. An account from before this change keeps 100 free checks a month, reset on the 1st.
 
 Saved decisions and look-back reminders are free today with [Grill in your chat](https://grillyour.ai/start/?ref=readme). Paid plans are off. The free tool stays free and account-free.
 
