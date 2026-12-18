@@ -36,6 +36,7 @@ const PAGES_AND_DOCS = [
   "site/about.html",
   "site/check-your-ai.html",
   "site/chatgpt.html",
+  "site/pr-review.html",
   "site/demo.html",
   "site/faq.html",
   // The meta descriptions and the one-line blurbs that go into llms.txt.
@@ -86,7 +87,7 @@ function unconditionalIn(text) {
 }
 
 // The built pages this file answers for. Each has a Markdown twin that agents read.
-const BUILT_PAGES = ["about", "check-your-ai", "chatgpt", "contribute", "demo", "faq"];
+const BUILT_PAGES = ["about", "check-your-ai", "chatgpt", "contribute", "demo", "faq", "pr-review"];
 
 /** What a built page says: styles and scripts dropped, a line break where a block ends, tags removed. */
 function pageText(html) {
@@ -181,7 +182,7 @@ describe("claims Grill does not make before they are measured", () => {
       }
     }
     assert.deepEqual(hits, []);
-    // About, check-your-ai, contribute and the FAQ still say when the judge is from a different company. The demo does not say it.
+    // About, check-your-ai, contribute and the FAQ still say when the judge is from a different company. The demo does not say it. The pull request review page does not say it.
     assert.equal(conditional, 8);
   });
 

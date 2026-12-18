@@ -8,6 +8,7 @@ Grill is an independent judge that isn't grading its own work. [Add Grill to Cha
 **Setup guide:** [grillyour.ai](https://grillyour.ai)
 **No key needed:** Anyone can sign up and connect Grill to the AI they use at https://grillyour.ai/mcp.
 **See it first:** [four made-up decisions, grilled](https://grillyour.ai/demo/)
+**Pull request review:** [Grill on a GitHub pull request](https://grillyour.ai/pr-review/). Setup and inputs: [pr-review/README.md](pr-review/README.md).
 
 > **Verdict: shaky.** The plan assumes customers stay at the new price, and nothing in it tests that.
 > **Falsifier:** show the new price to one in ten new signups for two weeks, and compare how many start paying.
