@@ -702,7 +702,7 @@ describe("the site build", () => {
   it("no page source has an em dash or an en dash, and every one keeps the Hold footer span", () => {
     const sources = readdirSync(join(ROOT, "site")).filter((name) => name.endsWith(".html")).sort();
     assert.ok(sources.length >= 14, `site/ holds ${sources.length} pages`);
-    for (const known of ["page.html", "terms.html", "privacy.html", "faq.html", "demo.html", "start.html", "miss.html", "how-we-test.html", "data-flow.html"]) {
+    for (const known of ["page.html", "terms.html", "privacy.html", "faq.html", "demo.html", "start.html", "miss.html", "how-we-test.html", "data-flow.html", "pr-review.html"]) {
       assert.ok(sources.includes(known), `site/${known} is read`);
     }
     const span = '<span>Made at <a href="https://hold.quest">Hold</a>';
@@ -2171,6 +2171,7 @@ describe("where saved grills are", () => {
     "site/contact.html",
     "site/check-your-ai.html",
     "site/chatgpt.html",
+    "site/pr-review.html",
     "site/contribute.html",
     "site/data-flow.html",
     "site/demo.html",

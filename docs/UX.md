@@ -146,6 +146,10 @@ Enforced by: test "says these lines and no others, on the page and in its Markdo
 
 Enforced by: test "is built, listed for people and agents, links the plugin, and uses none of the banned phrases" in [scripts/site.test.mjs](../scripts/site.test.mjs).
 
+`/pr-review/` is a short page for the GitHub pull request review Action. The button and the Connect Grill link go to `/start/?ref=pr-review`. The workflow on the page is `pr-review/example.yml`, pinned to a commit SHA. The page says what the action does, in the words of `pr-review/README.md`: one advisory comment, no labels, the check stays green, and it does not block a merge. It links to `/privacy/` and `/data-flow/`.
+
+Enforced by: test "pastes example.yml and says only what the action does" and test "is built, listed in the sitemap and llms.txt, and has a Markdown twin" in [scripts/prReviewPage.test.mjs](../scripts/prReviewPage.test.mjs).
+
 A new page is looked at 390 px wide, in light and in dark, before it ships.
 
 Enforced by: prompt text + review.

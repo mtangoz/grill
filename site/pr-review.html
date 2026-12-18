@@ -1,0 +1,49 @@
+<title>Grill pull request review | Grill</title>
+<main id="top" class="prose">
+  <div class="top">
+    <a class="mark" href="/"><img src="/brand/favicon-32.png" alt="" width="24" height="24">grill</a>
+    <nav aria-label="Sections">
+      <a href="/start/?ref=pr-review">Connect Grill</a>
+      <a href="https://github.com/mtangoz/grill#set-up">How it works</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/decisions">Your grills</a>
+      <a href="/about/">About</a>
+      <a href="/contact/">Contact</a>
+      <a href="/contribute/">Contribute</a>
+      <a href="https://github.com/mtangoz/grill">GitHub</a>
+    </nav>
+  </div>
+
+  <h1>Grill pull request review</h1>
+  <p class="lede">An independent judge that isn't grading its own work posts one advisory comment on risky pull requests.</p>
+  <p class="cta"><a class="button" href="/start/?ref=pr-review">Get a Grill account key</a></p>
+  <p class="note"><a href="https://github.com/mtangoz/grill/tree/main/pr-review">Full setup &amp; inputs on GitHub</a>.</p>
+
+  <h2>Add the workflow</h2>
+  <p class="note">Save this as <code>.github/workflows/grill.yml</code>. Pin a full commit SHA in place of <code>&lt;sha&gt;</code>. Do not use <code>@main</code>.</p>
+  <div class="steps">
+<pre>name: grill
+on: {pull_request: {types: [opened, synchronize, ready_for_review, reopened]}}
+permissions: {contents: read, pull-requests: write}
+jobs:
+  grill:
+    if: github.event.pull_request.draft == false &amp;&amp; github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: mtangoz/grill/pr-review@&lt;sha&gt;
+        with: {grill-key: "${{ secrets.GRILL_KEY }}"}</pre>
+  </div>
+
+  <h2>What it does</h2>
+  <p class="note">This action posts that review as one comment on a pull request. A later push updates the same comment. The comment uses the marker <code>&lt;!-- grill-ci --&gt;</code>. The action does not add labels, and the check does not fail, so it does not block a merge. The check stays green.</p>
+  <p class="note">A small diff on a safe path is low risk and is not sent to the judge. A diff that fits in one read is one judge call. A larger diff is reviewed in up to 6 parts. A diff that is too large is skipped. Strings that look like secrets are removed first. The pull request branch is not checked out, and its code is not run. Fork pull requests are skipped, so the key is not handed to a fork. Draft pull requests are skipped.</p>
+  <p class="note">If the pull request names the company that wrote it, that company is left out. The login <code>claude[bot]</code> means Anthropic. The login <code>chatgpt-codex-connector[bot]</code> means OpenAI. A head branch that starts with <code>claude/</code> or <code>codex/</code> is read the same way. Anyone else can add one line to the pull request body: <code>Written-by-model: vendor/model</code>. If no company is named, nobody is excluded, and the comment says independence isn't verified.</p>
+  <p class="note">The default is a Grill account key. Create one on your account page, store it as the GitHub secret <code>GRILL_KEY</code>, and pass it as <code>grill-key</code>. The action calls Grill. Grill runs the judge and counts the review on that account. The pull request text is sent to Grill for that call. It is not stored. An OpenRouter key is the fallback. Pass <code>openrouter-key</code> only when <code>grill-key</code> is empty. Then the pull request text goes to the judge on that key, and Grill's server does not see it.</p>
+  <p class="note"><a href="/data-flow/">Where your decision goes</a>.</p>
+  <p class="privacy"><a href="/privacy/">Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.</a></p>
+
+  <div class="footer">
+    <span>Open source · <a href="/contribute/">Contribute</a> · <a href="https://github.com/mtangoz/grill">GitHub</a> · <a href="/privacy/">Privacy</a> · <a href="/about/">About</a> · <a href="/contact/">Contact</a></span>
+    <span>Made at <a href="https://hold.quest">Hold</a></span>
+  </div>
+</main>

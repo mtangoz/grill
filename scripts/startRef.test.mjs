@@ -39,7 +39,7 @@ describe("start attribution", () => {
   it("accepts a short source and drops anything else", () => {
     assert.equal(normalizeRef(" askgrill "), "askgrill");
     assert.equal(normalizeRef("AskGrill"), "askgrill");
-    for (const tag of ["askgrill", "team-pilot", "grilled-plan", "mcpso", "pulsemcp", "lobehub", "cursordir", "notify"]) {
+    for (const tag of ["askgrill", "team-pilot", "grilled-plan", "mcpso", "pulsemcp", "lobehub", "cursordir", "notify", "pr-review"]) {
       assert.equal(normalizeRef(tag), tag, tag);
     }
     for (const bad of ["", "  ", "a b", "a@b.com", "https://evil.example", "x".repeat(41), "lead\naskgrill", null]) {
