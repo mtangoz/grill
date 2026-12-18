@@ -31,7 +31,7 @@ const SAYS = [
   "Save this as .github/workflows/grill.yml.",
   "Pin a full commit SHA in place of <sha>.",
   "Do not use @main.",
-  "This action posts that review as one comment on a pull request. A later push updates the same comment.",
+  "This action posts the judge's review as one comment on a pull request. A later push updates the same comment.",
   "The comment uses the marker <!-- grill-ci -->.",
   "The action does not add labels, and the check does not fail, so it does not block a merge.",
   "The check stays green.",
