@@ -559,11 +559,11 @@ writePage("faq.html", {
   blurb: "How Grill differs from a pre-mortem, a decision matrix, asking the same AI again, and a crux finder. Where it works, and what has not been measured yet.",
 });
 writePage("check-your-ai.html", {
-  description: "Plain checks for an AI draft before you send it to your boss: the assumption, the facts, and one cheap test.",
+  description: "How to get a better decision from AI: name the assumption, check numbers and names against the source, say what would make it wrong, and pick one cheap test.",
   url: `${SITE_URL}check-your-ai/`,
   outDir: "check-your-ai",
-  name: "Check your AI's work",
-  blurb: "Four quick checks before you send an AI draft to your boss.",
+  name: "How to get better decisions from AI",
+  blurb: "The guide to getting a better decision from AI: four quick checks before you act on an AI draft.",
 });
 writePage("chatgpt.html", {
   description: "Add the Grill plugin to ChatGPT and get the strongest case against your plan from an independent judge that isn't grading its own work. Then you decide.",
@@ -684,6 +684,8 @@ writeBuilt(
     "## When to use Grill",
     "",
     ...WHEN_TO_USE.map((line) => `- ${line}`),
+    "",
+    "The guide to getting a better decision from AI is at https://grillyour.ai/check-your-ai/.",
     "",
     "## Pages",
     "",

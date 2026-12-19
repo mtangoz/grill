@@ -592,6 +592,11 @@ describe("the site build", () => {
       const bullets = section.split("\n").filter((line) => line.startsWith("- "));
       assert.ok(bullets.length >= 3 && bullets.length <= 5, `expected 3 to 5 bullets, got ${bullets.length}`);
       assert.ok(bullets.every((line) => /^- \S/.test(line)));
+      assert.deepEqual(bullets, [
+        "- Grill your AI before you send it to your boss.",
+        "- Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use.",
+        "- Then you decide.",
+      ]);
       const strip = (html) => {
         const meta = html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? "";
         const text = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ");
@@ -607,6 +612,9 @@ describe("the site build", () => {
           assert.ok(copy.includes(sentence), `not on the homepage, /demo, or /start: ${sentence}`);
         }
       }
+      const guide = "The guide to getting a better decision from AI is at https://grillyour.ai/check-your-ai/.";
+      assert.ok(section.includes(guide), "When to use Grill points at the check-your-ai guide");
+      assert.ok(section.indexOf(guide) > section.indexOf("- Then you decide."), "the guide line sits below the three when-to-use bullets");
     };
     check(build());
     check(build({ GRILL_MISS: "1" }));
@@ -1268,13 +1276,15 @@ describe("the /demo page", () => {
   });
 });
 
-// /check-your-ai is a short guide for someone about to forward an AI draft.
+// /check-your-ai is the guide to getting a better decision from AI.
 // It is built like /demo and /about: shared styles, the prose nav and footer, no script of its own.
 describe("the /check-your-ai page", () => {
   const sourcePath = join(ROOT, "site/check-your-ai.html");
-  const TITLE = "How to check your AI's work before you send it to your boss | Grill";
-  const H1 = "Check your AI's work before you send it to your boss.";
-  const DESCRIPTION = "Plain checks for an AI draft before you send it to your boss: the assumption, the facts, and one cheap test.";
+  const TITLE = "How to get better decisions from AI | Grill";
+  const H1 = "How to get better decisions from AI";
+  const DESCRIPTION = "How to get a better decision from AI: name the assumption, check numbers and names against the source, say what would make it wrong, and pick one cheap test.";
+  const OPENING = "To get a better decision from AI, do not treat a confident draft as the decision. Name the assumption it rests on, check the numbers and names against the source, say what would make the recommendation wrong, and pick one cheap test before you act. Then you decide.";
+  const BLURB = "The guide to getting a better decision from AI: four quick checks before you act on an AI draft.";
   const CANONICAL = "https://grillyour.ai/check-your-ai/";
   // The judge line is conditional: a different company only when Grill can tell which AI wrote the draft.
   const JUDGE_LINE = "The judge did not write your draft. When Grill can tell which AI did, the judge comes from a different company. When it cannot, the verdict says so.";
@@ -1304,6 +1314,12 @@ describe("the /check-your-ai page", () => {
     assert.doesNotMatch(source, /<!doctype|<html[\s>]|<head[\s>]|<body[\s>]|<style[\s>]|<script/i);
     assert.equal((source.match(/<h1>/g) ?? []).length, 1);
     assert.ok(source.includes(`<h1>${H1}</h1>`));
+    assert.ok(source.includes('<p class="lede">Read an AI draft on purpose before someone acts on it.</p>'), "the lede stays concise and plain");
+    const ledeAt = source.indexOf('<p class="lede">');
+    const openingAt = source.indexOf(OPENING);
+    const whyHeadingAt = source.indexOf("<h2>Why AI drafts sound sure even when they are wrong</h2>");
+    assert.ok(ledeAt > 0 && openingAt > ledeAt && whyHeadingAt > openingAt, "the opening paragraph sits after the lede and before the sure-tone section");
+    assert.ok(source.includes(`<p class="note">${OPENING}</p>`));
     assert.equal(nav(source), nav(about));
     assert.equal(footer(source), footer(about));
     assert.match(source, /href="\/demo\/"/);
@@ -1333,7 +1349,7 @@ describe("the /check-your-ai page", () => {
     assert.match(checks, /Pick one cheap test you could run before deciding/);
 
     const words = adviceText(source).split(" ").filter(Boolean);
-    assert.ok(words.length >= 300 && words.length <= 450, `advice is ${words.length} words`);
+    assert.ok(words.length >= 300 && words.length <= 500, `advice is ${words.length} words`);
     assert.doesNotMatch(adviceText(source), /\d/);
     assert.doesNotMatch(adviceText(source), /\b(testimonial|testimonials|studies|study)\b/i);
   });
@@ -1348,6 +1364,7 @@ describe("the /check-your-ai page", () => {
     const md = readFileSync(mdPath, "utf8");
     assert.match(built, new RegExp(`<title>${TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</title>`));
     assert.ok(built.includes(`<h1>${H1}</h1>`));
+    assert.ok(built.includes(OPENING), "the built page carries the opening paragraph");
     assert.match(built, new RegExp(`<link rel="canonical" href="${CANONICAL}">`));
     assert.match(built, new RegExp(`<meta property="og:url" content="${CANONICAL}">`));
     assert.match(built, new RegExp(`<meta property="og:title" content="${TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}">`));
@@ -1363,6 +1380,7 @@ describe("the /check-your-ai page", () => {
     const rest = built.replace(analyticsSnippet(process.env), "");
     assert.equal(rest.match(/<script\b/gi)?.length ?? 0, 0, "/check-your-ai has a script of its own");
     assert.ok(md.includes(H1));
+    assert.ok(md.includes(OPENING), "the Markdown twin carries the opening paragraph");
     assert.ok(md.includes(JUDGE_LINE));
     assert.ok(md.includes(`An independent judge that isn't is there to argue the other side. ${JUDGE_LINE}`), "the Markdown twin carries the same paragraph");
     assert.ok(md.includes("https://grillyour.ai/demo/"));
@@ -1371,7 +1389,12 @@ describe("the /check-your-ai page", () => {
     const sitemap = readFileSync(join(ROOT, "_site/sitemap.xml"), "utf8");
     assert.ok(sitemap.includes(`<loc>${CANONICAL}</loc>`));
     const llms = readFileSync(join(ROOT, "_site/llms.txt"), "utf8");
-    assert.match(llms, /\[Check your AI's work\]\(https:\/\/grillyour\.ai\/check-your-ai\/\): Four quick checks before you send an AI draft to your boss\./);
+    assert.match(llms, new RegExp(`\\[How to get better decisions from AI\\]\\(https://grillyour\\.ai/check-your-ai/\\): ${BLURB.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    const when = llms.slice(llms.indexOf("## When to use Grill\n"), llms.indexOf("## Pages\n"));
+    assert.ok(when.includes("The guide to getting a better decision from AI is at https://grillyour.ai/check-your-ai/."));
+    assert.match(when, /^- Grill your AI before you send it to your boss\.$/m);
+    assert.match(when, /^- Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use\.$/m);
+    assert.match(when, /^- Then you decide\.$/m);
   });
 
   it("the demo page links the guide once, under the examples", () => {
