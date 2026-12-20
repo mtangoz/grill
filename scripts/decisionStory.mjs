@@ -45,15 +45,41 @@ function contentWords(text) {
 /** A yes, ok, or similar short reply. The title is what that reply refers to. */
 export function isBareYes(text) {
   const clean = oneLine(text).replace(/[.!]+$/g, "");
-  return /^(yes|y|ok|okay|agreed|do it|keep it|proceed|build it|park it|go ahead|keep separate)$/i.test(clean);
+  return /^(yes|y|ok|okay|agreed|do it|keep it|proceed|build it|park it|go ahead)$/i.test(clean);
 }
 
-/** Numbered replies such as "1. Ok 2. Agreed". */
+/** Numbered replies such as "1. Ok 2. Agreed", or "approve 1 and 2, hold 3". */
 export function isNumberedReply(text) {
   const clean = oneLine(text);
   if (!clean) return false;
+  if (/(?:^|\s)(?:approve|hold|keep|drop|do)\s+[1-9]\d*(?:\s+and\s+[1-9]\d*)+/i.test(clean)) return true;
+  if (/(?:^|\s)(?:approve|hold|keep|drop|do)\s+[1-9]\d*\b/i.test(clean) && /\b[1-9]\d*\b/.test(clean)) return true;
   const marks = clean.match(/(?:^|[^\d])([1-9]\d*)[.)]\s+\S/g) || [];
   return marks.length >= 1 && /(?:^|\s)1[.)]\s/.test(` ${clean}`);
+}
+
+/** A stored title that was cut before its last words were saved. */
+export function titleLooksCut(title) {
+  const text = oneLine(title);
+  if (!text || /[.!?]"?$/.test(text)) return false;
+  if (/["“‘(]$/.test(text)) return true;
+  if (/\b(for|the|a|an|to|of|and|or|it's|so|something|step|sign)$/i.test(text)) return true;
+  return text.length >= 70 && text.length <= 95;
+}
+
+function titleHasUnsavedChoice(title) {
+  const text = oneLine(title);
+  return /\balternative\s*:/i.test(text) || /\(\d+\)/.test(text) || /\b\d+[.)]\s+\S/.test(text);
+}
+
+const GENERIC_CHOICE = new Set([
+  "proceed", "final", "recommendation", "merge", "green", "founder", "delegated",
+  "call", "agent", "approve", "hold", "keep", "separate", "build", "park", "do",
+  "it", "the", "with", "when", "for", "and",
+]);
+
+function distinctiveWords(text) {
+  return contentWords(text).filter((word) => !GENERIC_CHOICE.has(word));
 }
 
 /**
@@ -91,9 +117,10 @@ export function choiceWithSavedPoints(decided, options) {
 }
 
 /**
- * True only when stored fields make a mismatch plain: a substantive choice that
- * shares no content words with the stored title. Short replies and numbered
- * replies are not treated as a mismatch. If it cannot be told, this returns false.
+ * True only when stored fields make a mismatch plain. A choice that shares no
+ * words with a cut title is not proof it belongs to another decision. Short
+ * replies and numbered replies are not treated as a mismatch. If it cannot be
+ * told, this returns false.
  */
 export function choiceDoesNotBelong(title, decided) {
   const choice = parseDecided(decided).text || oneLine(decided);
@@ -101,7 +128,16 @@ export function choiceDoesNotBelong(title, decided) {
   const titleWords = new Set(contentWords(title));
   const choiceWords = contentWords(choice);
   if (!titleWords.size || choiceWords.length < 4) return false;
-  return choiceWords.every((word) => !titleWords.has(word));
+  if (choiceWords.some((word) => titleWords.has(word))) return false;
+  const choiceDistinct = distinctiveWords(choice);
+  const titleDistinct = distinctiveWords(title);
+  if (!choiceDistinct.length || !titleDistinct.length) return false;
+  if (titleLooksCut(title)) {
+    // A cut title cannot prove the choice belongs elsewhere unless the choice
+    // names a subject the remaining title words do not.
+    return choiceDistinct.some((word) => !titleWords.has(word)) && titleDistinct.some((word) => !choiceWords.includes(word));
+  }
+  return true;
 }
 
 function firstChallenge(challenges) {
@@ -154,11 +190,16 @@ export function recordStory(row) {
   const day = formatDayYear(fields.date);
   const mismatch = choiceDoesNotBelong(fields.title, fields.decided);
   const numbered = choiceWithSavedPoints(fields.decided, fields.options);
-  const bareYesMissing =
-    isBareYes(fields.decided) &&
-    !(fields.options && fields.options.length) &&
-    (/^decision\s*\(/i.test(fields.title) || fields.title.length < 40);
-  const pointsMissing = numbered.missing || bareYesMissing;
+  const optionsSaved = Array.isArray(fields.options) && fields.options.length >= 2;
+  const numberedMissing = isNumberedReply(fields.decided) && !optionsSaved;
+  const yes = /^yes$/i.test(oneLine(fields.decided));
+  const titleAcceptsYes = yes && !titleLooksCut(fields.title) && !titleHasUnsavedChoice(fields.title) && fields.title.length <= 120;
+  const bareMissing = isBareYes(fields.decided) && !optionsSaved && (
+    titleLooksCut(fields.title) ||
+    titleHasUnsavedChoice(fields.title) ||
+    (yes && !titleAcceptsYes)
+  );
+  const pointsMissing = numberedMissing || bareMissing;
   return {
     ...fields,
     day,

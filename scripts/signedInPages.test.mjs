@@ -101,10 +101,23 @@ describe("signed-in record story", () => {
     assert.match(saved.text, /2\. Add a second reminder/);
   });
 
-  it("does not guess a mismatch for a short reply, and says so when a substantive choice shares no words with the title", () => {
+  it("does not guess a mismatch for a short reply, a cut title, or Keep separate", () => {
     assert.equal(choiceDoesNotBelong("Hire a contractor", "Build it"), false);
     assert.equal(isBareYes("Yes"), true);
+    assert.equal(isBareYes("Keep separate"), false);
     assert.equal(isNumberedReply("1. Ok 2. Agreed"), true);
+    assert.equal(isNumberedReply("approve 1 and 2, hold 3"), true);
+    assert.equal(
+      choiceDoesNotBelong(
+        "Decision (Example Co, 300 Example St, round 2): change when Example re-sends the \"sign",
+        "Proceed with the final recommendation; merge when green (founder delegated the call to the agent).",
+      ),
+      false,
+    );
+    assert.equal(
+      choiceDoesNotBelong("Should we add analytics to the product site? If so", "Tested: Meta AI won't allow a blank Client ID, so ship the shared client ID"),
+      true,
+    );
     assert.equal(
       choiceDoesNotBelong("Kindo go-to-market plan for building clubs", "Drop the founding-user offer from the public start page"),
       true,
@@ -230,5 +243,32 @@ describe("later saves", () => {
     const story = recordStory(row({ decided: "1. Ok 2. Agreed", title: "Decision (founder, Example Co)" }));
     assert.equal(story.pointsMissing, true);
     assert.equal(story.mismatch, false);
+  });
+
+  it("does not treat Keep separate as a bare yes, and flags approve 1 and 2 and a bare Yes", () => {
+    const keep = recordStory(row({
+      title: "Decision (founder): keep the research database as its own project rather than merging it. Recommendation: keep it separate.",
+      decided: "Keep separate",
+    }));
+    assert.equal(keep.pointsMissing, false);
+    assert.equal(keep.mismatch, false);
+
+    const approve = recordStory(row({
+      title: "Roundtable verification step for the reminder send",
+      decided: "approve 1 and 2, hold 3",
+    }));
+    assert.equal(approve.pointsMissing, true);
+
+    const yes = recordStory(row({
+      title: "Recommendation: add an admin read arm. Alternative: a narrow admin-only read.",
+      decided: "Yes",
+    }));
+    assert.equal(yes.pointsMissing, true);
+
+    const build = recordStory(row({
+      title: "Plan for Grill: add a what has Grill done for",
+      decided: "Build it",
+    }));
+    assert.equal(build.pointsMissing, true);
   });
 });
