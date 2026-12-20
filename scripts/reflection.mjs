@@ -175,7 +175,7 @@ function clipTitle(text, max = 2000) {
   const sentence = Math.max(window.lastIndexOf(". "), window.lastIndexOf("? "), window.lastIndexOf("! "));
   if (sentence >= Math.floor(max / 2)) return window.slice(0, sentence + 1).trim();
   const space = window.lastIndexOf(" ");
-  if (space > 0) return window.slice(0, space).replace(/[,:;.\s]+$/, "");
+  if (space >= Math.floor(max / 2)) return window.slice(0, space).replace(/[,:;.\s]+$/, "");
   return window;
 }
 

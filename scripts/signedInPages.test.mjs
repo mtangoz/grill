@@ -202,6 +202,11 @@ describe("signed-in record story", () => {
     assert.equal(lookbackConfirm({ lookback: { happened: "It never really held up" } }), "You said it did not hold up.");
     assert.equal(lookbackConfirm({ lookback: { happened: "did not really hold up" } }), "You said it did not hold up.");
     assert.equal(lookbackConfirm({ lookback: { happened: "Held up." } }), "You said it held up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "never held up" } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "Not fast, but it held up" } }), "You said it held up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "hardly held up" } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "scarcely held up" } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "Barely held up" } }), "You said it held up.");
     const html = renderDecisionForTest(
       row({
         lookback: { at: "2026-11-08T04:21:15.495Z", happened: "It never really held up" },
@@ -276,6 +281,14 @@ describe("later saves", () => {
     assert.deepEqual(numberedOptionsFromSubject("1. Ship now\n\n2. Wait a week"), ["Ship now", "Wait a week"]);
     assert.deepEqual(numberedOptionsFromSubject("1. Option A\n   - detail about A\n2. Option B"), ["Option A", "Option B"]);
     assert.deepEqual(numberedOptionsFromSubject("Hire a contractor"), []);
+    assert.deepEqual(
+      numberedOptionsFromSubject("1. Background\nSome context.\n\n1. Build it\n2. Buy it"),
+      ["Build it", "Buy it"],
+    );
+    assert.deepEqual(
+      numberedOptionsFromSubject("1. Build it\n2. Buy it\nLater note.\n1. Other\n2. Thing"),
+      ["Build it", "Buy it"],
+    );
   });
 
   it("does not claim a title with no boundary was cut on a word", () => {
@@ -286,6 +299,9 @@ describe("later saves", () => {
     assert.ok(spaced.length <= 2000);
     assert.equal(spaced.endsWith(" "), false);
     assert.ok(!spaced.includes("x".repeat(20)));
+    const earlySpace = decisionTitle(`A ${"x".repeat(2001)}`);
+    assert.equal(earlySpace.length, 2000);
+    assert.equal(earlySpace.startsWith("A "), true);
   });
 
   it("formats a record date with the year", () => {
@@ -337,6 +353,18 @@ describe("later saves", () => {
       decided: "Yes",
     }));
     assert.equal(longYes.pointsMissing, false);
+
+    const step = recordStory(row({ title: "Ship the next step", decided: "Yes" }));
+    assert.equal(step.pointsMissing, false);
+    assert.equal(titleLooksCut("Ship the next step"), false);
+
+    const something = recordStory(row({ title: "Build something", decided: "Yes" }));
+    assert.equal(something.pointsMissing, false);
+    assert.equal(titleLooksCut("Build something"), false);
+
+    const dangling = recordStory(row({ title: "Hire a contractor for", decided: "Yes" }));
+    assert.equal(dangling.pointsMissing, true);
+    assert.equal(titleLooksCut("Hire a contractor for"), true);
   });
 
   it("shows the stored choice on the list, and saved points on the record", () => {

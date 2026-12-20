@@ -68,7 +68,7 @@ export function titleLooksCut(title) {
   const text = oneLine(title);
   if (!text || /[.!?]"?$/.test(text)) return false;
   if (/["“‘(]$/.test(text)) return true;
-  if (/\b(for|the|a|an|to|of|and|or|it's|so|something|step|sign)$/i.test(text)) return true;
+  if (/\b(for|the|a|an|to|of|and|or|it's|so)$/i.test(text)) return true;
   return false;
 }
 
@@ -94,18 +94,25 @@ function distinctiveWords(text) {
  */
 export function numberedOptionsFromSubject(subject) {
   const found = [];
+  const keepComplete = () => found.length >= 2;
   for (const raw of String(subject || "").split(/\r?\n/)) {
     const match = raw.match(/^\s*([1-9]\d*)[.)]\s+(.+)$/);
     if (!match) {
       if (!raw.trim()) continue;
       if (found.length && /^\s+/.test(raw)) continue;
-      if (found.length) break;
+      if (found.length) {
+        if (keepComplete()) break;
+        found.length = 0;
+      }
       continue;
     }
     const n = Number(match[1]);
     const point = oneLine(match[2]);
     if (!point) continue;
-    if (found.length && n !== found.length + 1) break;
+    if (found.length && n !== found.length + 1) {
+      if (keepComplete()) break;
+      found.length = 0;
+    }
     if (!found.length && n !== 1) continue;
     found.push(point);
   }
@@ -202,11 +209,18 @@ export function recordStory(row) {
   };
 }
 
-/** Free-text look-backs can omit came_true. A negation before held up or hold up is not a yes. */
+/** Free-text look-backs can omit came_true. A negation counts only in the same clause as held up or hold up. */
 function holdUpNegated(text) {
-  return /\b(?:never|not|didn't|did\s+not|doesn't|does\s+not|cannot|can't)\b(?:[\s,]+\S+){0,4}[\s,]+(?:held|hold)\s+up\b/i.test(
-    text,
-  );
+  const held = /\b(?:held|hold)\s+up\b/gi;
+  let match;
+  while ((match = held.exec(text))) {
+    const before = text.slice(0, match.index);
+    const clause = before.split(/,|\b(?:but|though|however)\b/i).pop() || "";
+    if (/\b(?:never|not|didn't|did\s+not|doesn't|does\s+not|cannot|can't|hardly|scarcely)\b/i.test(clause)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** One sentence after a look-back answer, to sit next to the choice. */
