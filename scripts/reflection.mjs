@@ -179,11 +179,9 @@ function clipTitle(text, max = 2000) {
   return window;
 }
 
-function oneLineQuestion(lines) {
-  for (const line of lines) {
-    const clean = oneLine(line).replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "");
-    if (clean.endsWith("?") && clean.length > 8) return clipTitle(clean, 2000);
-  }
+function oneLineQuestion(line) {
+  const clean = oneLine(line).replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "");
+  if (clean.endsWith("?") && clean.length > 8) return clipTitle(clean, 2000);
   return "";
 }
 
@@ -197,7 +195,7 @@ export function decisionTitle(subject) {
     const labeled = line.match(/^(?:#{1,6}\s*)?(?:\*\*)?(?:the )?decision(?:\*\*)?\s*:\s*(.+)$/i);
     if (labeled) return clipTitle(labeled[1], 2000);
   }
-  const question = oneLineQuestion(lines);
+  const question = lines.length ? oneLineQuestion(lines[0]) : "";
   if (question) return question;
   return lines.length ? clipTitle(lines[0], 2000) : "this decision";
 }

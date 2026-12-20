@@ -9,6 +9,7 @@ import {
   isBareYes,
   isNumberedReply,
   listTitle,
+  lookbackConfirm,
   numberedOptionsFromSubject,
   recordStory,
   titleLooksCut,
@@ -109,6 +110,10 @@ describe("signed-in record story", () => {
     assert.equal(isBareYes("Keep separate"), false);
     assert.equal(isNumberedReply("1. Ok 2. Agreed"), true);
     assert.equal(isNumberedReply("approve 1 and 2, hold 3"), true);
+    assert.equal(isNumberedReply("keep 2 engineers on the project"), false);
+    assert.equal(isNumberedReply("do 30 days of discovery"), false);
+    assert.equal(isNumberedReply("hold 1 meeting"), false);
+    assert.equal(recordStory(row({ title: "Staffing", decided: "keep 2 engineers on the project" })).pointsMissing, false);
     assert.equal(
       choiceDoesNotBelong(
         "Decision (Example Co, 300 Example St, round 2): change when Example re-sends the \"sign",
@@ -186,6 +191,12 @@ describe("signed-in record story", () => {
     );
     assert.match(html, /You chose: Hire them for two weeks first\. You said it held up\./);
   });
+
+  it("reads came_true before other look-back words", () => {
+    assert.equal(lookbackConfirm({ lookback: { happened: "came_true: no — never held up" } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "came_true: mixed — nothing held up, nothing failed" } }), "You said it was mixed.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "came_true: yes\nhappened: Held up." } }), "You said it held up.");
+  });
 });
 
 describe("signed-in list", () => {
@@ -231,6 +242,9 @@ describe("signed-in list", () => {
 describe("later saves", () => {
   it("saves a plain one-line question as the title, and does not cut a new title mid-phrase", () => {
     assert.equal(decisionTitle("Should we add analytics to the product site?"), "Should we add analytics to the product site?");
+    assert.equal(decisionTitle("Move billing to Paddle\n\nWhat are the risks?\nMigration could disrupt renewals."), "Move billing to Paddle");
+    assert.equal(decisionTitle("Move billing to Paddle\n\nWill this break webhooks?\nMaybe."), "Move billing to Paddle");
+    assert.equal(decisionTitle("Decision: Hire a contractor\nWhat are the risks?"), "Hire a contractor");
     const long = "Turn on analytics for the product site. I am about 75 percent sure it will help us see where people drop off before they start a grill";
     const title = decisionTitle(long);
     assert.equal(title, long);
@@ -245,6 +259,7 @@ describe("later saves", () => {
       ["Build in-house", "Buy a vendor tool"],
     );
     assert.deepEqual(numberedOptionsFromSubject("1. A\n2. B\n"), ["A", "B"]);
+    assert.deepEqual(numberedOptionsFromSubject("1. Ship now\n\n2. Wait a week"), ["Ship now", "Wait a week"]);
     assert.deepEqual(numberedOptionsFromSubject("Hire a contractor"), []);
   });
 

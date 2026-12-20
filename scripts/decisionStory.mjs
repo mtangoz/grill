@@ -59,7 +59,6 @@ export function isNumberedReply(text) {
   const clean = oneLine(text);
   if (!clean) return false;
   if (/(?:^|\s)(?:approve|hold|keep|drop|do)\s+[1-9]\d*(?:\s+and\s+[1-9]\d*)+/i.test(clean)) return true;
-  if (/(?:^|\s)(?:approve|hold|keep|drop|do)\s+[1-9]\d*\b/i.test(clean) && /\b[1-9]\d*\b/.test(clean)) return true;
   const marks = clean.match(/(?:^|[^\d])([1-9]\d*)[.)]\s+\S/g) || [];
   return marks.length >= 1 && /(?:^|\s)1[.)]\s/.test(` ${clean}`);
 }
@@ -98,7 +97,7 @@ export function numberedOptionsFromSubject(subject) {
   for (const raw of String(subject || "").split(/\r?\n/)) {
     const match = raw.match(/^\s*([1-9]\d*)[.)]\s+(.+)$/);
     if (!match) {
-      if (found.length) break;
+      if (found.length && raw.trim()) break;
       continue;
     }
     const n = Number(match[1]);
@@ -205,9 +204,13 @@ export function recordStory(row) {
 export function lookbackConfirm(row) {
   const happened = oneLine(row?.lookback?.happened || "");
   if (!happened) return "";
-  if (/came_true:\s*yes/i.test(happened) || /\bheld up\b/i.test(happened)) return "You said it held up.";
-  if (/came_true:\s*no/i.test(happened) || /did not hold up/i.test(happened)) return "You said it did not hold up.";
-  if (/mixed/i.test(happened)) return "You said it was mixed.";
+  const came = happened.match(/came_true:\s*(yes|no|mixed)/i)?.[1]?.toLowerCase() || "";
+  if (came === "yes") return "You said it held up.";
+  if (came === "no") return "You said it did not hold up.";
+  if (came === "mixed") return "You said it was mixed.";
+  if (/\bheld up\b/i.test(happened) && !/never held up|not held up|did not hold up/i.test(happened)) return "You said it held up.";
+  if (/did not hold up/i.test(happened)) return "You said it did not hold up.";
+  if (/\bmixed\b/i.test(happened)) return "You said it was mixed.";
   return "You recorded a look-back.";
 }
 
