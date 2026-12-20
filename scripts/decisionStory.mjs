@@ -214,9 +214,13 @@ function holdUpNegated(text) {
   const held = /\b(?:held|hold)\s+up\b/gi;
   let match;
   while ((match = held.exec(text))) {
-    const before = text.slice(0, match.index);
-    const clause = before.split(/,|\b(?:but|though|however)\b/i).pop() || "";
-    if (/\b(?:never|not|didn't|did\s+not|doesn't|does\s+not|cannot|can't|hardly|scarcely)\b/i.test(clause)) {
+    const before = text.slice(0, match.index).replace(/[’‘]/g, "'");
+    const clause = before.split(/[,.!?;]|\b(?:but|though|however)\b/i).pop() || "";
+    if (
+      /\b(?:never|not|didn't|did\s+not|doesn't|does\s+not|hasn't|haven't|hadn't|wasn't|cannot|can't|hardly|scarcely|no\s+longer)\b/i.test(
+        clause,
+      )
+    ) {
       return true;
     }
   }
