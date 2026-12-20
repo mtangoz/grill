@@ -260,6 +260,7 @@ describe("later saves", () => {
     );
     assert.deepEqual(numberedOptionsFromSubject("1. A\n2. B\n"), ["A", "B"]);
     assert.deepEqual(numberedOptionsFromSubject("1. Ship now\n\n2. Wait a week"), ["Ship now", "Wait a week"]);
+    assert.deepEqual(numberedOptionsFromSubject("1. Option A\n   - detail about A\n2. Option B"), ["Option A", "Option B"]);
     assert.deepEqual(numberedOptionsFromSubject("Hire a contractor"), []);
   });
 
@@ -316,5 +317,27 @@ describe("later saves", () => {
     }));
     assert.equal(complete.pointsMissing, false);
     assert.equal(titleLooksCut("Approve the annual support contract renewal for the European hosting region"), false);
+
+    const longYes = recordStory(row({
+      title: "Should we migrate our primary PostgreSQL database from RDS to Aurora Serverless v2 before the Q4 peak traffic window starts?",
+      decided: "Yes",
+    }));
+    assert.equal(longYes.pointsMissing, false);
+  });
+
+  it("shows the stored choice on the list, and saved points on the record", () => {
+    const saved = row({
+      id: "pts1",
+      title: "Pick a hosting path",
+      decided: "1. Ok 2. Agreed",
+      options: ["Keep the current rule", "Add a second reminder"],
+      review: "2027-01-15",
+    });
+    const list = renderDecisionsForTest({ records: "keep" }, [saved], { now: NOW });
+    assert.match(list, /You chose: 1\. Ok 2\. Agreed/);
+    assert.doesNotMatch(list, /Keep the current rule/);
+    const record = renderDecisionForTest(saved, { now: NOW });
+    assert.match(record, /You chose: 1\. Ok 2\. Agreed/);
+    assert.match(record, /Saved points: 1\. Keep the current rule 2\. Add a second reminder/);
   });
 });

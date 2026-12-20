@@ -3828,7 +3828,7 @@ function renderListRow(row, _byId, now, { type = "", source = "" } = {}) {
   const story = recordStory(row);
   const choice = story.mismatch
     ? "Stored choice does not belong to this decision"
-    : story.choiceText || "Not logged";
+    : story.storedChoice || "Not logged";
   const due = lookbackDueLabel(row, now);
   const when = due ? ` · ${esc(due)}` : "";
   const title = listTitle(String(row.title || parsed.title || "").replace(/\s+/g, " ").trim() || "Untitled");
@@ -3963,9 +3963,12 @@ function renderDecision(row, byId, extra = {}) {
   ]
     .filter(Boolean)
     .join(" ");
+  const savedPoints = Array.isArray(story.options) && story.options.length >= 2
+    ? `<p>Saved points: ${story.options.map((point, index) => `${index + 1}. ${esc(point)}`).join(" ")}</p>`
+    : "";
   const choiceBlock = story.mismatch
     ? `<p>The stored choice does not belong to this decision. Stored words: ${esc(story.storedChoice)}</p>`
-    : `<p>You chose: ${story.choiceText ? esc(story.choiceText) : "Not logged."}${confirm ? `. ${esc(confirm)}` : ""}</p>`;
+    : `<p>You chose: ${story.storedChoice ? esc(story.storedChoice) : "Not logged."}${confirm ? `. ${esc(confirm)}` : ""}</p>${savedPoints}`;
   const missingPoints = story.pointsMissing
     ? `<p>The points that answer refers to were not saved.</p>`
     : "";

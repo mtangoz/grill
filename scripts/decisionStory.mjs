@@ -97,7 +97,9 @@ export function numberedOptionsFromSubject(subject) {
   for (const raw of String(subject || "").split(/\r?\n/)) {
     const match = raw.match(/^\s*([1-9]\d*)[.)]\s+(.+)$/);
     if (!match) {
-      if (found.length && raw.trim()) break;
+      if (!raw.trim()) continue;
+      if (found.length && /^\s+/.test(raw)) continue;
+      if (found.length) break;
       continue;
     }
     const n = Number(match[1]);
@@ -186,7 +188,7 @@ export function recordStory(row) {
   const optionsSaved = Array.isArray(fields.options) && fields.options.length >= 2;
   const numberedMissing = isNumberedReply(fields.decided) && !optionsSaved;
   const yes = isBareYes(fields.decided);
-  const titleAcceptsYes = yes && !titleLooksCut(fields.title) && !titleHasUnsavedChoice(fields.title) && fields.title.length <= 120;
+  const titleAcceptsYes = yes && !titleLooksCut(fields.title) && !titleHasUnsavedChoice(fields.title);
   const yesMissing = yes && !optionsSaved && !titleAcceptsYes;
   const pointsMissing = numberedMissing || yesMissing;
   return {
