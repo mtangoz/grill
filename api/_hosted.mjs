@@ -86,6 +86,17 @@ import {
   shortDecision,
 } from "../scripts/reflection.mjs";
 import {
+  choiceWithSavedPoints,
+  formatDayYear,
+  grillSaidSentence,
+  isNumberedReply,
+  listTitle,
+  lookbackConfirm,
+  lookbackDueLabel,
+  numberedOptionsFromSubject,
+  recordStory,
+} from "../scripts/decisionStory.mjs";
+import {
   CAP_RETRY_TEXT,
   CONSENT_TEXT,
   CREDIT_CACHE_MS,
@@ -2060,9 +2071,9 @@ function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, 
     sourceApp: sourceApp || "unknown",
     supersedes: oneLine(supersedes),
     changed: oneLine(changed),
+    options: numberedOptionsFromSubject(subject),
     challenges: challenges.slice(0, 2).map((row, index) => {
-      const line = `${index + 1}. ${oneLine(row.challenge)} — ${oneLine(row.falsifier)}`;
-      return line.length > 400 ? `${line.slice(0, 399)}…` : line;
+      return `${index + 1}. ${oneLine(row.challenge)} — ${oneLine(row.falsifier)}`;
     }),
     challengeKinds: challengeKindList(challenges),
     layers: layers || null,
@@ -2790,7 +2801,8 @@ async function callDecided(args, account, deps) {
     await countFunnel(deps, FUNNEL_KEYS.choices);
     await countOutsideChoice(account, deps);
     if (pick) await countOutsidePick(account, deps, pick);
-    return toolText(withReminder(savedConfirmation(parsed.review), await reminderLine(account, deps, rows, saved.id)));
+    const pointsNote = numberedPointsNote(decided, saved.options);
+    return toolText(withReminder(`${savedConfirmation(parsed.review)}${pointsNote}`, await reminderLine(account, deps, rows, saved.id)));
   }
   const pendings = await loadPendings(account, deps);
   const pending = ref ? pendings.find((item) => matchesRef(item, ref)) : pendings[pendings.length - 1];
@@ -2821,6 +2833,7 @@ async function callDecided(args, account, deps) {
     sourceApp: pending.sourceApp || "unknown",
     challenges: pending.challenges || [],
     challengeKinds: pending.challengeKinds || [],
+    options: pending.options || [],
     lookback: null,
     date: fields.date,
     title: fields.title,
@@ -2837,7 +2850,15 @@ async function callDecided(args, account, deps) {
   await countOutsideChoice(account, deps);
   if (pick) await countOutsidePick(account, deps, pick);
   await countLookbackDate();
-  return toolText(withReminder(savedConfirmation(review), await reminderLine(account, deps, rows, pending.id)));
+  const pointsNote = numberedPointsNote(decided, pending.options);
+  return toolText(withReminder(`${savedConfirmation(review)}${pointsNote}`, await reminderLine(account, deps, rows, pending.id)));
+}
+
+function numberedPointsNote(decided, options) {
+  if (!isNumberedReply(decided)) return "";
+  const points = Array.isArray(options) ? options.filter(Boolean) : [];
+  if (points.length >= 2) return "";
+  return " The points those numbers refer to were not saved.";
 }
 
 function withReminder(confirmation, line) {
@@ -3719,6 +3740,10 @@ function showDay(iso) {
   return formatDay(iso) || String(iso || "");
 }
 
+function showDayYear(iso) {
+  return formatDayYear(iso) || String(iso || "");
+}
+
 function chainNote(row, byId) {
   const parts = [];
   if (row.replacesId && byId.get(row.replacesId)) {
@@ -3742,9 +3767,13 @@ function renderImpact(rows, type, source, now) {
   const learning = learningLine ? `\n    <p class="small">${esc(learningLine)}</p>` : "";
   const waiting = counted ? "" : firstLookbackLine(rows);
   const instead = waiting ? `\n    <p class="small">${esc(waiting)}</p>` : "";
+  const examples = changeExamples(rows);
+  const collapsed = examples
+    ? `\n    <details class="changes-more"><summary>Before and after</summary>${examples}\n    </details>`
+    : "";
   return `<section id="impact">
     <h2>What Grill changed</h2>
-    <p class="scorecard">${esc(lines[0])}</p>${detail}${instead}${learning}${changeExamples(rows)}
+    <p class="scorecard">${esc(lines[0])}</p>${detail}${instead}${learning}${collapsed}
   </section>`;
 }
 
@@ -3793,18 +3822,19 @@ function saidVerdict(raw) {
 }
 
 /** One compact row. Share, delete and export live on the record, not here. */
-function renderListRow(row, _byId, _now, { type = "", source = "" } = {}) {
+function renderListRow(row, _byId, now, { type = "", source = "" } = {}) {
   const href = listHref({ id: row.id, type, source });
   const parsed = parseRecords(row.block || "")[0] || {};
-  const choice = parseDecided(parsed.decided || row.decided || "").text || "Not logged";
-  const verdict = saidVerdict(row.verdict || parsed.verdict);
-  const verdictBit = verdict ? `<strong>${esc(verdict)}</strong>` : "No verdict";
-  const day = formatDay(String(row.review || parsed.review || "").trim());
-  const when = day ? ` · Look back ${esc(day)}` : "";
-  const title = String(row.title || parsed.title || "").replace(/\s+/g, " ").trim() || "Untitled";
+  const story = recordStory(row);
+  const choice = story.mismatch
+    ? "Stored choice does not belong to this decision"
+    : story.storedChoice || "Not logged";
+  const due = lookbackDueLabel(row, now);
+  const when = due ? ` · ${esc(due)}` : "";
+  const title = listTitle(String(row.title || parsed.title || "").replace(/\s+/g, " ").trim() || "Untitled");
   return `<li class="decision">
       <a class="record-title" href="${esc(href)}">${esc(title)}</a>
-      <p class="meta">Grill said: ${verdictBit} · You chose: ${esc(choice)}${when}</p>
+      <p class="meta">You chose: ${esc(choice)}${when}</p>
     </li>`;
 }
 
@@ -3904,12 +3934,9 @@ const EMPTY_DECISIONS = "<p><strong>No decisions saved yet.</strong></p>\n    <p
 
 const NARROW = `<style>@media (max-width: 40rem){button,.button{width:100%;box-sizing:border-box;text-align:center}}</style>`;
 
-/** One saved grill. Verdict, choice, confidence, and whether the look-back is done. */
+/** One saved grill. The story first, then the look-back, then quieter controls. */
 function renderDecision(row, byId, extra = {}) {
-  const parsed = parseRecords(row.block || "")[0] || {};
-  const choice = parseDecided(parsed.decided || row.decided || "").text;
-  const confidence = String(parsed.confidence || "").trim();
-  const verdict = String(row.verdict || parsed.verdict || "").trim();
+  const story = recordStory(row);
   const status = lookbackStatus(row, extra.now);
   const chain = chainNote(row, byId);
   const id = encodeURIComponent(row.id);
@@ -3921,13 +3948,14 @@ function renderDecision(row, byId, extra = {}) {
       <form method="post" action="/decisions"><input type="hidden" name="action" value="unshare"><input type="hidden" name="id" value="${esc(row.id)}"><p class="row"><button type="submit">Stop sharing</button></p></form>`
     : "";
   const shareLink = shared ? "" : `<a class="button" href="/decisions?confirm=share&amp;id=${esc(id)}">Share verdict</a> `;
-  const when = row.date ? showDay(row.date) : "";
+  const when = story.date ? showDayYear(story.date) : "";
   const app = String(row.sourceApp || "").trim();
   const meta = [when, app && app !== "unknown" ? `from ${APP_LABELS[app] || app}` : ""].filter(Boolean).join(" · ");
   const early = earlyRead(row, extra.now);
   const changedCall = impactNote(row);
-  const changed = formatDay(String(row.lookback?.at || "").slice(0, 10));
+  const changed = formatDayYear(String(row.lookback?.at || "").slice(0, 10));
   const note = outcomeNoteText(row.lookback?.happened);
+  const confirm = lookbackConfirm(row);
   const stateLine = [
     early ? "Early read." : "",
     status.state === "done" || early ? status.text : status.text,
@@ -3935,28 +3963,45 @@ function renderDecision(row, byId, extra = {}) {
   ]
     .filter(Boolean)
     .join(" ");
+  const savedPoints = Array.isArray(story.options) && story.options.length >= 2
+    ? `<p>Saved points: ${story.options.map((point, index) => `${index + 1}. ${esc(point)}`).join(" ")}</p>`
+    : "";
+  const choiceBlock = story.mismatch
+    ? `<p>The stored choice does not belong to this decision. Stored words: ${esc(story.storedChoice)}</p>`
+    : `<p>You chose: ${story.storedChoice ? esc(story.storedChoice) : "Not logged."}${confirm ? `. ${esc(confirm)}` : ""}</p>${savedPoints}`;
+  const missingPoints = story.pointsMissing
+    ? `<p>The points that answer refers to were not saved.</p>`
+    : "";
+  const challenges = (story.challenges || []).filter(Boolean);
+  const pushed = challenges.length
+    ? `<details class="pushed"><summary>What Grill pushed back on</summary>${challenges.map((line) => `<p>${esc(line)}</p>`).join("")}</details>`
+    : "";
+  const prediction = story.prediction
+    ? `<p>You predicted: ${esc(story.prediction)}</p>`
+    : "";
   return appPage(
-    `${row.title || "Untitled"} · Grill`,
+    `${story.title || "Untitled"} · Grill`,
     `${NARROW}
     <style>
-    .decision-text { color: var(--ink); font-size: 1.35rem; line-height: 1.3; overflow-wrap: break-word; }
+    .decision-text { color: var(--ink); font-size: 1.35rem; line-height: 1.3; overflow-wrap: anywhere; }
     .outcomes { display: flex; flex-wrap: wrap; gap: 8px; }
     .outcomes button { min-height: 44px; }
+    .quiet-ask { color: var(--quiet); font-size: 0.95rem; }
+    details.pushed, details.more { margin: 1rem 0; }
+    details.pushed summary, details.more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
     @media (max-width: 40rem) { .outcomes button { width: auto; flex: 1 1 30%; } }
     </style>
     <p><a href="${esc(extra.back || "/decisions")}">Your grills</a></p>
-    <h1 class="record-title decision-text">${esc(row.title || "Untitled")}</h1>
+    <h1 class="record-title decision-text">${esc(story.title || "Untitled")}</h1>
     ${meta ? `<p class="record-meta">${esc(meta)}</p>` : ""}
     ${chain ? `<p>${esc(chain)}</p>` : ""}
-    <p>You chose: ${choice ? esc(choice) : "Not logged."}${confidence ? ` ${esc(confidence)}.` : ""}</p>
-    <p>Verdict: ${verdict ? `<strong>${esc(verdict)}</strong>` : "Not stored."}</p>
-    <section id="changed-call">
-      <p>Did this grill change your call?</p>
-      ${changedCall ? `<p>${esc(changedCall)}</p>` : ""}
-      ${impactTaps(row.id)}
-    </section>
+    ${choiceBlock}
+    ${missingPoints}
+    <p>${esc(story.grillSaid)}</p>
+    ${pushed}
     <section id="look-back">
-      <p class="action"><strong>What happened?</strong></p>
+      <p class="action"><strong>Did this hold up?</strong></p>
+      ${prediction}
       <p>${esc(stateLine)}</p>
       ${outcomeTaps(row.id)}
       <form method="post" action="/decisions">
@@ -3967,9 +4012,17 @@ function renderDecision(row, byId, extra = {}) {
         <p class="row"><button type="submit">Save note</button></p>
       </form>
     </section>
-    ${reviewForm(row)}
-    ${sharing}
-    <p class="row">${shareLink}<a class="button" href="/decisions?confirm=delete&amp;id=${esc(id)}">Delete this record</a>${chainLink}</p>`,
+    <section id="changed-call" class="quiet-ask">
+      <p>Did this grill change your call?</p>
+      ${changedCall ? `<p>${esc(changedCall)}</p>` : ""}
+      ${impactTaps(row.id)}
+    </section>
+    <details class="more">
+      <summary>More</summary>
+      ${reviewForm(row)}
+      ${sharing}
+      <p class="row">${shareLink}<a class="button" href="/decisions?confirm=delete&amp;id=${esc(id)}">Delete this record</a>${chainLink}</p>
+    </details>`,
     "decisions",
   );
 }
@@ -4117,15 +4170,16 @@ function renderDecisions(account, rows, _credit, habits, extra = {}) {
   const waiting = keeping && !narrowed ? renderWaiting(habits?.waiting || 0) : "";
   const empty = shown.length ? "" : narrowed ? `<p>${esc(emptyInView(type, source))}</p>` : waiting ? "" : EMPTY_DECISIONS;
   const how = shown.length < 3 && !(narrowed && !shown.length) ? `<p class="small">${LOOKBACK_HOW}</p>` : "";
+  const dueRows = shown.filter((row) => decisionGroup(row, now) === "due");
   return appPage(
     "Your grills",
     `${LIST_STYLE}
     <h1>Your grills</h1>
     ${extra.low || ""}
     ${renderImpact(shown, type, source, now)}
-    ${renderDueAction(shown, byId, now, query)}
     ${waiting}
     ${filterRow(linked, type, source)}
+    ${renderDueAction(dueRows, byId, now, query)}
     ${renderNamedGroup("open", "Open", open, byId, now, query)}
     ${renderNamedGroup("closed", "Closed", closed, byId, now, query)}
     ${empty}
@@ -4578,6 +4632,7 @@ async function exportRecords(account, deps, kind) {
         source_app: row.sourceApp,
         challenges: row.challenges || [],
         challenge_kinds: row.challengeKinds || [],
+        options: row.options || [],
         impact: row.impact === "changed" || row.impact === "kept" ? row.impact : "",
         lookback: row.lookback || null,
         lookback_first_at: row.lookbackFirstAt || "",
@@ -6092,4 +6147,12 @@ export async function handleShare(request, deps) {
 /** Test hook: the list page with no session or store. */
 export function renderDecisionsForTest(account, rows, extra = {}) {
   return renderDecisions(account, rows, null, { waiting: extra.waiting || 0 }, extra);
+}
+
+/** Test hook: one record page with no session or store. */
+export function renderDecisionForTest(row, extra = {}) {
+  const linked = linkChains([row, ...(extra.others || [])]);
+  const found = linked.find((item) => item.id === row.id) || row;
+  const byId = new Map(linked.map((item) => [item.id, item]));
+  return renderDecision(found, byId, extra);
 }

@@ -1383,6 +1383,15 @@ export function formatDay(iso) {
   return `${Number(match[3])} ${month}`;
 }
 
+/** The same day, with the year, for a record page. */
+export function formatDayYear(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  if (!match) return "";
+  const month = MONTHS[Number(match[2]) - 1];
+  if (!month) return "";
+  return `${Number(match[3])} ${month} ${match[1]}`;
+}
+
 /** Public site for links a person can open. There is no separate host setting; this is the default. */
 export const PUBLIC_SITE_ORIGIN = "https://grillyour.ai";
 
@@ -1481,10 +1490,10 @@ export function lookbackStatus(row, now = Date.now()) {
   const review = String(row?.review || "");
   const today = isoDay(now);
   if (/^\d{4}-\d{2}-\d{2}$/.test(review) && review <= today) {
-    return { state: "due", text: `Due for a look-back since ${formatDay(review)}. Not looked back.` };
+    return { state: "due", text: `Due for a look-back since ${formatDayYear(review)}. Not looked back.` };
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(review)) {
-    return { state: "waiting", text: `Look back on ${formatDay(review)}. Not yet.` };
+    return { state: "waiting", text: `Look back on ${formatDayYear(review)}. Not yet.` };
   }
   return { state: "none", text: "No look-back date." };
 }
@@ -1822,7 +1831,7 @@ export function topChallengeLines(report, n = 3) {
   let match;
   while ((match = re.exec(String(report || ""))) && out.length < n) {
     const line = `${match[1]}. ${match[2].trim()} — ${match[3].trim()}`;
-    out.push(line.length > 400 ? `${line.slice(0, 399)}…` : line);
+    out.push(line);
   }
   return out;
 }

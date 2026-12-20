@@ -167,7 +167,25 @@ function clip(text, max = 80) {
   return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[,:;.\s]+$/, "");
 }
 
-/** A title for the record. Prefer a line the write-up already labels as the decision. The full line is kept. The list shortens it when it draws. */
+/** Cut a title only at a sentence or word boundary. If there is no boundary, keep the length cap and do not claim a word cut. */
+function clipTitle(text, max = 2000) {
+  const clean = oneLine(text).replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "");
+  if (clean.length <= max) return clean;
+  const window = clean.slice(0, max);
+  const sentence = Math.max(window.lastIndexOf(". "), window.lastIndexOf("? "), window.lastIndexOf("! "));
+  if (sentence >= Math.floor(max / 2)) return window.slice(0, sentence + 1).trim();
+  const space = window.lastIndexOf(" ");
+  if (space >= Math.floor(max / 2)) return window.slice(0, space).replace(/[,:;.\s]+$/, "");
+  return window;
+}
+
+function oneLineQuestion(line) {
+  const clean = oneLine(line).replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "");
+  if (clean.endsWith("?") && clean.length > 8) return clipTitle(clean, 2000);
+  return "";
+}
+
+/** A title for the record. Prefer a labeled decision, then a plain one-line question. The full line is kept unless it is over 2,000 characters. A cut uses a sentence or a word when one is there. If there is no boundary, the length cap is not a word cut. The list shortens it when it draws. */
 export function decisionTitle(subject) {
   const lines = String(subject || "")
     .split(/\r?\n/)
@@ -175,9 +193,11 @@ export function decisionTitle(subject) {
     .filter(Boolean);
   for (const line of lines) {
     const labeled = line.match(/^(?:#{1,6}\s*)?(?:\*\*)?(?:the )?decision(?:\*\*)?\s*:\s*(.+)$/i);
-    if (labeled) return clip(labeled[1], 2000);
+    if (labeled) return clipTitle(labeled[1], 2000);
   }
-  return lines.length ? clip(lines[0], 2000) : "this decision";
+  const question = lines.length ? oneLineQuestion(lines[0]) : "";
+  if (question) return question;
+  return lines.length ? clipTitle(lines[0], 2000) : "this decision";
 }
 
 /** The list line. The first sentence, cut on a word only past about 90 characters. */

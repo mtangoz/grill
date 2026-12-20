@@ -169,7 +169,7 @@ describe("pages a person sees", () => {
       const exported = html.indexOf(">Export<");
       assert.ok(due > html.indexOf("<h1>"), "due list is missing");
       assert.ok(due < records && due < exported);
-      assert.match(html, /Grill said: <strong>Shaky<\/strong> · You chose: Go with Hire contractor\. · Look back 15 Jan/);
+      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
       assert.doesNotMatch(html, /of use each month|left this month|judge spend/);
     } finally {
       await fake.close();
@@ -355,11 +355,11 @@ describe("pages a person sees", () => {
       const ctx = world();
       await decide(ctx, fake, "Hire contractor", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(html, /You chose: Go with Hire contractor\. · Look back 15 Jan/);
+      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
       assert.equal(html.includes("2026-01-15"), false);
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const detail = await getPage(ctx, href, { now: FEB });
-      assert.match(detail.html, /15 Jan/);
+      assert.match(detail.html, /15 Jan 2026/);
     } finally {
       await fake.close();
     }
@@ -533,21 +533,22 @@ describe("the decisions page layout", () => {
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       assert.ok(href, "the title links to the record");
       assert.ok(html.includes(`<a class="record-title" href="${href}">Hire contractor</a>`));
-      assert.match(html, /Grill said: <strong>Shaky<\/strong> · You chose: Hire the contractor\. · Look back 15 Jan/);
+      assert.match(html, /You chose: Hire the contractor\. · Look-back due/);
       assert.equal(html.includes('name="happened"'), false, "the page does not post a look-back");
       const detail = await getPage(ctx, `${href}#look-back`, { now: FEB });
       assert.equal(detail.res.status, 200);
       assert.match(detail.html, /<h1 class="record-title[^"]*">Hire contractor<\/h1>/);
-      assert.match(detail.html, /Verdict: <strong>shaky<\/strong>/);
-      assert.match(detail.html, /You chose: Hire the contractor\. 60%\./);
+      assert.match(detail.html, /Shaky/);
+      assert.match(detail.html, /You chose: Hire the contractor\./);
+      assert.equal(detail.html.includes("60%"), false);
       assert.match(detail.html, /id="look-back"/);
-      assert.match(detail.html, /What happened\?/);
+      assert.match(detail.html, /Did this hold up\?/);
       assert.match(detail.html, />Held up</);
       assert.match(detail.html, />Didn't</);
       assert.match(detail.html, />Mixed</);
       assert.match(detail.html, /name="note"/);
       assert.match(detail.html, /No look-back/);
-      assert.match(detail.html, /Due for a look-back since 15 Jan\. Not looked back\./);
+      assert.match(detail.html, /Due for a look-back since 15 Jan 2026\. Not looked back\./);
       assert.match(detail.html, /Share verdict/);
       assert.match(detail.html, /<a href="\/decisions">Your grills<\/a>/);
       assert.equal(detail.html.includes("<script"), false);
@@ -559,7 +560,7 @@ describe("the decisions page layout", () => {
       const looked = await send(3, "grill_look_back", { happened: "came_true: no\nhappened: The contractor left after a week." }, FEB);
       assert.equal(looked.result.isError, false, looked.result?.content?.[0]?.text || "");
       const after = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(after.html, /Grill said: <strong>Shaky<\/strong> · You chose: Hire the contractor\. · Look back 15 Jan/);
+      assert.match(after.html, /You chose: Hire the contractor\./);
       assert.match(after.html, /flagged \(not proof\)/);
       assert.doesNotMatch(after.html, /Your first look-back is on/);
       assert.equal(after.html.includes('class="happened"'), false);
@@ -649,7 +650,7 @@ describe("the decisions page layout", () => {
       const sentence = html.indexOf("Your first look-back is on 15 Jan");
       const filters = html.indexOf('class="filters"');
       const impactEnd = html.indexOf("</section>", impact);
-      assert.ok(impact > 0 && sentence > impact && sentence < impactEnd && due > impactEnd && filters > due, "the first look-back line sits inside the impact block, once");
+      assert.ok(impact > 0 && sentence > impact && sentence < impactEnd && filters > impactEnd && due > filters, "the first look-back line sits inside the impact block, once, and filters sit above the list");
       assert.match(html, /3 decisions\. Your first look-back is on 15 Jan: we(?:'|&#39;)ll ask how it turned out\./);
       assert.equal((html.match(/Your first look-back is on 15 Jan/g) || []).length, 1);
       assert.doesNotMatch(html, /unknown \(impact not confirmed\)|flagged \(not proof\)|\d+% looked back/);
@@ -759,7 +760,7 @@ describe("the decisions page layout", () => {
       const tapped = await postForm(ctx, `action=outcome&id=${encodeURIComponent(id)}&value=no`, FEB);
       assert.equal(tapped.status, 303);
       const after = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(after.html, /Look back 15 Jan/);
+      assert.match(after.html, /You chose:/);
       assert.doesNotMatch(after.html, /Your first look-back is on/);
       assert.equal(after.html.includes("decision due for a look-back"), false);
       const noted = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
@@ -1160,11 +1161,11 @@ describe("the decisions page layout", () => {
       assert.doesNotMatch(html, /of use each month|left this month|judge spend/);
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const detail = await getPage(ctx, href, { now: FEB });
-      const verdictAt = detail.html.indexOf("Verdict:");
-      const ask = detail.html.indexOf("Did this grill change your call?");
-      const happened = detail.html.indexOf("What happened?");
+      const said = detail.html.indexOf("Shaky");
+      const happened = detail.html.indexOf("Did this hold up?");
       const held = detail.html.indexOf(">Held up<");
-      assert.ok(verdictAt > 0 && verdictAt < ask && ask < happened && happened < held);
+      const ask = detail.html.indexOf("Did this grill change your call?");
+      assert.ok(said > 0 && said < happened && happened < held && held < ask);
       assert.match(detail.html, /<h1 class="record-title[^"]*">Hire contractor<\/h1>/);
       assert.match(detail.html, /name="action" value="impact"/);
       assert.match(detail.html, />Yes</);
@@ -1179,9 +1180,9 @@ describe("the decisions page layout", () => {
       const yes = await postForm(ctx, `action=impact&id=${encodeURIComponent(id)}&value=changed`, FEB);
       assert.equal(yes.status, 303);
       assert.match(yes.headers.get("location") || "", /id=/);
-      const said = await getPage(ctx, href, { now: FEB });
-      assert.match(said.html, /You said this one changed the call\./);
-      assert.match(said.html, />Held up</);
+      const afterYes = await getPage(ctx, href, { now: FEB });
+      assert.match(afterYes.html, /You said this one changed the call\./);
+      assert.match(afterYes.html, />Held up</);
       const counted = await getPage(ctx, "/decisions", { now: FEB });
       assert.match(counted.html, /1 of 1 grill changed the call\./);
       assert.doesNotMatch(counted.html, /still unknown/);
@@ -1218,7 +1219,7 @@ describe("the decisions page layout", () => {
       await decide(ctx, fake, "Hire contractor", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
       const row = html.slice(html.indexOf('class="record-title"'), html.indexOf("</li>"));
-      assert.match(row, /Grill said: <strong>Shaky<\/strong> · You chose: Go with Hire contractor\. · Look back 15 Jan/);
+      assert.match(row, /You chose: Go with Hire contractor\. · Look-back due/);
       assert.equal(row.includes("unknown"), false);
       assert.equal(html.includes("2026-01-"), false);
     } finally {
@@ -1458,7 +1459,7 @@ describe("the first time a decision is looked back on", () => {
 
       // The page still shows the day of the latest change, as it did before.
       const detail = await getPage(ctx, `/decisions?id=${id}`, { now: FEB + 3 * DAY });
-      assert.match(detail.html, /Changed 4 Feb\./);
+      assert.match(detail.html, /Changed 4 Feb 2026\./);
       assert.equal(detail.html.includes("lookback_first_at"), false);
       assert.equal(detail.html.includes(iso(FEB)), false, "the first time is not shown on the page");
       // Each look-back was counted as done once: at the first one.

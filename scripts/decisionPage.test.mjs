@@ -57,13 +57,13 @@ describe("look-back status", () => {
   it("says when a look-back is due and not done", () => {
     const status = lookbackStatus({ review: "2026-01-15", lookback: null }, FEB);
     assert.equal(status.state, "due");
-    assert.equal(status.text, "Due for a look-back since 15 Jan. Not looked back.");
+    assert.equal(status.text, "Due for a look-back since 15 Jan 2026. Not looked back.");
   });
 
   it("keeps a future look-back as not yet", () => {
     const status = lookbackStatus({ review: "2026-02-15", lookback: null }, FEB);
     assert.equal(status.state, "waiting");
-    assert.equal(status.text, "Look back on 15 Feb. Not yet.");
+    assert.equal(status.text, "Look back on 15 Feb 2026. Not yet.");
   });
 
   it("leaves a sentence that is not a score as the sentence", () => {
@@ -467,12 +467,13 @@ describe("grill impact", () => {
 });
 
 describe("the Your grills list row", () => {
-  it("shows the whole title, never cut short", async () => {
+  it("shortens a long list title at a word, and keeps the stored title", async () => {
     const { renderDecisionsForTest } = await import("../api/_hosted.mjs");
     const title = "Switch onboarding to a single-question flow before the verdict is shown to new users on mobile, and keep the old flow for desktop for two weeks";
     const html = renderDecisionsForTest({ records: "keep" }, [{ id: "a1", title, block: `version: 1\ndate: 2026-10-01\ntitle: ${title}\nverdict: solid\nreview: 2026-12-01` }], { now: Date.parse("2026-11-08T12:00:00Z") });
-    assert.ok(html.includes(`>${title}</a>`), "full title in the list");
-    assert.equal(html.includes("…</a>"), false);
+    assert.equal(html.includes(`>${title}</a>`), false, "the list shortens a long title");
+    assert.match(html, /class="record-title"[^>]*>Switch onboarding to a single-question flow/);
+    assert.ok(html.includes("…</a>"));
   });
 
   it("keeps the learning line inside the impact block, under the short count", async () => {
@@ -490,8 +491,8 @@ describe("the Your grills list row", () => {
     const impact = html.slice(impactStart, impactEnd);
     assert.match(impact, /3 decisions\. Your first look-back is on 1 Dec: we(?:'|&#39;)ll ask how it turned out\./);
     assert.doesNotMatch(impact, /unknown \(impact not confirmed\)|flagged \(not proof\)|0% looked back/);
-    assert.match(html, /Grill said: <strong>Shaky<\/strong> · You chose: Not logged · Look back 1 Dec/);
-    assert.ok(html.includes(`>${title}</a>`));
+    assert.match(html, /You chose: Not logged · Look back 1 Dec 2026/);
+    assert.ok(html.includes("Keep the full decision title on the list"));
     assert.equal(html.includes(">Held up<"), false, "outcome taps stay on the record, not the list");
     assert.match(html, /<summary>Settings ▸<\/summary>/);
     const settings = html.slice(html.indexOf('<details class="settings">'), html.indexOf("</details>"));
@@ -508,7 +509,7 @@ describe("the Your grills list row", () => {
     const undated = renderDecisionsForTest({ records: "keep" }, [{ id: "u", title: "Untitled call", verdict: "solid", block: "version: 1\ndate: 2026-10-01\ntitle: Untitled call\nverdict: solid" }], { now });
     assert.match(undated, /1 decision\./);
     assert.doesNotMatch(undated, /Your first look-back is on/);
-    assert.match(undated, /Grill said: <strong>Solid<\/strong> · You chose: Not logged/);
+    assert.match(undated, /You chose: Not logged/);
     assert.doesNotMatch(undated, /Look back \d/);
     const looked = rows.map((row, index) =>
       index === 0 ? { ...row, review: "2026-10-01", lookback: { happened: "came_true: no\nhappened: It missed.", at: "2026-10-02T00:00:00.000Z" } } : row,
