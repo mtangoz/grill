@@ -167,7 +167,7 @@ function clip(text, max = 80) {
   return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[,:;.\s]+$/, "");
 }
 
-/** Cut a title only at a sentence or word boundary. Never mid-phrase. */
+/** Cut a title only at a sentence or word boundary. If there is no boundary, keep the length cap and do not claim a word cut. */
 function clipTitle(text, max = 2000) {
   const clean = oneLine(text).replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "");
   if (clean.length <= max) return clean;
@@ -175,7 +175,8 @@ function clipTitle(text, max = 2000) {
   const sentence = Math.max(window.lastIndexOf(". "), window.lastIndexOf("? "), window.lastIndexOf("! "));
   if (sentence >= Math.floor(max / 2)) return window.slice(0, sentence + 1).trim();
   const space = window.lastIndexOf(" ");
-  return (space > Math.floor(max / 2) ? window.slice(0, space) : window).replace(/[,:;.\s]+$/, "");
+  if (space > 0) return window.slice(0, space).replace(/[,:;.\s]+$/, "");
+  return window;
 }
 
 function oneLineQuestion(lines) {
@@ -186,7 +187,7 @@ function oneLineQuestion(lines) {
   return "";
 }
 
-/** A title for the record. Prefer a labeled decision, then a plain one-line question. The full line is kept unless it is over 2,000 characters, and then it is cut on a sentence or a word. The list shortens it when it draws. */
+/** A title for the record. Prefer a labeled decision, then a plain one-line question. The full line is kept unless it is over 2,000 characters. A cut uses a sentence or a word when one is there. If there is no boundary, the length cap is not a word cut. The list shortens it when it draws. */
 export function decisionTitle(subject) {
   const lines = String(subject || "")
     .split(/\r?\n/)

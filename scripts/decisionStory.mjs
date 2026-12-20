@@ -84,14 +84,17 @@ function distinctiveWords(text) {
 
 /**
  * Numbered points written in the decision text. Empty when none are there.
+ * A trailing newline or a following sentence does not drop the list.
  * These are the person's words, not a rewrite.
  */
 export function numberedOptionsFromSubject(subject) {
-  const text = String(subject || "");
   const found = [];
-  const re = /(?:^|\n|[^\d])\s*([1-9]\d*)[.)]\s+([^\n]+?)(?=(?:\s+[1-9]\d*[.)]\s+)|$)/g;
-  let match;
-  while ((match = re.exec(text))) {
+  for (const raw of String(subject || "").split(/\r?\n/)) {
+    const match = raw.match(/^\s*([1-9]\d*)[.)]\s+(.+)$/);
+    if (!match) {
+      if (found.length) break;
+      continue;
+    }
     const n = Number(match[1]);
     const point = oneLine(match[2]);
     if (!point) continue;
@@ -117,27 +120,12 @@ export function choiceWithSavedPoints(decided, options) {
 }
 
 /**
- * True only when stored fields make a mismatch plain. A choice that shares no
- * words with a cut title is not proof it belongs to another decision. Short
- * replies and numbered replies are not treated as a mismatch. If it cannot be
- * told, this returns false.
+ * Word overlap is not proof that a stored choice belongs to another decision.
+ * A valid choice can use different words from the title. Stored fields cannot
+ * flag a mismatch without also flagging those choices, so this does not flag.
  */
-export function choiceDoesNotBelong(title, decided) {
-  const choice = parseDecided(decided).text || oneLine(decided);
-  if (!choice || isBareYes(choice) || isNumberedReply(choice)) return false;
-  const titleWords = new Set(contentWords(title));
-  const choiceWords = contentWords(choice);
-  if (!titleWords.size || choiceWords.length < 4) return false;
-  if (choiceWords.some((word) => titleWords.has(word))) return false;
-  const choiceDistinct = distinctiveWords(choice);
-  const titleDistinct = distinctiveWords(title);
-  if (!choiceDistinct.length || !titleDistinct.length) return false;
-  if (titleLooksCut(title)) {
-    // A cut title cannot prove the choice belongs elsewhere unless the choice
-    // names a subject the remaining title words do not.
-    return choiceDistinct.some((word) => !titleWords.has(word)) && titleDistinct.some((word) => !choiceWords.includes(word));
-  }
-  return true;
+export function choiceDoesNotBelong() {
+  return false;
 }
 
 function firstChallenge(challenges) {

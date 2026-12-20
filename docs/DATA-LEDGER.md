@@ -57,7 +57,7 @@ Grill only uses your decisions to give you a verdict and your later look-backs. 
 
 ## What does not leave
 
-- The write-up is not logged. It is not stored, except the 15-minute reaction copy, a grill you chose to send, and, if you keep records, the first line of the decision in a draft or a record, all in the table above. The optional deepen test does not store it either. On the installed tool, asking to deepen sends it to the same judge again. In chat, that second call happens during the grill, and only the answers are kept in the layer slot above.
+- The write-up is not logged. It is not stored, except the 15-minute reaction copy, a grill you chose to send, and, if you keep records, the saved title of the decision in a draft or a record, all in the table above. The optional deepen test does not store it either. On the installed tool, asking to deepen sends it to the same judge again. In chat, that second call happens during the grill, and only the answers are kept in the layer slot above.
 - A token in the query string is rejected. Grill reads a bearer token from the header only.
 - The look-back funnel is four integers, `grill:metric:funnel_grills`, `grill:metric:funnel_choices`, `grill:metric:funnel_lookbacks_set`, and `grill:metric:funnel_lookbacks_done`. Each is an `INCR`. None stores a decision, a title, or a verdict. The weekly report reads them.
 - The persona sim recommendation keeps two integers, `grill:metric:persona_sim_shown` and `grill:metric:persona_sim_asked`. Each is an `INCR`. The first counts verdicts that carried the optional persona sim line. The second counts times the paste-ready prompt was asked for. Neither stores a decision, a title, a verdict, or who asked.

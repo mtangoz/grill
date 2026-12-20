@@ -116,22 +116,29 @@ describe("signed-in record story", () => {
     );
     assert.equal(
       choiceDoesNotBelong("Should we add analytics to the product site? If so", "Tested: Meta AI won't allow a blank Client ID, so ship the shared client ID"),
-      true,
+      false,
     );
     assert.equal(
       choiceDoesNotBelong("Kindo go-to-market plan for building clubs", "Drop the founding-user offer from the public start page"),
-      true,
+      false,
+    );
+    assert.equal(
+      choiceDoesNotBelong("Hire a senior backend engineer", "Wait until Q3 revenue clears fifty thousand"),
+      false,
+    );
+    assert.equal(
+      choiceDoesNotBelong("Hire a contractor for the kitchen", "Run a two-week trial first"),
+      false,
     );
     const html = renderDecisionForTest(
       row({
-        title: "Kindo go-to-market plan for building clubs",
-        decided: "Drop the founding-user offer from the public start page",
+        title: "Hire a contractor for the kitchen",
+        decided: "Run a two-week trial first",
       }),
       { now: NOW },
     );
-    assert.match(html, /The stored choice does not belong to this decision/);
-    assert.doesNotMatch(html, /You chose: Drop the founding-user offer/);
-    assert.match(html, /Stored words: Drop the founding-user offer from the public start page/);
+    assert.match(html, /You chose: Run a two-week trial first/);
+    assert.doesNotMatch(html, /The stored choice does not belong to this decision/);
   });
 
   it("keeps a cut stored title as saved, and shows a 2027 look-back with the year", () => {
@@ -231,7 +238,22 @@ describe("later saves", () => {
   it("reads numbered points from the decision text when they are there", () => {
     const options = numberedOptionsFromSubject("Pick one:\n1. Keep the current rule\n2. Add a second reminder\n3. Drop the send");
     assert.deepEqual(options, ["Keep the current rule", "Add a second reminder", "Drop the send"]);
+    assert.deepEqual(
+      numberedOptionsFromSubject("Options:\n1. Build in-house\n2. Buy a vendor tool\n\nWhich should we pick?"),
+      ["Build in-house", "Buy a vendor tool"],
+    );
+    assert.deepEqual(numberedOptionsFromSubject("1. A\n2. B\n"), ["A", "B"]);
     assert.deepEqual(numberedOptionsFromSubject("Hire a contractor"), []);
+  });
+
+  it("does not claim a title with no boundary was cut on a word", () => {
+    const title = decisionTitle("x".repeat(2500));
+    assert.equal(title.length, 2000);
+    assert.equal(title.includes(" "), false);
+    const spaced = decisionTitle(`${"word ".repeat(500)}end`);
+    assert.ok(spaced.length <= 2000);
+    assert.equal(spaced.endsWith(" "), false);
+    assert.ok(!spaced.includes("x".repeat(20)));
   });
 
   it("formats a record date with the year", () => {
