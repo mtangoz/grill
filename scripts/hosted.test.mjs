@@ -3436,12 +3436,12 @@ describe("look-back reminders", { concurrency: false }, () => {
       let html = await page(ctx, handleDecisions, "/decisions", { now: FEB });
       assert.match(html, /1 decision due for a look-back/);
       assert.match(html, /Hire contractor/);
-      assert.match(html, /Grill said: <strong>Shaky<\/strong> · You chose: Go with Hire contractor\. · Look back 15 Jan/);
+      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
       assert.equal(html.includes("2026-01-15"), false);
       const dueHref = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const dueDetail = await page(ctx, handleDecisions, dueHref, { now: FEB });
-      assert.match(dueDetail, /What happened\?/);
-      assert.match(dueDetail, /15 Jan/);
+      assert.match(dueDetail, /Did this hold up\?/);
+      assert.match(dueDetail, /15 Jan 2026/);
       const due = html.slice(html.indexOf('id="due"'), html.indexOf('id="open"'));
       assert.match(due, /Hire contractor/);
       assert.doesNotMatch(due, /Move office/);

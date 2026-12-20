@@ -1,0 +1,234 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { renderDecisionForTest, renderDecisionsForTest } from "../api/_hosted.mjs";
+import {
+  choiceDoesNotBelong,
+  choiceWithSavedPoints,
+  formatDayYear,
+  grillSaidSentence,
+  isBareYes,
+  isNumberedReply,
+  listTitle,
+  numberedOptionsFromSubject,
+  recordStory,
+} from "./decisionStory.mjs";
+import { decisionTitle } from "./reflection.mjs";
+
+const NOW = Date.parse("2026-12-20T12:00:00Z");
+
+function row(over = {}) {
+  const title = over.title || "Hire a contractor for the kitchen";
+  const date = over.date || "2026-10-12";
+  const verdict = over.verdict || "solid if";
+  const decided = over.decided || "Hire them for two weeks first";
+  const falsifier = over.falsifier || "Ask one past client whether the last job finished on time.";
+  const review = over.review || "2026-10-26";
+  const prediction = over.prediction || "";
+  return {
+    id: over.id || "rec1",
+    date,
+    title,
+    verdict,
+    review,
+    sourceApp: over.sourceApp || "claude",
+    challenges: over.challenges || ["1. The plan never prices the extra week. — Ask one past client."],
+    options: over.options || [],
+    lookback: over.lookback || null,
+    block: [
+      "version: 1",
+      `date: ${date}`,
+      `title: ${title}`,
+      `prediction: ${prediction}`,
+      `verdict: ${verdict}`,
+      `falsifier: ${falsifier}`,
+      "confidence: ",
+      `review: ${review}`,
+      `decided: ${decided}`,
+    ].join("\n"),
+    ...over,
+  };
+}
+
+describe("signed-in record story", () => {
+  it("opens with the stored title, the date with the year, the choice, and what Grill said", () => {
+    const html = renderDecisionForTest(row(), { now: NOW });
+    assert.match(html, /<h1 class="record-title[^"]*">Hire a contractor for the kitchen<\/h1>/);
+    assert.match(html, /12 Oct 2026/);
+    assert.match(html, /You chose: Hire them for two weeks first/);
+    assert.match(html, /Solid, if this check holds: Ask one past client whether the last job finished on time\./);
+    const storyAt = html.indexOf("You chose:");
+    const lookAt = html.indexOf("Did this hold up?");
+    const changedAt = html.indexOf("Did this grill change your call?");
+    const moreAt = html.indexOf("<summary>More</summary>");
+    assert.ok(storyAt > 0 && storyAt < lookAt && lookAt < changedAt && changedAt < moreAt);
+    assert.equal(html.includes("60%"), false);
+    assert.match(html, /What Grill pushed back on/);
+    assert.match(html, /<details class="pushed">/);
+    assert.equal(html.includes("<details class=\"pushed\" open"), false);
+  });
+
+  it("says solid if with the stored falsifier, and names a shaky doubt from the first challenge", () => {
+    assert.equal(
+      grillSaidSentence("solid if", { falsifier: "Read the category list." }),
+      "Solid, if this check holds: Read the category list.",
+    );
+    assert.match(
+      grillSaidSentence("shaky", { challenges: ["1. The volume is never priced. — Count one month."] }),
+      /Shaky\. Grill doubted this: The volume is never priced/,
+    );
+    assert.equal(grillSaidSentence("quick take"), "Quick take, a lighter check.");
+  });
+
+  it("says numbered replies were not saved when the points are missing, and does not invent them", () => {
+    const html = renderDecisionForTest(
+      row({
+        title: "Decision (founder, Example Co)",
+        decided: "1. Ok 2. Agreed",
+        options: [],
+      }),
+      { now: NOW },
+    );
+    assert.match(html, /You chose: 1\. Ok 2\. Agreed/);
+    assert.match(html, /The points that answer refers to were not saved/);
+    assert.doesNotMatch(html, /Approve texting/);
+  });
+
+  it("shows saved numbered points when they were stored, without rewriting the person's words", () => {
+    const saved = choiceWithSavedPoints("1. Ok 2. Agreed", ["Keep the current rule", "Add a second reminder"]);
+    assert.equal(saved.added, true);
+    assert.match(saved.text, /^1\. Ok 2\. Agreed /);
+    assert.match(saved.text, /1\. Keep the current rule/);
+    assert.match(saved.text, /2\. Add a second reminder/);
+  });
+
+  it("does not guess a mismatch for a short reply, and says so when a substantive choice shares no words with the title", () => {
+    assert.equal(choiceDoesNotBelong("Hire a contractor", "Build it"), false);
+    assert.equal(isBareYes("Yes"), true);
+    assert.equal(isNumberedReply("1. Ok 2. Agreed"), true);
+    assert.equal(
+      choiceDoesNotBelong("Kindo go-to-market plan for building clubs", "Drop the founding-user offer from the public start page"),
+      true,
+    );
+    const html = renderDecisionForTest(
+      row({
+        title: "Kindo go-to-market plan for building clubs",
+        decided: "Drop the founding-user offer from the public start page",
+      }),
+      { now: NOW },
+    );
+    assert.match(html, /The stored choice does not belong to this decision/);
+    assert.doesNotMatch(html, /You chose: Drop the founding-user offer/);
+    assert.match(html, /Stored words: Drop the founding-user offer from the public start page/);
+  });
+
+  it("keeps a cut stored title as saved, and shows a 2027 look-back with the year", () => {
+    const cut = "Plan for Grill: add a what has Grill done for";
+    const html = renderDecisionForTest(
+      row({
+        title: cut,
+        date: "2026-11-25",
+        review: "2027-11-05",
+        verdict: "shaky",
+        decided: "Yes",
+      }),
+      { now: NOW },
+    );
+    assert.match(html, new RegExp(cut.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(html, /25 Nov 2026/);
+    assert.match(html, /Look back on 5 Nov 2027/);
+    assert.doesNotMatch(html, /Look back on 5 Nov\./);
+  });
+
+  it("asks Did this hold up, keeps the change-your-call line, and puts date, share, and delete under More", () => {
+    const html = renderDecisionForTest(row({ prediction: "The kitchen is done in three weeks." }), { now: NOW });
+    assert.match(html, /Did this hold up\?/);
+    assert.match(html, /You predicted: The kitchen is done in three weeks\./);
+    assert.match(html, />Held up</);
+    assert.match(html, />Didn't</);
+    assert.match(html, />Mixed</);
+    assert.match(html, /Did this grill change your call\?/);
+    assert.match(html, /name="note"/);
+    const more = html.slice(html.indexOf("<details class=\"more\">"));
+    assert.match(more, /Save date|Add a look-back|No look-back/);
+    assert.match(more, /Share verdict/);
+    assert.match(more, /Delete this record/);
+    assert.equal(html.slice(0, html.indexOf("<details class=\"more\">")).includes("Share verdict"), false);
+  });
+
+  it("confirms a look-back in one sentence next to the choice", () => {
+    const html = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-08T04:21:15.495Z", happened: "came_true: yes\nhappened: Held up." },
+      }),
+      { now: NOW },
+    );
+    assert.match(html, /You chose: Hire them for two weeks first\. You said it held up\./);
+  });
+});
+
+describe("signed-in list", () => {
+  it("shows each record once, with a short title, the choice, and whether a look-back is due", () => {
+    const due = row({ id: "due1", title: "Switch onboarding to a single flow before the new path is shown to new users on mobile, and keep the old flow for desktop for two weeks", review: "2026-10-26", decided: "Keep both flows" });
+    const open = row({ id: "open1", title: "Price the workshop", review: "2027-01-15", decided: "Charge 180" });
+    const closed = row({
+      id: "closed1",
+      title: "Build saved history",
+      review: "2026-10-30",
+      decided: "Build it",
+      lookback: { at: "2026-11-08T04:21:15.495Z", happened: "came_true: yes\nhappened: Held up." },
+    });
+    const html = renderDecisionsForTest({ records: "keep" }, [due, open, closed], { now: NOW });
+    const titles = [...html.matchAll(/class="record-title" href="\/decisions\?id=([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(new Set(titles).size, titles.length, "each record appears once");
+    assert.equal(titles.length, 3);
+    assert.match(html, /You chose: Keep both flows · Look-back due/);
+    assert.match(html, /You chose: Charge 180 · Look back 15 Jan 2027/);
+    assert.ok(html.includes(listTitle(due.title)));
+    assert.equal(html.includes(due.title), false, "the list shortens a long title");
+    assert.equal(html.includes("60%"), false);
+    const filters = html.indexOf('class="filters"');
+    const dueAt = html.indexOf('id="due"');
+    assert.ok(filters > 0 && dueAt > filters, "filters sit above the list");
+  });
+
+  it("keeps What Grill changed as one sentence and collapses the before-and-after text", () => {
+    const changed = row({
+      id: "ch1",
+      title: "Hire in house",
+      decided: "Hire in house | after challenge 1",
+    });
+    const html = renderDecisionsForTest({ records: "keep" }, [changed], { now: NOW });
+    assert.match(html, /What Grill changed/);
+    assert.match(html, /<details class="changes-more">/);
+    assert.match(html, /<summary>Before and after<\/summary>/);
+    const impact = html.slice(html.indexOf('<section id="impact">'), html.indexOf("</section>", html.indexOf('<section id="impact">')));
+    assert.match(impact, /changed the call|No grill is marked as changing a call yet/);
+  });
+});
+
+describe("later saves", () => {
+  it("saves a plain one-line question as the title, and does not cut a new title mid-phrase", () => {
+    assert.equal(decisionTitle("Should we add analytics to the product site?"), "Should we add analytics to the product site?");
+    const long = "Turn on analytics for the product site. I am about 75 percent sure it will help us see where people drop off before they start a grill";
+    const title = decisionTitle(long);
+    assert.equal(title, long);
+    assert.equal(title.includes("…"), false);
+  });
+
+  it("reads numbered points from the decision text when they are there", () => {
+    const options = numberedOptionsFromSubject("Pick one:\n1. Keep the current rule\n2. Add a second reminder\n3. Drop the send");
+    assert.deepEqual(options, ["Keep the current rule", "Add a second reminder", "Drop the send"]);
+    assert.deepEqual(numberedOptionsFromSubject("Hire a contractor"), []);
+  });
+
+  it("formats a record date with the year", () => {
+    assert.equal(formatDayYear("2027-11-05"), "5 Nov 2027");
+    assert.equal(formatDayYear("2026-10-12"), "12 Oct 2026");
+  });
+
+  it("tells the story from stored fields only", () => {
+    const story = recordStory(row({ decided: "1. Ok 2. Agreed", title: "Decision (founder, Example Co)" }));
+    assert.equal(story.pointsMissing, true);
+    assert.equal(story.mismatch, false);
+  });
+});
