@@ -198,36 +198,50 @@ describe("signed-in record story", () => {
     assert.equal(lookbackConfirm({ lookback: { happened: "came_true: yes\nhappened: Held up." } }), "You said it held up.");
   });
 
-  it("does not confirm held up when free-text look-back words negate it", () => {
-    assert.equal(lookbackConfirm({ lookback: { happened: "It never really held up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "did not really hold up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "Held up." } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "never held up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "Not fast, but it held up" } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "hardly held up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "scarcely held up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "Barely held up" } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It hasn't held up." } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It hasn’t held up." } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It wasn't held up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It no longer held up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It didn’t hold up" } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "We did not expect much. It held up." } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "We did not expect much! It held up." } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "We did not expect much; it held up" } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It never really, in my view, held up." } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It never, in my view, held up." } }), "You said it did not hold up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "Not only did it hold up." } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "Not only did it hold up, it exceeded the target." } }), "You said it held up.");
-    assert.equal(lookbackConfirm({ lookback: { happened: "It did not, in my view, hold up." } }), "You said it did not hold up.");
+  it("does not infer held up or did not hold up from free-text look-backs", () => {
+    const recorded = "You recorded a look-back.";
+    for (const happened of [
+      "It never really held up",
+      "did not really hold up",
+      "Held up.",
+      "never held up",
+      "Not fast, but it held up",
+      "hardly held up",
+      "scarcely held up",
+      "Barely held up",
+      "It hasn't held up.",
+      "It hasn’t held up.",
+      "It wasn't held up",
+      "It no longer held up",
+      "It didn’t hold up",
+      "We did not expect much. It held up.",
+      "We did not expect much! It held up.",
+      "We did not expect much; it held up",
+      "It never really, in my view, held up.",
+      "It never, in my view, held up.",
+      "Not only did it hold up.",
+      "Not only did it hold up, it exceeded the target.",
+      "It did not, in my view, hold up.",
+      "Overall, it did not, in fact, hold up",
+      "Not great at first, but after the fix, it held up",
+      "It didn't hold up at first, but after the fix it held up",
+      "It did not hold up at first, but later it held up",
+    ]) {
+      assert.equal(lookbackConfirm({ lookback: { happened } }), recorded, happened);
+      assert.equal(lookbackConfirm({ lookback: { happened } }).includes("held up"), false, happened);
+      assert.equal(lookbackConfirm({ lookback: { happened } }).includes("did not hold up"), false, happened);
+    }
+    assert.equal(lookbackConfirm({ lookback: { happened: "happened: Mixed." } }), "You said it was mixed.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "Mixed." } }), "You said it was mixed.");
     const html = renderDecisionForTest(
       row({
         lookback: { at: "2026-11-08T04:21:15.495Z", happened: "It never really held up" },
       }),
       { now: NOW },
     );
-    assert.match(html, /You chose: Hire them for two weeks first\. You said it did not hold up\./);
+    assert.match(html, /You chose: Hire them for two weeks first\. You recorded a look-back\./);
     assert.equal(html.includes("You said it held up."), false);
+    assert.equal(html.includes("You said it did not hold up."), false);
   });
 });
 
