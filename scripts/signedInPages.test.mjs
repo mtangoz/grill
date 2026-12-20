@@ -197,6 +197,20 @@ describe("signed-in record story", () => {
     assert.equal(lookbackConfirm({ lookback: { happened: "came_true: mixed — nothing held up, nothing failed" } }), "You said it was mixed.");
     assert.equal(lookbackConfirm({ lookback: { happened: "came_true: yes\nhappened: Held up." } }), "You said it held up.");
   });
+
+  it("does not confirm held up when free-text look-back words negate it", () => {
+    assert.equal(lookbackConfirm({ lookback: { happened: "It never really held up" } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "did not really hold up" } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "Held up." } }), "You said it held up.");
+    const html = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-08T04:21:15.495Z", happened: "It never really held up" },
+      }),
+      { now: NOW },
+    );
+    assert.match(html, /You chose: Hire them for two weeks first\. You said it did not hold up\./);
+    assert.equal(html.includes("You said it held up."), false);
+  });
 });
 
 describe("signed-in list", () => {

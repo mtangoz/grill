@@ -202,6 +202,13 @@ export function recordStory(row) {
   };
 }
 
+/** Free-text look-backs can omit came_true. A negation before held up or hold up is not a yes. */
+function holdUpNegated(text) {
+  return /\b(?:never|not|didn't|did\s+not|doesn't|does\s+not|cannot|can't)\b(?:[\s,]+\S+){0,4}[\s,]+(?:held|hold)\s+up\b/i.test(
+    text,
+  );
+}
+
 /** One sentence after a look-back answer, to sit next to the choice. */
 export function lookbackConfirm(row) {
   const happened = oneLine(row?.lookback?.happened || "");
@@ -210,8 +217,8 @@ export function lookbackConfirm(row) {
   if (came === "yes") return "You said it held up.";
   if (came === "no") return "You said it did not hold up.";
   if (came === "mixed") return "You said it was mixed.";
-  if (/\bheld up\b/i.test(happened) && !/never held up|not held up|did not hold up/i.test(happened)) return "You said it held up.";
-  if (/did not hold up/i.test(happened)) return "You said it did not hold up.";
+  if (holdUpNegated(happened)) return "You said it did not hold up.";
+  if (/\bheld up\b/i.test(happened)) return "You said it held up.";
   if (/\bmixed\b/i.test(happened)) return "You said it was mixed.";
   return "You recorded a look-back.";
 }
