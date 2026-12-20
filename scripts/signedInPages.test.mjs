@@ -215,6 +215,11 @@ describe("signed-in record story", () => {
     assert.equal(lookbackConfirm({ lookback: { happened: "We did not expect much. It held up." } }), "You said it held up.");
     assert.equal(lookbackConfirm({ lookback: { happened: "We did not expect much! It held up." } }), "You said it held up.");
     assert.equal(lookbackConfirm({ lookback: { happened: "We did not expect much; it held up" } }), "You said it held up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "It never really, in my view, held up." } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "It never, in my view, held up." } }), "You said it did not hold up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "Not only did it hold up." } }), "You said it held up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "Not only did it hold up, it exceeded the target." } }), "You said it held up.");
+    assert.equal(lookbackConfirm({ lookback: { happened: "It did not, in my view, hold up." } }), "You said it did not hold up.");
     const html = renderDecisionForTest(
       row({
         lookback: { at: "2026-11-08T04:21:15.495Z", happened: "It never really held up" },

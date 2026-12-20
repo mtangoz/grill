@@ -209,16 +209,22 @@ export function recordStory(row) {
   };
 }
 
+/** A comma pair that only sets off an aside is not a clause end. */
+function withoutParentheticalAsides(text) {
+  return String(text || "").replace(/,\s*[^,.!?;]+\s*,/g, " ");
+}
+
 /** Free-text look-backs can omit came_true. A negation counts only in the same clause as held up or hold up. */
 function holdUpNegated(text) {
   const held = /\b(?:held|hold)\s+up\b/gi;
   let match;
   while ((match = held.exec(text))) {
-    const before = text.slice(0, match.index).replace(/[’‘]/g, "'");
+    const before = withoutParentheticalAsides(text.slice(0, match.index)).replace(/[’‘]/g, "'");
     const clause = before.split(/[,.!?;]|\b(?:but|though|however)\b/i).pop() || "";
+    const judged = clause.replace(/\bnot\s+only\b/gi, " ");
     if (
       /\b(?:never|not|didn't|did\s+not|doesn't|does\s+not|hasn't|haven't|hadn't|wasn't|cannot|can't|hardly|scarcely|no\s+longer)\b/i.test(
-        clause,
+        judged,
       )
     ) {
       return true;
@@ -236,7 +242,7 @@ export function lookbackConfirm(row) {
   if (came === "no") return "You said it did not hold up.";
   if (came === "mixed") return "You said it was mixed.";
   if (holdUpNegated(happened)) return "You said it did not hold up.";
-  if (/\bheld up\b/i.test(happened)) return "You said it held up.";
+  if (/\b(?:held|hold)\s+up\b/i.test(happened)) return "You said it held up.";
   if (/\bmixed\b/i.test(happened)) return "You said it was mixed.";
   return "You recorded a look-back.";
 }
