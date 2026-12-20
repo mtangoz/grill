@@ -233,6 +233,14 @@ describe("signed-in record story", () => {
     }
     assert.equal(lookbackConfirm({ lookback: { happened: "happened: Mixed." } }), "You said it was mixed.");
     assert.equal(lookbackConfirm({ lookback: { happened: "Mixed." } }), "You said it was mixed.");
+    for (const happened of [
+      "It wasn't mixed; it held up.",
+      "It was not mixed.",
+      "It wasn't mixed.",
+    ]) {
+      assert.equal(lookbackConfirm({ lookback: { happened } }), recorded, happened);
+      assert.equal(lookbackConfirm({ lookback: { happened } }).includes("was mixed"), false, happened);
+    }
     const html = renderDecisionForTest(
       row({
         lookback: { at: "2026-11-08T04:21:15.495Z", happened: "It never really held up" },

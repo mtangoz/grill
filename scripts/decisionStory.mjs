@@ -217,7 +217,7 @@ export function lookbackConfirm(row) {
   if (came === "yes") return "You said it held up.";
   if (came === "no") return "You said it did not hold up.";
   if (came === "mixed") return "You said it was mixed.";
-  if (/\bmixed\b/i.test(happened)) return "You said it was mixed.";
+  if (/^(?:happened:\s*)?mixed\.?$/i.test(happened)) return "You said it was mixed.";
   return "You recorded a look-back.";
 }
 
