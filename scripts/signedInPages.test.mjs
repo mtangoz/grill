@@ -11,6 +11,7 @@ import {
   listTitle,
   numberedOptionsFromSubject,
   recordStory,
+  titleLooksCut,
 } from "./decisionStory.mjs";
 import { decisionTitle } from "./reflection.mjs";
 
@@ -104,6 +105,7 @@ describe("signed-in record story", () => {
   it("does not guess a mismatch for a short reply, a cut title, or Keep separate", () => {
     assert.equal(choiceDoesNotBelong("Hire a contractor", "Build it"), false);
     assert.equal(isBareYes("Yes"), true);
+    assert.equal(isBareYes("Build it"), false);
     assert.equal(isBareYes("Keep separate"), false);
     assert.equal(isNumberedReply("1. Ok 2. Agreed"), true);
     assert.equal(isNumberedReply("approve 1 and 2, hold 3"), true);
@@ -291,6 +293,13 @@ describe("later saves", () => {
       title: "Plan for Grill: add a what has Grill done for",
       decided: "Build it",
     }));
-    assert.equal(build.pointsMissing, true);
+    assert.equal(build.pointsMissing, false);
+
+    const complete = recordStory(row({
+      title: "Approve the annual support contract renewal for the European hosting region",
+      decided: "yes",
+    }));
+    assert.equal(complete.pointsMissing, false);
+    assert.equal(titleLooksCut("Approve the annual support contract renewal for the European hosting region"), false);
   });
 });

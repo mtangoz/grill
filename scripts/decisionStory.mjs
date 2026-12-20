@@ -42,10 +42,16 @@ function contentWords(text) {
     .filter((word) => word.length > 2 && !STOP.has(word));
 }
 
-/** A yes, ok, or similar short reply. The title is what that reply refers to. */
+/** A bare yes. The title is what that reply refers to. */
 export function isBareYes(text) {
   const clean = oneLine(text).replace(/[.!]+$/g, "");
-  return /^(yes|y|ok|okay|agreed|do it|keep it|proceed|build it|park it|go ahead)$/i.test(clean);
+  return /^(yes|y)$/i.test(clean);
+}
+
+/** A short reply that is not a bare yes and not a numbered reply. */
+export function isShortReply(text) {
+  const clean = oneLine(text).replace(/[.!]+$/g, "");
+  return /^(ok|okay|agreed|do it|keep it|proceed|build it|park it|go ahead)$/i.test(clean);
 }
 
 /** Numbered replies such as "1. Ok 2. Agreed", or "approve 1 and 2, hold 3". */
@@ -64,7 +70,7 @@ export function titleLooksCut(title) {
   if (!text || /[.!?]"?$/.test(text)) return false;
   if (/["“‘(]$/.test(text)) return true;
   if (/\b(for|the|a|an|to|of|and|or|it's|so|something|step|sign)$/i.test(text)) return true;
-  return text.length >= 70 && text.length <= 95;
+  return false;
 }
 
 function titleHasUnsavedChoice(title) {
@@ -180,14 +186,10 @@ export function recordStory(row) {
   const numbered = choiceWithSavedPoints(fields.decided, fields.options);
   const optionsSaved = Array.isArray(fields.options) && fields.options.length >= 2;
   const numberedMissing = isNumberedReply(fields.decided) && !optionsSaved;
-  const yes = /^yes$/i.test(oneLine(fields.decided));
+  const yes = isBareYes(fields.decided);
   const titleAcceptsYes = yes && !titleLooksCut(fields.title) && !titleHasUnsavedChoice(fields.title) && fields.title.length <= 120;
-  const bareMissing = isBareYes(fields.decided) && !optionsSaved && (
-    titleLooksCut(fields.title) ||
-    titleHasUnsavedChoice(fields.title) ||
-    (yes && !titleAcceptsYes)
-  );
-  const pointsMissing = numberedMissing || bareMissing;
+  const yesMissing = yes && !optionsSaved && !titleAcceptsYes;
+  const pointsMissing = numberedMissing || yesMissing;
   return {
     ...fields,
     day,
