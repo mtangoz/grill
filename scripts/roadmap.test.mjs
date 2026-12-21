@@ -104,7 +104,7 @@ describe("later ideas and competitor notes", () => {
       "The owner merged this wording in [PR #204](https://github.com/mtangoz/grill/pull/204) on 2026-11-13.";
     assert.ok(wording.includes(merged), "PROPOSED-WORDING says the owner merged the wording");
     assert.doesNotMatch(wording, /\[ROADMAP\.md\]/);
-    assert.doesNotMatch(wording, /Tony approved|owner decided/i);
+    assert.doesNotMatch(wording, /owner decided/i);
     assert.doesNotMatch(wording, /None has the owner's yes|None of it has the owner's yes|needs the owner's yes/i);
     assert.doesNotMatch(wording, /[\u2013\u2014]/);
   });

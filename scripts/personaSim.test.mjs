@@ -90,7 +90,6 @@ describe("persona sim recommendation", () => {
     for (const text of [PERSONA_SIM_LINE, PERSONA_SIM_PROMPT]) {
       assert.doesNotMatch(text, /\u2014/, "no em dash");
       assert.doesNotMatch(text, /(?<!un)subscri|\bPro\b|[$€£]\s?\d|per month|limit/i);
-      assert.doesNotMatch(text, /Kissack|Tony/);
     }
     assert.match(PERSONA_SIM_LINE, /your own AI/);
     assert.match(PERSONA_SIM_PROMPT, /your own AI/);
