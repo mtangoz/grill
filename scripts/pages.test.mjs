@@ -546,7 +546,8 @@ describe("the decisions page layout", () => {
       assert.match(detail.html, />Held up</);
       assert.match(detail.html, />Didn't</);
       assert.match(detail.html, />Mixed</);
-      assert.match(detail.html, /name="note"/);
+      assert.equal(detail.html.includes('name="note"'), false, "the empty note box stays hidden until an answer");
+      assert.equal(detail.html.includes("Save note"), false);
       assert.match(detail.html, /No look-back/);
       assert.match(detail.html, /Due for a look-back since 15 Jan 2026\. Not looked back\./);
       assert.match(detail.html, /Share verdict/);
@@ -765,7 +766,10 @@ describe("the decisions page layout", () => {
       assert.equal(after.html.includes("decision due for a look-back"), false);
       const noted = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
       assert.match(noted.html, /It did not come true/);
-      const replaced = await postForm(ctx, `action=outcome&id=${encodeURIComponent(id)}&value=held`, FEB);
+      assert.match(noted.html, /Answered /);
+      assert.doesNotMatch(noted.html, /Did this hold up\?/);
+      assert.match(noted.html, /name="note"/);
+      const replaced = await postForm(ctx, `action=outcome&id=${encodeURIComponent(id)}&value=held`, FEB + 24 * 60 * 60 * 1000);
       assert.equal(replaced.status, 303);
       const kept = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
       assert.match(kept.html, /Held up/);
@@ -1469,7 +1473,7 @@ describe("the first time a decision is looked back on", () => {
     }
   });
 
-  it("is set by a note alone and by an early tap, and outlives a cleared note", async () => {
+  it("is set by an early tap, not by a note alone, and outlives a cleared note", async () => {
     const fake = await startFakeOpenRouter();
     try {
       resetHostedCaches();
@@ -1479,24 +1483,31 @@ describe("the first time a decision is looked back on", () => {
       const [fresh] = await exportedRows(ctx, early);
       const id = encodeURIComponent(fresh.id);
 
-      // A note is a look-back with words, so it is the first one.
+      // A note on its own is not a look-back, so it is not the first one.
       await postForm(ctx, `action=note&id=${id}&note=Half the team is on it`, early);
       let [row] = await exportedRows(ctx, early);
       assert.equal(row.lookback.happened, "note: Half the team is on it");
-      assert.equal(row.lookback_first_at, iso(early));
+      assert.equal(row.lookback_first_at, "", "a note on its own does not count as done");
+      const noted = await getPage(ctx, `/decisions?id=${id}`, { now: FEB });
+      assert.match(noted.html, /Note: Half the team is on it/);
+      assert.equal(noted.html.includes("note:"), false);
+      assert.match(noted.html, /Did this hold up\?/);
+      assert.match(noted.html, /Look-back due|Due for a look-back/);
+      const dueList = await getPage(ctx, "/decisions", { now: FEB });
+      assert.match(dueList.html, /decision due for a look-back/);
 
-      // Clearing the note clears the look-back. The first time stays.
+      // Clearing the note leaves no look-back. There is still no first time.
       await postForm(ctx, `action=note&id=${id}&note=`, early + DAY);
       [row] = await exportedRows(ctx, early + DAY);
       assert.equal(row.lookback, null);
-      assert.equal(row.lookback_first_at, iso(early));
+      assert.equal(row.lookback_first_at, "");
 
       // An early tap, before the look-back day, then a later one.
       await postForm(ctx, `action=outcome&id=${id}&value=no`, early + 2 * DAY);
       await postForm(ctx, `action=outcome&id=${id}&value=held`, FEB);
       [row] = await exportedRows(ctx, FEB);
       assert.equal(row.lookback.at, iso(FEB));
-      assert.equal(row.lookback_first_at, iso(early));
+      assert.equal(row.lookback_first_at, iso(early + 2 * DAY));
 
       // A second decision, first answered by an early tap.
       await decide(ctx, fake, "Move office", JAN);

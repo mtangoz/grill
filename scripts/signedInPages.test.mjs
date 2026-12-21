@@ -9,6 +9,7 @@ import {
   isBareYes,
   isNumberedReply,
   listTitle,
+  choiceWithLookback,
   lookbackConfirm,
   numberedOptionsFromSubject,
   recordStory,
@@ -174,7 +175,8 @@ describe("signed-in record story", () => {
     assert.match(html, />Didn't</);
     assert.match(html, />Mixed</);
     assert.match(html, /Did this grill change your call\?/);
-    assert.match(html, /name="note"/);
+    assert.equal(html.includes('name="note"'), false);
+    assert.equal(html.includes("Save note"), false);
     const more = html.slice(html.indexOf("<details class=\"more\">"));
     assert.match(more, /Save date|Add a look-back|No look-back/);
     assert.match(more, /Share verdict/);
@@ -190,6 +192,68 @@ describe("signed-in record story", () => {
       { now: NOW },
     );
     assert.match(html, /You chose: Hire them for two weeks first\. You said it held up\./);
+    assert.equal(html.includes("Did this hold up?"), false);
+    assert.match(html, /Answered 8 Nov 2026/);
+    assert.equal(html.includes("Changed 8 Nov 2026"), false);
+    assert.match(html, /Change this answer/);
+    assert.match(html, /name="note"/);
+    assert.match(html, /Did this grill change your call\?/);
+  });
+
+  it("does not add a second full stop when the stored choice already ends with one", () => {
+    assert.equal(
+      choiceWithLookback("Build saved history and look-back reminders now, for my own use.", "You said it held up."),
+      "Build saved history and look-back reminders now, for my own use. You said it held up.",
+    );
+    const html = renderDecisionForTest(
+      row({
+        decided: "Build saved history and look-back reminders now, for my own use.",
+        lookback: { at: "2026-11-08T04:21:15.495Z", happened: "came_true: yes\nhappened: Held up." },
+        lookbackFirstAt: "2026-11-08T04:21:15.495Z",
+      }),
+      { now: NOW },
+    );
+    assert.match(html, /You chose: Build saved history and look-back reminders now, for my own use\. You said it held up\./);
+    assert.equal(html.includes("use.. You said"), false);
+  });
+
+  it("shows Mixed and a note in plain words, with no stored labels", () => {
+    const mixed = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-08T04:21:15.495Z", happened: "happened: Mixed.\nnote: Launch slipped a day." },
+        lookbackFirstAt: "2026-11-08T04:21:15.495Z",
+      }),
+      { now: NOW },
+    );
+    assert.match(mixed, /You said it was mixed\./);
+    assert.match(mixed, /It was mixed\./);
+    assert.match(mixed, /Note: Launch slipped a day\./);
+    assert.equal(mixed.includes("happened:"), false);
+    assert.equal(mixed.includes("note:"), false);
+    assert.equal(lookbackConfirm({ lookback: { happened: "happened: Mixed.\nnote: Launch slipped a day." } }), "You said it was mixed.");
+  });
+
+  it("does not close a look-back on a note alone, and dates a later overwrite as Changed", () => {
+    const noteOnly = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-08T04:21:15.495Z", happened: "note: Half the team is on it" },
+      }),
+      { now: NOW },
+    );
+    assert.match(noteOnly, /Did this hold up\?/);
+    assert.match(noteOnly, /Note: Half the team is on it/);
+    assert.equal(noteOnly.includes("note:"), false);
+    assert.equal(noteOnly.includes("You recorded a look-back."), false);
+    assert.equal(noteOnly.includes('name="note"'), false);
+    const changed = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-10T04:21:15.495Z", happened: "came_true: no\nhappened: It did not hold up." },
+        lookbackFirstAt: "2026-11-08T04:21:15.495Z",
+      }),
+      { now: NOW },
+    );
+    assert.match(changed, /Changed 10 Nov 2026/);
+    assert.equal(changed.includes("Answered 10 Nov 2026"), false);
   });
 
   it("reads came_true before other look-back words", () => {

@@ -1451,9 +1451,27 @@ export function isoDay(ms = Date.now()) {
   return `${y}-${m}-${d}`;
 }
 
-/** A look-back is done only when the note has words. A blank note is not a look-back. */
+/** Stored look-back text with the optional `note:` line taken off. Display and counting only. */
+export function lookbackBody(happened) {
+  const lines = String(happened || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^note:/i.test(line));
+  const body = lines.join("\n").trim();
+  // A one-line save can glue the note onto the answer: "happened: Mixed. note: ..."
+  if (/\b(?:came_true|happened):/i.test(body)) return body.replace(/\s+note:\s*.+$/i, "").trim();
+  return body;
+}
+
+/** A note saved with no Held up, Didn't, Mixed, or chat answer. */
+export function lookbackNoteOnly(row) {
+  const happened = String(row?.lookback?.happened || "").trim();
+  return Boolean(happened) && !lookbackBody(happened);
+}
+
+/** A look-back is done only when an answer has words. A blank note, or a note on its own, is not a look-back. */
 export function hasLookback(row) {
-  return Boolean(String(row?.lookback?.happened || "").trim());
+  return Boolean(lookbackBody(row?.lookback?.happened));
 }
 
 /** Recorded before the review day. It does not count until that day. */
@@ -1469,23 +1487,64 @@ export function earlyRead(row, now = Date.now()) {
  */
 function readStoredOutcome(note) {
   const lined = parseOutcomes(note)[0];
-  if (lined?.happened || (lined?.cameTrue && note.includes("\n"))) return lined;
-  const came = note.match(/\bcame_true:\s*(\S+)/i)?.[1] || "";
-  const happened = note.match(/\bhappened:\s*(.+)$/i)?.[1]?.trim() || "";
+  if (lined?.happened || (lined?.cameTrue && String(note || "").includes("\n"))) return lined;
+  const collapsed = String(note || "").replace(/\s+/g, " ").trim();
+  const came = collapsed.match(/\bcame_true:\s*(\S+)/i)?.[1] || "";
+  const happened = collapsed.match(/\bhappened:\s*(.+)$/i)?.[1]?.trim() || "";
   if (!came && !happened) return lined || null;
   return parseOutcomes(`came_true: ${came}\nhappened: ${happened}`)[0] || lined || null;
 }
 
+function plainHappened(text) {
+  return String(text || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^happened:\s*/i, "")
+    .trim();
+}
+
+function mixedAnswer(body, outcome) {
+  const collapsed = String(body || "").replace(/\s+/g, " ").trim();
+  if (/^(?:happened:\s*)?mixed\.?$/i.test(collapsed)) return true;
+  if (/^mixed\.?$/i.test(plainHappened(outcome?.happened || ""))) return true;
+  return /\bcame_true:\s*mixed\b/i.test(collapsed);
+}
+
+/**
+ * The stored look-back in plain words. Never returns the stored labels
+ * `happened:`, `note:`, or `came_true:`.
+ */
+export function plainLookbackText(happened) {
+  const body = lookbackBody(happened);
+  if (!body) return "";
+  const outcome = readStoredOutcome(body);
+  const extra = plainHappened(outcome?.happened || "");
+  if (outcome?.cameTrue === "yes" || outcome?.cameTrue === "no") {
+    const head = outcome.cameTrue === "yes" ? "It came true." : "It did not come true.";
+    return extra ? `${head} ${extra}` : head;
+  }
+  if (mixedAnswer(body, outcome)) {
+    const rest = extra && !/^mixed\.?$/i.test(extra) ? extra : "";
+    return rest ? `It was mixed. ${rest}` : "It was mixed.";
+  }
+  return plainHappened(body);
+}
+
+/** The first answer is dated Answered. A later overwrite of that look-back is dated Changed. */
+export function lookbackWhenLabel(row) {
+  if (!hasLookback(row)) return "";
+  const at = String(row?.lookback?.at || "");
+  const day = formatDayYear(at.slice(0, 10));
+  if (!day) return "";
+  const first = String(row?.lookbackFirstAt || "");
+  if (first && at && at > first) return `Changed ${day}.`;
+  return `Answered ${day}.`;
+}
+
 /** Plain look-back status for one saved record. Worked out when the page renders. */
 export function lookbackStatus(row, now = Date.now()) {
-  const note = String(row?.lookback?.happened || "").replace(/\s+/g, " ").trim();
-  if (note) {
-    const outcome = readStoredOutcome(note);
-    if (outcome?.cameTrue === "yes" || outcome?.cameTrue === "no") {
-      const head = outcome.cameTrue === "yes" ? "It came true." : "It did not come true.";
-      return { state: "done", text: outcome.happened ? `${head} ${outcome.happened}` : head };
-    }
-    return { state: "done", text: note };
+  if (hasLookback(row)) {
+    return { state: "done", text: plainLookbackText(row.lookback.happened) };
   }
   const review = String(row?.review || "");
   const today = isoDay(now);
@@ -1625,7 +1684,7 @@ function tappedOutcome(row) {
   const status = lookbackStatus(row);
   if (status.text.startsWith("It came true.")) return "Held up";
   if (status.text.startsWith("It did not come true.")) return "Didn't";
-  if (/^Mixed\b/i.test(status.text)) return "Mixed";
+  if (status.text.startsWith("It was mixed.")) return "Mixed";
   return status.state === "done" ? status.text : "";
 }
 
@@ -1643,8 +1702,12 @@ export function outcomeLine(row, now = Date.now()) {
 }
 
 export function outcomeNoteText(happened) {
-  const match = String(happened || "").match(/^note:\s*(.+)$/im);
-  return match ? match[1].replace(/\s+/g, " ").trim() : "";
+  const lined = String(happened || "").match(/^note:\s*(.+)$/im);
+  if (lined) return lined[1].replace(/\s+/g, " ").trim();
+  const glued = String(happened || "").replace(/\s+/g, " ").trim();
+  if (!/\b(?:came_true|happened):/i.test(glued)) return "";
+  const match = glued.match(/\snote:\s*(.+)$/i);
+  return match ? match[1].trim() : "";
 }
 
 /** One line for three or more decisions in view. The held-up clause waits for three looked-back records. */
@@ -1991,9 +2054,9 @@ export function lookbackSaves(targets, happened) {
 /**
  * Write a look-back onto a saved record. `lookback.at` is the time of this edit, as it always
  * was, or the time already there when `keepAt` is set (a note keeps the time of the tap).
- * `lookbackFirstAt` is the time the record first got a look-back with words, from a chat
- * answer, a tap or a note. It is set once and never moved: a later edit, a second tap and a
- * cleared note all leave it alone. Returns true only on that first time.
+ * `lookbackFirstAt` is the time the record first got a look-back answer, from a chat
+ * answer or a tap. A note on its own is not a look-back. It is set once and never moved:
+ * a later edit, a second tap and a cleared note all leave it alone. Returns true only on that first time.
  */
 export function setLookback(row, happened, now = Date.now(), { keepAt = false } = {}) {
   const when = new Date(now).toISOString();

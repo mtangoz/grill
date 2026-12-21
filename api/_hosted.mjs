@@ -90,6 +90,7 @@ import {
   formatDayYear,
   grillSaidSentence,
   isNumberedReply,
+  choiceWithLookback,
   listTitle,
   lookbackConfirm,
   lookbackDueLabel,
@@ -147,6 +148,7 @@ import {
   acceptsMcpStream,
   isMcpInitialize,
   hasLookback,
+  lookbackWhenLabel,
   dueReminderLine,
   newCalendarToken,
   capBlock,
@@ -3952,23 +3954,25 @@ function renderDecision(row, byId, extra = {}) {
   const app = String(row.sourceApp || "").trim();
   const meta = [when, app && app !== "unknown" ? `from ${APP_LABELS[app] || app}` : ""].filter(Boolean).join(" · ");
   const early = earlyRead(row, extra.now);
+  const answered = hasLookback(row);
   const changedCall = impactNote(row);
-  const changed = formatDayYear(String(row.lookback?.at || "").slice(0, 10));
+  const whenLabel = lookbackWhenLabel(row);
   const note = outcomeNoteText(row.lookback?.happened);
   const confirm = lookbackConfirm(row);
   const stateLine = [
     early ? "Early read." : "",
-    status.state === "done" || early ? status.text : status.text,
-    changed && (status.state === "done" || early) ? `Changed ${changed}.` : "",
+    status.text,
+    whenLabel,
   ]
     .filter(Boolean)
     .join(" ");
   const savedPoints = Array.isArray(story.options) && story.options.length >= 2
     ? `<p>Saved points: ${story.options.map((point, index) => `${index + 1}. ${esc(point)}`).join(" ")}</p>`
     : "";
+  const choiceText = story.storedChoice ? choiceWithLookback(story.storedChoice, confirm) : choiceWithLookback("", confirm);
   const choiceBlock = story.mismatch
     ? `<p>The stored choice does not belong to this decision. Stored words: ${esc(story.storedChoice)}</p>`
-    : `<p>You chose: ${story.storedChoice ? esc(story.storedChoice) : "Not logged."}${confirm ? `. ${esc(confirm)}` : ""}</p>${savedPoints}`;
+    : `<p>You chose: ${esc(choiceText)}</p>${savedPoints}`;
   const missingPoints = story.pointsMissing
     ? `<p>The points that answer refers to were not saved.</p>`
     : "";
@@ -3987,8 +3991,8 @@ function renderDecision(row, byId, extra = {}) {
     .outcomes { display: flex; flex-wrap: wrap; gap: 8px; }
     .outcomes button { min-height: 44px; }
     .quiet-ask { color: var(--quiet); font-size: 0.95rem; }
-    details.pushed, details.more { margin: 1rem 0; }
-    details.pushed summary, details.more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+    details.pushed, details.more, details.change-answer { margin: 1rem 0; }
+    details.pushed summary, details.more summary, details.change-answer summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
     @media (max-width: 40rem) { .outcomes button { width: auto; flex: 1 1 30%; } }
     </style>
     <p><a href="${esc(extra.back || "/decisions")}">Your grills</a></p>
@@ -4000,17 +4004,26 @@ function renderDecision(row, byId, extra = {}) {
     <p>${esc(story.grillSaid)}</p>
     ${pushed}
     <section id="look-back">
-      <p class="action"><strong>Did this hold up?</strong></p>
+      ${answered ? "" : `<p class="action"><strong>Did this hold up?</strong></p>`}
       ${prediction}
       <p>${esc(stateLine)}</p>
-      ${outcomeTaps(row.id)}
-      <form method="post" action="/decisions">
+      ${note ? `<p>Note: ${esc(note)}</p>` : ""}
+      ${answered ? "" : outcomeTaps(row.id)}
+      ${
+        answered
+          ? `<form method="post" action="/decisions">
         <input type="hidden" name="action" value="note">
         <input type="hidden" name="id" value="${esc(row.id)}">
         <label for="note">Note</label>
         <input id="note" type="text" name="note" maxlength="140" value="${esc(note)}" aria-label="Note">
         <p class="row"><button type="submit">Save note</button></p>
       </form>
+      <details class="change-answer">
+        <summary>Change this answer</summary>
+        ${outcomeTaps(row.id)}
+      </details>`
+          : ""
+      }
     </section>
     <section id="changed-call" class="quiet-ask">
       <p>Did this grill change your call?</p>
@@ -5156,7 +5169,7 @@ export async function handleDecisions(request, deps) {
         const row = rows.find((item) => item.id === recordId);
         if (row) {
           const now = typeof deps.now === "number" ? deps.now : Date.now();
-          // A note keeps the time of the tap it sits beside. Clearing the note clears the look-back.
+          // A note keeps the time of the tap it sits beside. A note on its own does not close the look-back.
           const firstEver = setLookback(row, composeNote(row.lookback?.happened, form.get("note")), now, { keepAt: true });
           await writeRecord(session.account, deps, row);
           await countOutsideLookbackDone(session.account, deps, row, firstEver);
