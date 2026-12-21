@@ -1485,12 +1485,25 @@ export function earlyRead(row, now = Date.now()) {
  * A stored look-back note, including one that was saved as a single line
  * (`came_true: no happened: ...`). Display only. Nothing here is stored.
  */
+function oneLineHappened(collapsed) {
+  const happened = String(collapsed || "").match(/\bhappened:\s*(.+)$/i)?.[1]?.trim() || "";
+  // A one-line save can put happened: first, so a later came_true: is not part of the sentence.
+  return happened.replace(/\s+\b(?:came_true|note|title|falsifier_fired|goal_met|guardrails_held|surprise):.*$/i, "").trim();
+}
+
 function readStoredOutcome(note) {
-  const lined = parseOutcomes(note)[0];
-  if (lined?.happened || (lined?.cameTrue && String(note || "").includes("\n"))) return lined;
-  const collapsed = String(note || "").replace(/\s+/g, " ").trim();
+  const raw = String(note || "");
+  const collapsed = raw.replace(/\s+/g, " ").trim();
+  const oneLine = !raw.includes("\n");
+  if (oneLine && /\b(?:came_true|happened):/i.test(collapsed)) {
+    const came = collapsed.match(/\bcame_true:\s*(\S+)/i)?.[1] || "";
+    const happened = oneLineHappened(collapsed);
+    if (came || happened) return parseOutcomes(`came_true: ${came}\nhappened: ${happened}`)[0] || null;
+  }
+  const lined = parseOutcomes(raw)[0];
+  if (lined?.happened || (lined?.cameTrue && raw.includes("\n"))) return lined;
   const came = collapsed.match(/\bcame_true:\s*(\S+)/i)?.[1] || "";
-  const happened = collapsed.match(/\bhappened:\s*(.+)$/i)?.[1]?.trim() || "";
+  const happened = oneLineHappened(collapsed);
   if (!came && !happened) return lined || null;
   return parseOutcomes(`came_true: ${came}\nhappened: ${happened}`)[0] || lined || null;
 }
@@ -1500,6 +1513,7 @@ function plainHappened(text) {
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^happened:\s*/i, "")
+    .replace(/\s+\b(?:came_true|note):.*$/i, "")
     .trim();
 }
 
@@ -1529,7 +1543,7 @@ export function plainLookbackText(happened) {
   const body = lookbackBody(happened);
   if (!body) return "";
   const outcome = readStoredOutcome(body);
-  const extra = plainHappened(outcome?.happened || "");
+  const extra = stripStoredLabels(plainHappened(outcome?.happened || ""));
   const came = rawCameTrue(body);
   if (came === "yes" || came === "y" || came === "true" || (!came && outcome?.cameTrue === "yes")) {
     return extra ? `It came true. ${extra}` : "It came true.";

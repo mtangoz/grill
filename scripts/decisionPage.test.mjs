@@ -99,6 +99,23 @@ describe("look-back status", () => {
     assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked"), "Mostly worked");
     assert.equal(plainLookbackText("came_true: not yet\nhappened: Still going").includes("did not come true"), false);
   });
+
+  it("does not leak stored labels when a one-line look-back puts happened before came_true", () => {
+    const held = plainLookbackText("happened: Held up. came_true: yes");
+    assert.equal(held, "It came true. Held up.");
+    assert.equal(held.includes("came_true:"), false);
+    assert.equal(held.includes("happened:"), false);
+    const partial = plainLookbackText("happened: Mostly worked. came_true: partial");
+    assert.equal(partial, "Mostly worked.");
+    assert.equal(partial.includes("came_true:"), false);
+    const mixed = plainLookbackText("happened: Mixed. came_true: mixed");
+    assert.equal(mixed, "It was mixed.");
+    assert.equal(mixed.includes("came_true:"), false);
+    assert.equal(mixed.includes("happened:"), false);
+    assert.equal(plainLookbackText("came_true: no happened: The contractor left after a week."), "It did not come true. The contractor left after a week.");
+    assert.equal(plainLookbackText("came_true: yes happened: Held up."), "It came true. Held up.");
+    assert.equal(lookbackStatus({ lookback: { happened: "happened: Held up. came_true: yes" } }, FEB).text, "It came true. Held up.");
+  });
 });
 
 describe("due look-backs follow the 14-day rule", () => {
