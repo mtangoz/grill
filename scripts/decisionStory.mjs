@@ -209,9 +209,20 @@ export function recordStory(row) {
   };
 }
 
+/** The stored look-back with any `note:` line left off. */
+function lookbackAnswerText(happened) {
+  const lines = String(happened || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^note:/i.test(line));
+  const body = lines.join("\n").trim();
+  if (/\b(?:came_true|happened):/i.test(body)) return body.replace(/\s+note:\s*.+$/i, "").trim();
+  return body;
+}
+
 /** One sentence after a look-back answer, to sit next to the choice. */
 export function lookbackConfirm(row) {
-  const happened = oneLine(row?.lookback?.happened || "");
+  const happened = oneLine(lookbackAnswerText(row?.lookback?.happened || ""));
   if (!happened) return "";
   const came = happened.match(/came_true:\s*(yes|no|mixed)/i)?.[1]?.toLowerCase() || "";
   if (came === "yes") return "You said it held up.";
@@ -221,11 +232,19 @@ export function lookbackConfirm(row) {
   return "You recorded a look-back.";
 }
 
+/** Join the stored choice to the look-back confirmation without a second full stop. */
+export function choiceWithLookback(choice, confirm) {
+  const text = String(choice || "").trim() || "Not logged.";
+  if (!confirm) return text;
+  const stop = /[.!?]$/.test(text) ? "" : ".";
+  return `${text}${stop} ${confirm}`;
+}
+
 /** Whether the list should say a look-back is due. */
 export function lookbackDueLabel(row, now = Date.now()) {
   const review = oneLine(row?.review || parseRecords(row?.block || "")[0]?.review || "");
   const today = new Date(typeof now === "number" ? now : Date.parse(now) || Date.now()).toISOString().slice(0, 10);
-  if (row?.lookback?.happened) return "";
+  if (lookbackAnswerText(row?.lookback?.happened)) return "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(review) && review <= today) return "Look-back due";
   if (/^\d{4}-\d{2}-\d{2}$/.test(review)) return `Look back ${formatDayYear(review)}`;
   return "";

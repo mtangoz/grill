@@ -19,6 +19,7 @@ import {
   HOSTED_INSTRUCTIONS,
   lookbackOffer,
   lookbackStatus,
+  plainLookbackText,
   outcomeLine,
   recordsForLookBack,
   challengeKindList,
@@ -70,6 +71,51 @@ describe("look-back status", () => {
     const status = lookbackStatus({ lookback: { happened: "The office closed." } }, FEB);
     assert.equal(status.text, "The office closed.");
   });
+
+  it("reads Mixed and a note in plain words, and does not treat a note alone as done", () => {
+    const mixed = lookbackStatus({ lookback: { happened: "happened: Mixed." } }, FEB);
+    assert.equal(mixed.state, "done");
+    assert.equal(mixed.text, "It was mixed.");
+    assert.equal(mixed.text.includes("happened:"), false);
+    const mixedNote = lookbackStatus(
+      { lookback: { happened: "happened: Mixed.\nnote: Launch slipped a day." } },
+      FEB,
+    );
+    assert.equal(mixedNote.text, "It was mixed.");
+    assert.equal(mixedNote.text.includes("note:"), false);
+    const heldNote = lookbackStatus(
+      { lookback: { happened: "came_true: yes\nhappened: Held up.\nnote: Shipped Friday." } },
+      FEB,
+    );
+    assert.equal(heldNote.text, "It came true. Held up.");
+    const noteOnly = { review: "2026-01-15", lookback: { happened: "note: Half the team is on it" } };
+    assert.equal(hasLookback(noteOnly), false);
+    const status = lookbackStatus(noteOnly, FEB);
+    assert.equal(status.state, "due");
+    assert.equal(status.text.includes("note:"), false);
+    assert.equal(outcomeLine({ ...noteOnly, lookback: { happened: "happened: Mixed." } }, FEB), "Mixed");
+    assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked").includes("came_true:"), false);
+    assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked").includes("happened:"), false);
+    assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked"), "Mostly worked");
+    assert.equal(plainLookbackText("came_true: not yet\nhappened: Still going").includes("did not come true"), false);
+  });
+
+  it("does not leak stored labels when a one-line look-back puts happened before came_true", () => {
+    const held = plainLookbackText("happened: Held up. came_true: yes");
+    assert.equal(held, "It came true. Held up.");
+    assert.equal(held.includes("came_true:"), false);
+    assert.equal(held.includes("happened:"), false);
+    const partial = plainLookbackText("happened: Mostly worked. came_true: partial");
+    assert.equal(partial, "Mostly worked.");
+    assert.equal(partial.includes("came_true:"), false);
+    const mixed = plainLookbackText("happened: Mixed. came_true: mixed");
+    assert.equal(mixed, "It was mixed.");
+    assert.equal(mixed.includes("came_true:"), false);
+    assert.equal(mixed.includes("happened:"), false);
+    assert.equal(plainLookbackText("came_true: no happened: The contractor left after a week."), "It did not come true. The contractor left after a week.");
+    assert.equal(plainLookbackText("came_true: yes happened: Held up."), "It came true. Held up.");
+    assert.equal(lookbackStatus({ lookback: { happened: "happened: Held up. came_true: yes" } }, FEB).text, "It came true. Held up.");
+  });
 });
 
 describe("due look-backs follow the 14-day rule", () => {
@@ -108,10 +154,13 @@ describe("due look-backs follow the 14-day rule", () => {
     const onDay = Date.parse("2026-01-15T00:00:00Z");
     const done = row({ lookback: { happened: "came_true: yes" } });
     const blank = row({ id: "b", lookback: { happened: "   " } });
+    const noteOnly = row({ id: "c", lookback: { happened: "note: Half the team is on it" } });
     assert.equal(hasLookback(done), true);
     assert.equal(hasLookback(blank), false);
+    assert.equal(hasLookback(noteOnly), false);
     assert.deepEqual(dueForLookBack([done], onDay), []);
     assert.deepEqual(dueForLookBack([blank], onDay).map((item) => item.id), ["b"]);
+    assert.deepEqual(dueForLookBack([noteOnly], onDay).map((item) => item.id), ["c"]);
     const summary = decisionTakeaways([blank], { now: onDay });
     assert.equal(summary.looked, 0);
     assert.equal(summary.dueOpen, 1);
@@ -659,16 +708,26 @@ describe("the first look-back time on a record", () => {
 
   it("lets a note keep the time already there, and survives a cleared note", () => {
     const row = { id: "a", lookback: null };
-    assert.equal(setLookback(row, "note: half done", T1, { keepAt: true }), true);
+    assert.equal(setLookback(row, "note: half done", T1, { keepAt: true }), false, "a note on its own is not a look-back");
     assert.equal(row.lookback.at, iso(T1));
-    assert.equal(setLookback(row, "note: nearly done", T2, { keepAt: true }), false);
-    assert.equal(row.lookback.at, iso(T1), "a note does not move the time of the tap it sits beside");
-    assert.equal(setLookback(row, "", T2, { keepAt: true }), false);
-    assert.equal(row.lookback, null);
+    assert.equal(row.lookbackFirstAt || "", "");
     assert.equal(hasLookback(row), false);
+    assert.equal(setLookback(row, "came_true: yes\nhappened: Held up.", T1), true);
+    assert.equal(setLookback(row, "came_true: yes\nhappened: Held up.\nnote: nearly done", T2, { keepAt: true }), false);
+    assert.equal(row.lookback.at, iso(T1), "a note does not move the time of the tap it sits beside");
+    assert.equal(setLookback(row, "came_true: yes\nhappened: Held up.", T2, { keepAt: true }), false);
+    assert.equal(hasLookback(row), true);
     assert.equal(row.lookbackFirstAt, iso(T1));
-    assert.equal(setLookback(row, "came_true: yes", T2), false, "looked back once already, so this is not the first");
+    assert.equal(setLookback(row, "came_true: no", T2), false, "looked back once already, so this is not the first");
     assert.equal(row.lookbackFirstAt, iso(T1));
+  });
+
+  it("treats the first real answer after a note-only record as the first look-back", () => {
+    const row = { id: "a", lookback: { at: iso(T1), happened: "note: half done" }, lookbackFirstAt: iso(T1) };
+    assert.equal(hasLookback(row), false);
+    assert.equal(setLookback(row, "came_true: yes\nhappened: Held up.\nnote: half done", T2), false, "a legacy note may already have marked a first time");
+    assert.equal(row.lookbackFirstAt, iso(T2), "the first real answer owns the answered time");
+    assert.equal(row.lookback.at, iso(T2));
   });
 
   it("gives a record looked back before this field existed the only time it has", () => {
