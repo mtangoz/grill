@@ -183,16 +183,16 @@ describe("founding members", () => {
     writeFileSync(
       file,
       JSON.stringify([
-        { email: "tony.keeper@example.com", at: "2026-01-01T00:00:00.000Z" },
+        { email: "keeper@example.com", at: "2026-01-01T00:00:00.000Z" },
         { email: "later@example.com", at: "2026-03-02T00:00:00.000Z" },
         { email: "early@example.com", at: "2026-02-01T00:00:00.000Z" },
       ]),
     );
-    const ran = spawnSync(process.execPath, [join(ROOT, "scripts/founding-backfill.mjs"), "--file", file, "--exclude", "tony.keeper@example.com"], { encoding: "utf8" });
+    const ran = spawnSync(process.execPath, [join(ROOT, "scripts/founding-backfill.mjs"), "--file", file, "--exclude", "keeper@example.com"], { encoding: "utf8" });
     assert.equal(ran.status, 0, ran.stderr);
     assert.match(ran.stdout, /early@example.com #1/);
     assert.match(ran.stdout, /later@example.com #2/);
     assert.match(ran.stdout, /Wrote nothing/);
-    assert.equal(ran.stdout.includes("tony.keeper"), false);
+    assert.equal(ran.stdout.includes("keeper@example"), false);
   });
 });
