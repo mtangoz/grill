@@ -1510,6 +1510,17 @@ function mixedAnswer(body, outcome) {
   return /\bcame_true:\s*mixed\b/i.test(collapsed);
 }
 
+function rawCameTrue(body) {
+  return String(body || "").match(/\bcame_true:\s*(\S+)/i)?.[1]?.toLowerCase() || "";
+}
+
+function stripStoredLabels(text) {
+  return String(text || "")
+    .replace(/\b(?:came_true|happened|note):\s*/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * The stored look-back in plain words. Never returns the stored labels
  * `happened:`, `note:`, or `came_true:`.
@@ -1519,15 +1530,19 @@ export function plainLookbackText(happened) {
   if (!body) return "";
   const outcome = readStoredOutcome(body);
   const extra = plainHappened(outcome?.happened || "");
-  if (outcome?.cameTrue === "yes" || outcome?.cameTrue === "no") {
-    const head = outcome.cameTrue === "yes" ? "It came true." : "It did not come true.";
-    return extra ? `${head} ${extra}` : head;
+  const came = rawCameTrue(body);
+  if (came === "yes" || came === "y" || came === "true" || (!came && outcome?.cameTrue === "yes")) {
+    return extra ? `It came true. ${extra}` : "It came true.";
+  }
+  if (came === "no" || came === "n" || came === "false" || (!came && outcome?.cameTrue === "no")) {
+    return extra ? `It did not come true. ${extra}` : "It did not come true.";
   }
   if (mixedAnswer(body, outcome)) {
     const rest = extra && !/^mixed\.?$/i.test(extra) ? extra : "";
     return rest ? `It was mixed. ${rest}` : "It was mixed.";
   }
-  return plainHappened(body);
+  if (extra) return extra;
+  return stripStoredLabels(body);
 }
 
 /** The first answer is dated Answered. A later overwrite of that look-back is dated Changed. */
@@ -2061,13 +2076,20 @@ export function lookbackSaves(targets, happened) {
 export function setLookback(row, happened, now = Date.now(), { keepAt = false } = {}) {
   const when = new Date(now).toISOString();
   const before = row.lookback || null;
+  const previousDone = Boolean(lookbackBody(before?.happened));
+  const previousNoteOnly = Boolean(String(before?.happened || "").trim()) && !previousDone;
   // A record looked back before this field existed: the time it carries is the only one known.
-  if (!row.lookbackFirstAt && hasLookback(row)) row.lookbackFirstAt = before.at || when;
+  if (!row.lookbackFirstAt && previousDone) row.lookbackFirstAt = before.at || when;
   const words = String(happened || "");
   row.lookback = words.trim() ? { at: keepAt && before?.at ? before.at : when, happened: words } : null;
-  if (row.lookbackFirstAt || !hasLookback(row)) return false;
-  row.lookbackFirstAt = when;
-  return true;
+  if (!hasLookback(row)) return false;
+  // A note on its own never counted as the first answer. The first real answer owns that time.
+  if (previousNoteOnly || !row.lookbackFirstAt) {
+    const first = !row.lookbackFirstAt;
+    row.lookbackFirstAt = when;
+    return first;
+  }
+  return false;
 }
 
 function lookbackLine(row) {

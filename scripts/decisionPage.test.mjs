@@ -19,6 +19,7 @@ import {
   HOSTED_INSTRUCTIONS,
   lookbackOffer,
   lookbackStatus,
+  plainLookbackText,
   outcomeLine,
   recordsForLookBack,
   challengeKindList,
@@ -93,6 +94,10 @@ describe("look-back status", () => {
     assert.equal(status.state, "due");
     assert.equal(status.text.includes("note:"), false);
     assert.equal(outcomeLine({ ...noteOnly, lookback: { happened: "happened: Mixed." } }, FEB), "Mixed");
+    assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked").includes("came_true:"), false);
+    assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked").includes("happened:"), false);
+    assert.equal(plainLookbackText("came_true: partial\nhappened: Mostly worked"), "Mostly worked");
+    assert.equal(plainLookbackText("came_true: not yet\nhappened: Still going").includes("did not come true"), false);
   });
 });
 
@@ -698,6 +703,14 @@ describe("the first look-back time on a record", () => {
     assert.equal(row.lookbackFirstAt, iso(T1));
     assert.equal(setLookback(row, "came_true: no", T2), false, "looked back once already, so this is not the first");
     assert.equal(row.lookbackFirstAt, iso(T1));
+  });
+
+  it("treats the first real answer after a note-only record as the first look-back", () => {
+    const row = { id: "a", lookback: { at: iso(T1), happened: "note: half done" }, lookbackFirstAt: iso(T1) };
+    assert.equal(hasLookback(row), false);
+    assert.equal(setLookback(row, "came_true: yes\nhappened: Held up.\nnote: half done", T2), false, "a legacy note may already have marked a first time");
+    assert.equal(row.lookbackFirstAt, iso(T2), "the first real answer owns the answered time");
+    assert.equal(row.lookback.at, iso(T2));
   });
 
   it("gives a record looked back before this field existed the only time it has", () => {

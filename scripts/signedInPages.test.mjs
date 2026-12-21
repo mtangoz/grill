@@ -198,6 +198,33 @@ describe("signed-in record story", () => {
     assert.match(html, /Change this answer/);
     assert.match(html, /name="note"/);
     assert.match(html, /Did this grill change your call\?/);
+    assert.equal(/<details class="change-answer"[^>]*\sopen/.test(html), false);
+    const change = html.slice(html.indexOf('<details class="change-answer"'), html.indexOf("</details>", html.indexOf('<details class="change-answer"')));
+    assert.match(change, />Held up</);
+    assert.match(change, />Didn't</);
+    assert.match(change, />Mixed</);
+    assert.equal(html.slice(0, html.indexOf('<details class="change-answer"')).includes(">Held up<"), false);
+  });
+
+  it("keeps Answered after a note, and dates a same-day overwrite as Changed", () => {
+    const noted = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-08T04:21:15.495Z", happened: "came_true: yes\nhappened: Held up.\nnote: Shipped Friday." },
+        lookbackFirstAt: "2026-11-08T04:21:15.495Z",
+      }),
+      { now: NOW },
+    );
+    assert.match(noted, /Answered 8 Nov 2026/);
+    assert.equal(noted.includes("Changed "), false);
+    assert.match(noted, /Note: Shipped Friday\./);
+    const overwritten = renderDecisionForTest(
+      row({
+        lookback: { at: "2026-11-08T18:00:00.000Z", happened: "came_true: no\nhappened: It did not hold up." },
+        lookbackFirstAt: "2026-11-08T04:21:15.495Z",
+      }),
+      { now: NOW },
+    );
+    assert.match(overwritten, /Changed 8 Nov 2026/);
   });
 
   it("does not add a second full stop when the stored choice already ends with one", () => {
