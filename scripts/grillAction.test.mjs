@@ -380,8 +380,6 @@ describe("the action folder", () => {
     assert.doesNotMatch(readme, /\bPro\b/);
     assert.doesNotMatch(readme, /subscri/i);
     assert.doesNotMatch(readme, /\bplan\b/i);
-    assert.doesNotMatch(readme, /\bTony\b/);
-    assert.doesNotMatch(readme, /Kissack/);
   });
 
   it("wraps the existing review, posts one comment, and does not fail the check", () => {

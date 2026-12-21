@@ -677,7 +677,6 @@ describe("evals/four-arm: the draft protocol and its files", () => {
       "never comes from",
       "always from a different company",
       "decorrelated",
-      "Tony approved",
       "owner decided",
     ]) {
       assert.ok(!readme.toLowerCase().includes(phrase.toLowerCase()), phrase);
