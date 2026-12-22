@@ -65,6 +65,11 @@ export const JEV_ZDR_ENDPOINT = "typesafe/zdr";
  * This confirms the provider-level filter. It is not proof that `only: ["typesafe/zdr"]` uniquely
  * selects the zero-retention tag. That is why checkRoutingIsZdrOnly still requires exactly that
  * tag, and nothing else.
+ *
+ * Not yet run: the tag-level control, `only: ["typesafe/<no such tag>"]`, which must be refused.
+ * If it is served instead, OpenRouter matches `only` on the provider name and ignores the tag.
+ * It is the "wrong-tag" arm of `OPENROUTER_API_KEY=... node scripts/jev-routing-probe.mjs`
+ * (fictional write-up only; see jevProbeCore.mjs). If that arm is served, set this back to "".
  */
 export const JEV_ONLY_VERIFIED_ON = "2026-11-30";
 
