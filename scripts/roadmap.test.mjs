@@ -1,6 +1,6 @@
-// Competitor notes stay in the public register. Growth notes (the roadmap, the ICP,
-// the persona sim, the brand-surface audit, research notes and the strategy report)
-// stay out of this repo. The kill threshold still has to match the outside readout.
+// Competitor notes, ICP and persona simulations, Pro pricing analysis, and other
+// private growth notes stay out of this repo. The kill threshold still has to
+// match the outside readout.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -19,17 +19,19 @@ import {
 } from "./outsideLoopCore.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PROCESS = "A weekly scan updates docs/COMPETITORS.md. A scan adds a date and what changed here.";
 const REMOVED = [
   "docs/ICP.md",
   "docs/ROADMAP.md",
   "docs/persona-sim-icp-2026-11-28.md",
   "docs/brand-surface-audit-plan.md",
+  "docs/COMPETITORS.md",
+  "docs/lookback-icp-sim-2026-11-07.md",
+  "docs/PRD-hosted-pro.md",
   "research_notes",
   "reports",
 ];
 const PRIVATE_LINK =
-  /\[[^\]]*\]\([^)]*(?:ICP\.md|ROADMAP\.md|persona-sim-icp-2026-11-28\.md|brand-surface-audit-plan\.md|research_notes\/|reports\/)/;
+  /\[[^\]]*\]\([^)]*(?:ICP\.md|ROADMAP\.md|persona-sim-icp-2026-11-28\.md|brand-surface-audit-plan\.md|COMPETITORS\.md|lookback-icp-sim-2026-11-07\.md|PRD-hosted-pro\.md|research_notes\/|reports\/)/;
 
 function trackedText(dir, out = []) {
   for (const name of readdirSync(dir, { withFileTypes: true })) {
@@ -44,8 +46,6 @@ function trackedText(dir, out = []) {
 }
 
 describe("later ideas and competitor notes", () => {
-  const competitors = readFileSync(join(ROOT, "docs/COMPETITORS.md"), "utf8");
-
   it("keeps the private growth notes out of this repo", () => {
     for (const rel of REMOVED) assert.equal(existsSync(join(ROOT, rel)), false, rel);
   });
@@ -57,16 +57,16 @@ describe("later ideas and competitor notes", () => {
       if (rel === "MERGE-LOG.md" || rel === "scripts/roadmap.test.mjs") continue;
       const text = readFileSync(path, "utf8");
       if (PRIVATE_LINK.test(text)) hits.push(rel);
-      if (rel.endsWith(".mjs") && /docs\/ICP\.md|docs\/ROADMAP\.md|persona-sim-icp-2026-11-28|brand-surface-audit-plan/.test(text)) {
+      if (
+        rel.endsWith(".mjs") &&
+        /docs\/ICP\.md|docs\/ROADMAP\.md|persona-sim-icp-2026-11-28|brand-surface-audit-plan|docs\/COMPETITORS\.md|lookback-icp-sim-2026-11-07|docs\/PRD-hosted-pro\.md/.test(
+          text,
+        )
+      ) {
         hits.push(rel);
       }
     }
     assert.deepEqual(hits, []);
-  });
-
-  it("says a weekly scan updates the competitor notes", () => {
-    assert.ok(competitors.includes(PROCESS), "COMPETITORS.md");
-    assert.doesNotMatch(competitors, /docs\/ROADMAP\.md|\[ROADMAP\.md\]/);
   });
 
   it("records the real-user count in the strategy", () => {
@@ -107,17 +107,5 @@ describe("later ideas and competitor notes", () => {
     assert.doesNotMatch(wording, /owner decided/i);
     assert.doesNotMatch(wording, /None has the owner's yes|None of it has the owner's yes|needs the owner's yes/i);
     assert.doesNotMatch(wording, /[\u2013\u2014]/);
-  });
-
-  it("records what we learned from Cruxes, and a threat level", () => {
-    assert.match(competitors, /cruxes\.io/);
-    assert.match(competitors, /finds the one question that would change a decision/);
-    assert.match(competitors, /quotes the user's text/);
-    assert.match(competitors, /team and agent harnesses with a decision owner/);
-    assert.match(competitors, /Claude Code, Claude and Google Docs/);
-    assert.match(competitors, /15 free, then \$29 a month/);
-    assert.match(competitors, /What we learned/);
-    assert.match(competitors, /Threat level: medium/);
-    assert.doesNotMatch(competitors, /worse than|inferior|beats Grill|behind Grill/i);
   });
 });

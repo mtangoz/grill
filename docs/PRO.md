@@ -1,6 +1,6 @@
 # Grill Pro accounts
 
-The installed free tool has no account, no sign-in and no server of its own. Grill in your chat (the hosted connector for ChatGPT, claude.ai and others) is live, with open sign-up, and is described in [HOSTED.md](HOSTED.md). The original hosted Pro proposal is [PRD-hosted-pro.md](PRD-hosted-pro.md). Its price recommendation was superseded: Pro is $9 a month or $90 a year (owner decision, 2026-11-07, in [MERGE-LOG.md](../MERGE-LOG.md)). Bring your own key and checks stay free and unlimited on your own credit. This file is about a key Grill manages: a free starter allowance, and the optional paid subscription for when billing is turned on.
+The installed free tool has no account, no sign-in and no server of its own. Grill in your chat (the hosted connector for ChatGPT, claude.ai and others) is live, with open sign-up, and is described in [HOSTED.md](HOSTED.md). Pro is $9 a month or $90 a year (owner decision, 2026-11-07, in [MERGE-LOG.md](../MERGE-LOG.md)). Bring your own key and checks stay free and unlimited on your own credit. This file is about a key Grill manages: a free starter allowance, and the optional paid subscription for when billing is turned on.
 
 ## Why Clerk
 
