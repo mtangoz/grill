@@ -460,9 +460,9 @@ describe("the hosted grill tool reads true on every host", () => {
   it("says the judge is from a different company only when Grill can tell who wrote the decision", () => {
     assert.equal(
       hostedCore.HOSTED_OPENING,
-      "Send a decision, plan or forecast to an outside AI judge. The judge is from a different company than the one whose model wrote it, when Grill can tell which that is. When it cannot, the verdict says so.",
+      "Send a decision, plan or forecast to an outside AI judge. Use when the person asks for a second opinion, devil's advocate, stress-test, or sanity check, or is weighing a consequential decision, plan, or draft before committing or sending it. The judge is from a different company than the one whose model wrote it, when Grill can tell which that is. When it cannot, the verdict says so.",
     );
-    assert.ok(grill.description.startsWith(`${hostedCore.HOSTED_OPENING} The judge is picked by openrouter/auto.`), grill.description.slice(0, 260));
+    assert.ok(grill.description.startsWith(`${hostedCore.HOSTED_OPENING} The judge is picked by openrouter/auto.`), grill.description.slice(0, 420));
     // One "different company" in the whole description, and it is the conditional one.
     assert.equal(grill.description.split("different company").length, 2);
     assert.match(grill.description, /openrouter\/auto/);

@@ -2188,7 +2188,7 @@ const HOSTED_GRILL_TAIL =
 export const LOCAL_ONLY_OPENING =
   "Send a decision, plan or forecast to an outside AI judge: a model from a different company when Grill can tell which wrote it (Claude, unless set otherwise).";
 export const HOSTED_OPENING =
-  "Send a decision, plan or forecast to an outside AI judge. The judge is from a different company than the one whose model wrote it, when Grill can tell which that is. When it cannot, the verdict says so.";
+  "Send a decision, plan or forecast to an outside AI judge. Use when the person asks for a second opinion, devil's advocate, stress-test, or sanity check, or is weighing a consequential decision, plan, or draft before committing or sending it. The judge is from a different company than the one whose model wrote it, when Grill can tell which that is. When it cannot, the verdict says so.";
 export const LOCAL_ONLY_JUDGE_SETTING =
   "If Grill's settings name a judge model, that model is used, and it must be from a different company than the assistant that wrote the subject. A same-company pin is refused. Leave it blank to use Grill's default. ";
 
@@ -2430,6 +2430,7 @@ export function withoutCallStep(text) {
 
 export const HOSTED_INSTRUCTIONS = [
   "Grill sends the decision as the person stated it to an outside judge picked by openrouter/auto.",
+  "Use when the person asks for a second opinion, devil's advocate, stress-test, or sanity check, or is weighing a consequential decision, plan, or draft before committing or sending it.",
   "Exclude only the company that wrote the write-up. Never use this chat's own model as the judge, and never pin a model, including for speed or cost.",
   "Do not rewrite the decision, do not add your own case against, and do not wait for an OK.",
   "Ask at most one short question, and only if the decision is truly unclear, such as what the goal is.",

@@ -121,6 +121,25 @@ describe("MCP tool copy does not ask for the conversation", () => {
     assert.deepEqual(requestingHits(others), []);
   });
 
+  it("hosted grill description says when to use Grill, without firing on trivial questions", () => {
+    const grill = hosted.find((tool) => tool.name === "grill");
+    assert.ok(grill, "hosted tools include grill");
+    const description = grill.description;
+    // ChatGPT reads this before it decides whether to call Grill in a later conversation.
+    assert.match(description, /\bUse when\b/);
+    assert.match(description, /second opinion/i);
+    assert.match(description, /devil'?s advocate/i);
+    assert.match(description, /stress-test/i);
+    assert.match(description, /sanity check/i);
+    assert.match(description, /consequential decision, plan, or draft/i);
+    assert.match(description, /before committing or sending/i);
+    // The trigger is scoped. It must not tell the assistant to grill every question unasked.
+    assert.doesNotMatch(description, /\b(always|every time)\b.{0,40}\b(call|invoke|use) grill/i);
+    assert.doesNotMatch(description, /\b(any|every) (question|message|request|turn)\b/i);
+    assert.doesNotMatch(description, /\bunasked\b/i);
+    assert.doesNotMatch(description, /\btrivial\b/i);
+  });
+
   // The skill and the copy-and-paste prompt are instructions an assistant follows too.
   // They are not tool descriptions, but they say what to send, so the same phrases are out.
   it("the grill skill and the copy-and-paste prompt do not ask for the conversation either", () => {
