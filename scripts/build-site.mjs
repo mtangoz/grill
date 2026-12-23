@@ -10,11 +10,11 @@
  * same file publishes as a Claude artifact unchanged. This wraps it into a full document with the
  * link-preview tags a shared URL needs, and writes _site/index.html, which Vercel serves.
  *
- * A registered page lands in sitemap.xml and llms.txt, and gets a Markdown twin, with no other
- * edit. The build stops when a page does not open with its <title>, or has lost the footer span
- * that carries the live commit. How to add a page: CONTRIBUTING.md, "Add a page".
+ * A registered page lands in sitemap.xml, llms.txt and llms-full.txt, and gets a Markdown twin,
+ * with no other edit. The build stops when a page does not open with its <title>, or has lost
+ * the footer span that carries the live commit. How to add a page: CONTRIBUTING.md, "Add a page".
  *
- *   node scripts/build-site.mjs        # writes _site/index.html, a Markdown twin for every public page, and 404.md
+ *   node scripts/build-site.mjs        # writes _site/index.html, a Markdown twin for every public page, llms.txt, llms-full.txt, and 404.md
  */
 import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -53,6 +53,57 @@ const SOFTWARE_APPLICATION = {
 const jsonLdScript = (data) => {
   const json = JSON.stringify(data, null, 2).replace(/</g, "\\u003c");
   return `<script type="application/ld+json">\n${json}\n</script>`;
+};
+// /check-your-ai/ is a how-to. The steps are the four checks already on the page.
+const CHECK_YOUR_AI_TITLE = "How to get better decisions from AI | Grill";
+const CHECK_YOUR_AI_DESCRIPTION =
+  "How to get a better decision from AI: name the assumption, check numbers and names against the source, say what would make it wrong, and pick one cheap test.";
+const CHECK_YOUR_AI_HOWTO = {
+  "@context": "https://schema.org",
+  "@type": "HowTo",
+  name: CHECK_YOUR_AI_TITLE,
+  url: `${SITE_URL}check-your-ai/`,
+  description: CHECK_YOUR_AI_DESCRIPTION,
+  step: [
+    {
+      "@type": "HowToStep",
+      position: 1,
+      name: "Find the one assumption the whole draft rests on.",
+      text: "Find the one assumption the whole draft rests on. Read the recommendation and name the thing that has to be true for it to work. In a made-up memo about moving support to a cheaper outside firm, that thing is the saving surviving the handover. If it is shaky, the rest of the draft is shaky too.",
+    },
+    {
+      "@type": "HowToStep",
+      position: 2,
+      name: "Check every number and every name against the source.",
+      text: "Check every number and every name against the source. Open the file, the email, or the page the draft used, and find each figure and each name there. If it is not in the source, take it out or mark it as not checked.",
+    },
+    {
+      "@type": "HowToStep",
+      position: 3,
+      name: "Ask what would make the recommendation wrong.",
+      text: "Ask what would make the recommendation wrong. Say it in one plain line. If you can’t say it, you don’t yet know the risk you are passing on. For the made-up memo, the line might be that the saving disappears once the new firm is doing the work.",
+    },
+    {
+      "@type": "HowToStep",
+      position: 4,
+      name: "Pick one cheap test you could run before deciding.",
+      text: "Pick one cheap test you could run before deciding. A cheap test is a small check you can do soon that would change your mind if it failed. For that same made-up memo, it is a short paid pilot on one queue. Do the test, or say why you are sending the draft without it.",
+    },
+  ],
+};
+// /pr-review/ is the GitHub Action. DeveloperApplication is the closer category.
+const PR_REVIEW_TITLE = "Grill pull request review | Grill";
+const PR_REVIEW_DESCRIPTION =
+  "An independent judge that isn't grading its own work posts one advisory comment on risky pull requests. The check stays green and does not block a merge.";
+const PR_REVIEW_APPLICATION = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: PR_REVIEW_TITLE,
+  url: `${SITE_URL}pr-review/`,
+  description: PR_REVIEW_DESCRIPTION,
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Any",
+  sameAs: [GITHUB_URL],
 };
 // The pitchfork mark. Sizes are generated from the owner's logo into site/brand/ and copied to _site/brand/.
 // Google's favicon service, which Claude's connector list uses for a custom connector's icon, only
@@ -476,16 +527,17 @@ function withResults(source) {
   return withRenderedResults(source, results);
 }
 
-function writePage(file, { description, url, outDir, name, blurb }) {
+function writePage(file, { description, url, outDir, name, blurb, jsonLd }) {
   let source = readFileSync(join(ROOT, "site", file), "utf8");
   if (file === "contribute.html") source = withContributorEntries(source);
   if (file === "how-we-test.html") source = withResults(source);
   const title = openingTitle(source, `site/${file}`);
   mkdirSync(join(OUT, outDir), { recursive: true });
   addPublicPage({ url, name, blurb });
+  const titleBlock = jsonLd ? `${title.tag}\n${jsonLdScript(jsonLd)}` : title.tag;
   writeBuilt(
     join(OUT, outDir, "index.html"),
-    doc(headFor({ description, url, title: title.text }), `${title.tag}\n${style}`, source.slice(title.tag.length), `site/${file}`),
+    doc(headFor({ description, url, title: title.text }), `${titleBlock}\n${style}`, source.slice(title.tag.length), `site/${file}`),
   );
 }
 writePage("terms.html", {
@@ -564,6 +616,7 @@ writePage("check-your-ai.html", {
   outDir: "check-your-ai",
   name: "How to get better decisions from AI",
   blurb: "The guide to getting a better decision from AI: four quick checks before you act on an AI draft.",
+  jsonLd: CHECK_YOUR_AI_HOWTO,
 });
 writePage("chatgpt.html", {
   description: "Add the Grill plugin to ChatGPT and get the strongest case against your plan from an independent judge that isn't grading its own work. Then you decide.",
@@ -578,6 +631,7 @@ writePage("pr-review.html", {
   outDir: "pr-review",
   name: "Grill pull request review",
   blurb: "Posts one advisory comment on a risky pull request. It adds no labels, the check stays green, and it does not block a merge.",
+  jsonLd: PR_REVIEW_APPLICATION,
 });
 // The description, the blurb and so the llms.txt line open with the independent judge and the published counts.
 writePage("how-we-test.html", {
@@ -670,22 +724,28 @@ const WHEN_TO_USE = [
   "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use.",
   "Then you decide.",
 ];
+// Shared by llms.txt and llms-full.txt so the two files cannot drift on the opening.
+const LLMS_HEADER = [
+  "# Grill",
+  "",
+  "> Grill your AI before you send it to your boss. An independent judge that isn't grading its own work gives the strongest case against a decision. When Grill can tell which AI wrote the plan, the judge is from a different company.",
+  "",
+  "Anyone can sign up and connect Grill to the AI they use at https://grillyour.ai/mcp.",
+  "",
+  "In Claude, open Customize → Connectors → Add custom connector and paste https://grillyour.ai/mcp. Asking Claude in a chat to connect it does not work.",
+  "",
+  "## When to use Grill",
+  "",
+  ...WHEN_TO_USE.map((line) => `- ${line}`),
+  "",
+  "The guide to getting a better decision from AI is at https://grillyour.ai/check-your-ai/.",
+];
 writeBuilt(
   join(OUT, "llms.txt"),
   [
-    "# Grill",
+    ...LLMS_HEADER,
     "",
-    "> Grill your AI before you send it to your boss. An independent judge that isn't grading its own work gives the strongest case against a decision. When Grill can tell which AI wrote the plan, the judge is from a different company.",
-    "",
-    "Anyone can sign up and connect Grill to the AI they use at https://grillyour.ai/mcp.",
-    "",
-    "In Claude, open Customize → Connectors → Add custom connector and paste https://grillyour.ai/mcp. Asking Claude in a chat to connect it does not work.",
-    "",
-    "## When to use Grill",
-    "",
-    ...WHEN_TO_USE.map((line) => `- ${line}`),
-    "",
-    "The guide to getting a better decision from AI is at https://grillyour.ai/check-your-ai/.",
+    "The full text of the public pages is at https://grillyour.ai/llms-full.txt.",
     "",
     "## Pages",
     "",
@@ -733,6 +793,27 @@ writeBuilt(
     "",
   ].join("\n"),
 );
+// One file with the Markdown twins of the registered public pages. The homepage twin is the
+// summary, then the check-your-ai guide, then the rest. Miss and 404 stay out, even when
+// GRILL_MISS=1 builds /miss/. vercel.json already serves a root .txt as a static file.
+function markdownTwin(page) {
+  const path = page.url === SITE_URL ? join(OUT, "index.md") : join(OUT, page.url.slice(SITE_URL.length), "index.md");
+  const md = builtText.get(path);
+  if (md === undefined) throw new Error(`no Markdown twin for ${page.url}, so llms-full.txt cannot include it`);
+  return md;
+}
+const llmsFullHome = publicPages.find((page) => page.url === SITE_URL);
+const llmsFullGuide = publicPages.find((page) => page.url === `${SITE_URL}check-your-ai/`);
+if (!llmsFullHome || !llmsFullGuide) throw new Error("llms-full.txt needs the homepage and the check-your-ai guide");
+const llmsFullPages = [
+  llmsFullHome,
+  llmsFullGuide,
+  ...publicPages.filter((page) => page !== llmsFullHome && page !== llmsFullGuide && page.url !== `${SITE_URL}miss/`),
+];
+writeBuilt(
+  join(OUT, "llms-full.txt"),
+  `${LLMS_HEADER.join("\n")}\n\n${llmsFullPages.map((page) => `${page.url}\n\n${markdownTwin(page).trim()}`).join("\n\n---\n\n")}\n`,
+);
 writeBuilt(
   join(OUT, "404.md"),
   [
@@ -745,4 +826,4 @@ writeBuilt(
     "",
   ].join("\n"),
 );
-console.log(`built _site/index.html and the terms, contribute, look-back, start, privacy and demo pages, plus about, contact, support, faq, check-your-ai, how-we-test, data-flow, chatgpt and pr-review${process.env.GRILL_MISS === "1" ? " and _site/miss/index.html" : ""}, plus llms.txt`);
+console.log(`built _site/index.html and the terms, contribute, look-back, start, privacy and demo pages, plus about, contact, support, faq, check-your-ai, how-we-test, data-flow, chatgpt and pr-review${process.env.GRILL_MISS === "1" ? " and _site/miss/index.html" : ""}, plus llms.txt and llms-full.txt`);
