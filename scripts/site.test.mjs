@@ -476,6 +476,66 @@ describe("the site build", () => {
     assert.match(withMiss.llms, /https:\/\/grillyour\.ai\/miss\//);
   });
 
+  // /llms-full.txt is the one-request copy of the public Markdown twins. It starts with the
+  // same header as llms.txt, puts the check-your-ai guide first after the homepage, and
+  // leaves out the miss page and the 404. Existing static routing serves a .txt file as
+  // text/plain; charset=utf-8, the same way /llms.txt is served today.
+  it("writes llms-full.txt from the Markdown twins of the public pages", () => {
+    const INTRO =
+      "> Grill your AI before you send it to your boss. An independent judge that isn't grading its own work gives the strongest case against a decision. When Grill can tell which AI wrote the plan, the judge is from a different company.";
+    const GUIDE = "Find the one assumption the whole draft rests on.";
+    const build = (extra = {}) => {
+      execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe", env: { ...process.env, ...extra } });
+      return {
+        full: readFileSync(join(ROOT, "_site/llms-full.txt"), "utf8"),
+        llms: readFileSync(join(ROOT, "_site/llms.txt"), "utf8"),
+        sitemap: readFileSync(join(ROOT, "_site/sitemap.xml"), "utf8"),
+        home: readFileSync(join(ROOT, "_site/index.md"), "utf8"),
+        guide: readFileSync(join(ROOT, "_site/check-your-ai/index.md"), "utf8"),
+      };
+    };
+    const standaloneUrls = (text) => [...text.matchAll(/^https:\/\/grillyour\.ai\/\S*$/gm)].map((match) => match[0]);
+    const check = ({ full, llms, sitemap, home, guide }) => {
+      assert.ok(existsSync(join(ROOT, "_site/llms-full.txt")), "_site/llms-full.txt exists");
+      assert.ok(full.trim().length > 0, "llms-full.txt is empty");
+      assert.ok(full.length > llms.length, "llms-full.txt is not longer than the short llms.txt");
+      assert.match(full, /^# Grill\n/);
+      assert.ok(full.includes(INTRO), "llms-full.txt starts with the same intro as llms.txt");
+      assert.ok(llms.includes("https://grillyour.ai/llms-full.txt"), "llms.txt points at llms-full.txt");
+      assert.ok(full.includes(home.trim()), "llms-full.txt carries the homepage Markdown twin");
+      assert.ok(full.includes(guide.trim()), "llms-full.txt carries the check-your-ai Markdown twin");
+      assert.ok(full.includes(GUIDE), "llms-full.txt contains the check-your-ai guide");
+      assert.ok(full.includes("How to get better decisions from AI"));
+      const urls = standaloneUrls(full);
+      assert.equal(urls[0], "https://grillyour.ai/", "the homepage summary comes first");
+      assert.equal(urls[1], "https://grillyour.ai/check-your-ai/", "the guide is first after the homepage summary");
+      const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+      for (const url of locs) {
+        if (url === "https://grillyour.ai/miss/") continue;
+        assert.ok(urls.includes(url), `llms-full.txt names ${url}`);
+        if (url === "https://grillyour.ai/") continue;
+        const twin = readFileSync(join(ROOT, "_site", new URL(url).pathname.replace(/^\//, ""), "index.md"), "utf8");
+        assert.ok(full.includes(twin.trim()), `llms-full.txt carries the Markdown twin for ${url}`);
+      }
+      assert.ok((full.match(/^---$/gm) ?? []).length >= urls.length - 1, "pages are separated by --- dividers");
+      assert.equal(full.includes("https://grillyour.ai/miss/"), false, "llms-full.txt leaves out the miss page");
+      assert.equal(full.includes("Share a miss, not your decision."), false, "llms-full.txt leaves out miss copy");
+      assert.doesNotMatch(full, /This page doesn[’']t exist/i);
+      assert.equal(full.includes("# This page"), false);
+    };
+    check(build());
+    const withMiss = build({ GRILL_MISS: "1" });
+    check(withMiss);
+    assert.ok(withMiss.sitemap.includes("https://grillyour.ai/miss/"), "the miss build still lists /miss/ in the sitemap");
+    const config = JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8"));
+    const dotted = (config.routes ?? []).filter((route) => {
+      const src = route.src ?? route.source ?? "";
+      return src.includes("[^/]*\\.") || src.includes("[^/]*\\\\.");
+    });
+    assert.ok(dotted.length > 0, "page routes skip a path with a dot, so /llms-full.txt is a static file");
+    assert.equal(JSON.stringify(config).includes("llms-full"), false, "existing static routing serves /llms-full.txt");
+  });
+
   // Search engines read one schema.org block. It restates the homepage and adds no offer,
   // rating, review, price, address, or Organization. alternateName is the names people search.
   // keywords are product terms already visible on the page, so a generic "Grill" can be tied
@@ -508,6 +568,9 @@ describe("the site build", () => {
         if (rel === "index.html") {
           assert.equal(blocks.length, 1, "the homepage has exactly one application/ld+json block");
           parsed = JSON.parse(blocks[0]);
+        } else if (rel === "check-your-ai/index.html" || rel === "pr-review/index.html") {
+          assert.equal(blocks.length, 1, `${rel} has exactly one application/ld+json block`);
+          JSON.parse(blocks[0]);
         } else {
           assert.equal(blocks.length, 0, `${rel} has a JSON-LD block`);
         }
@@ -571,6 +634,56 @@ describe("the site build", () => {
     };
     check(build());
     check(build({ GRILL_MISS: "1" }));
+  });
+
+  it("publishes HowTo JSON-LD on /check-your-ai/ from the page title, URL, description and four checks", () => {
+    execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
+    const html = readFileSync(join(ROOT, "_site/check-your-ai/index.html"), "utf8");
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">\n([\s\S]*?)\n<\/script>/g)];
+    assert.equal(blocks.length, 1, "check-your-ai has exactly one application/ld+json block");
+    const parsed = JSON.parse(blocks[0][1]);
+    assert.equal(parsed["@context"], "https://schema.org");
+    assert.equal(parsed["@type"], "HowTo");
+    assert.equal(parsed.name, "How to get better decisions from AI | Grill");
+    assert.equal(parsed.url, "https://grillyour.ai/check-your-ai/");
+    const meta = html.match(/<meta name="description" content="([^"]*)">/)?.[1];
+    assert.equal(parsed.description, meta);
+    assert.equal(Array.isArray(parsed.step), true);
+    assert.equal(parsed.step.length, 4);
+    const checks = [
+      "Find the one assumption the whole draft rests on.",
+      "Check every number and every name against the source.",
+      "Ask what would make the recommendation wrong.",
+      "Pick one cheap test you could run before deciding.",
+    ];
+    for (const [index, line] of checks.entries()) {
+      assert.equal(parsed.step[index]["@type"], "HowToStep");
+      assert.ok(String(parsed.step[index].text).includes(line), `step ${index + 1} is missing: ${line}`);
+      assert.ok(html.includes(line), `the page still shows: ${line}`);
+    }
+    const raw = blocks[0][1];
+    assert.equal(raw.includes("\u2014") || raw.includes("\u2013"), false, "JSON-LD has an em dash or en dash");
+    assert.doesNotMatch(raw, /offers|aggregateRating|review|price|free check|catches more/i);
+  });
+
+  it("publishes SoftwareApplication JSON-LD on /pr-review/ from the page title, URL and description", () => {
+    execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
+    const html = readFileSync(join(ROOT, "_site/pr-review/index.html"), "utf8");
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">\n([\s\S]*?)\n<\/script>/g)];
+    assert.equal(blocks.length, 1, "pr-review has exactly one application/ld+json block");
+    const parsed = JSON.parse(blocks[0][1]);
+    assert.equal(parsed["@context"], "https://schema.org");
+    assert.equal(parsed["@type"], "SoftwareApplication");
+    assert.equal(parsed.name, "Grill pull request review | Grill");
+    assert.equal(parsed.url, "https://grillyour.ai/pr-review/");
+    const meta = html.match(/<meta name="description" content="([^"]*)">/)?.[1];
+    assert.equal(parsed.description, meta);
+    assert.equal(parsed.applicationCategory, "DeveloperApplication");
+    assert.equal(parsed.operatingSystem, "Any");
+    assert.deepEqual(parsed.sameAs, ["https://github.com/mtangoz/grill"]);
+    const raw = blocks[0][1];
+    assert.equal(raw.includes("\u2014") || raw.includes("\u2013"), false, "JSON-LD has an em dash or en dash");
+    assert.doesNotMatch(raw, /offers|aggregateRating|reviewRating|price|free check/i);
   });
 
   // Agents that fetch /llms.txt need to know when Grill is the right tool. The bullets
@@ -1377,7 +1490,9 @@ describe("the /check-your-ai page", () => {
     assert.match(built, /href="\/start\/"/);
     const source = readFileSync(sourcePath, "utf8");
     assert.doesNotMatch(source, /<script/i);
-    const rest = built.replace(analyticsSnippet(process.env), "");
+    const rest = built
+      .replace(analyticsSnippet(process.env), "")
+      .replace(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi, "");
     assert.equal(rest.match(/<script\b/gi)?.length ?? 0, 0, "/check-your-ai has a script of its own");
     assert.ok(md.includes(H1));
     assert.ok(md.includes(OPENING), "the Markdown twin carries the opening paragraph");
