@@ -488,6 +488,7 @@ const FAMILY_ROWS = {
   "grill:metric:first_grill_ref": "`/start` source",
   "grill:hosted:refmark": "`/start` source",
   "grill:hosted:ref": "`/start` source",
+  "grill:hosted:refpending": "`/start` source",
   "grill:metric:mcp_connect": "Connect attempt and signed-in connect",
   "grill:metric:mcp_signed_in": "Connect attempt and signed-in connect",
   "grill:metric:paid_intent_pricing": "Paid-intent counts",

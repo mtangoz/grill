@@ -52,6 +52,12 @@ export async function handleHome(request, deps = {}) {
     // already done, so send the visitor to plain /, which is the same page from the static files.
     const headers = { Location: "/", "Cache-Control": "no-store" };
     if (cookie) headers["Set-Cookie"] = cookie;
+    try {
+      const { stashBrowserRef } = await import("./_hosted.mjs");
+      await stashBrowserRef(request, deps, cookie);
+    } catch {
+      // The redirect still happens. A missed pending label is not a blocked visit.
+    }
     return new Response(null, { status: 302, headers });
   }
   const headers = {
@@ -61,5 +67,11 @@ export async function handleHome(request, deps = {}) {
     "X-Content-Type-Options": "nosniff",
   };
   if (cookie) headers["Set-Cookie"] = cookie;
+  try {
+    const { stashBrowserRef } = await import("./_hosted.mjs");
+    await stashBrowserRef(request, deps, cookie);
+  } catch {
+    // The page still loads. A missed pending label is not a blocked visit.
+  }
   return new Response(page, { status: 200, headers });
 }

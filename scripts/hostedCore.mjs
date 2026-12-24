@@ -2648,6 +2648,12 @@ export function createMemoryRedis() {
         case "EXPIRE":
           expiry.set(key, Date.now() + Number(args[2]) * 1000);
           return 1;
+        case "TTL": {
+          if (!strings.has(key) && !sets.has(key) && !zsets.has(key) && !lists.has(key) && !hashes.has(key)) return -2;
+          const exp = expiry.get(key);
+          if (!exp) return -1;
+          return Math.max(0, Math.ceil((exp - Date.now()) / 1000));
+        }
         case "SADD": {
           const set = sets.get(key) || new Set();
           set.add(String(args[2]));

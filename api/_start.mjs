@@ -278,5 +278,11 @@ export async function handleStart(request, deps) {
   };
   const cookie = firstTouchCookie(request, deps.env ?? {});
   if (cookie) headers["Set-Cookie"] = cookie;
+  try {
+    const { stashBrowserRef } = await import("./_hosted.mjs");
+    await stashBrowserRef(request, deps, cookie);
+  } catch {
+    // The page still loads. A missed pending label is not a blocked visit.
+  }
   return new Response(renderStartPage(), { status: 200, headers });
 }
