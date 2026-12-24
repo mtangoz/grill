@@ -61,5 +61,11 @@ export async function handleHome(request, deps = {}) {
     "X-Content-Type-Options": "nosniff",
   };
   if (cookie) headers["Set-Cookie"] = cookie;
+  try {
+    const { stashBrowserRef } = await import("./_hosted.mjs");
+    await stashBrowserRef(request, deps);
+  } catch {
+    // The page still loads. A missed pending label is not a blocked visit.
+  }
   return new Response(page, { status: 200, headers });
 }

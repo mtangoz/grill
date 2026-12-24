@@ -544,6 +544,18 @@ function recordKeyRedisKey(userId) {
 function lateRefKey(userId) {
   return `grill:hosted:ref:${userId}`;
 }
+/** Seven days: long enough for a chat sign-in and a later first grill, short enough to stay brief. */
+export const PENDING_REF_TTL_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * A first-touch label held only until a cookieless MCP call can store it on the account.
+ * The key is a hash of the issuer and the sign-in id. The value is the allowlisted label only.
+ */
+function pendingRefKey(env, sub) {
+  const id = String(sub || "").trim();
+  if (!id) return "";
+  const issuer = String(env?.CLERK_ISSUER || "").trim().replace(/\/$/, "");
+  return `grill:hosted:refpending:${createHash("sha256").update(`${issuer}\n${id}`).digest("hex")}`;
+}
 /** The calendar link, by the hash of its secret: which account, and whether titles are on. */
 function calendarFeedKey(hash) {
   return `grill:hosted:calfeed:${hash}`;
@@ -1482,7 +1494,90 @@ async function adoptLateRef(account, ref, refAt, deps) {
   return true;
 }
 
-async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
+/**
+ * Hold a valid grill_ref for this sign-in until a later request with no cookie can use it.
+ * Invalid labels are dropped. The first label wins. A store failure never blocks the page.
+ */
+async function stashPendingRef(sub, cookieHeader, deps) {
+  const label = refFromCookie(cookieHeader);
+  const key = pendingRefKey(deps.env, sub);
+  if (!label || !key) return;
+  try {
+    await redis(deps, ["SET", key, label, "NX", "EX", String(PENDING_REF_TTL_SECONDS)]);
+  } catch {
+    // A missed pending label is not a blocked sign-in.
+  }
+}
+
+/** The pending label, or "" when none is stored or the value is not a valid label. */
+async function peekPendingRef(sub, deps) {
+  const key = pendingRefKey(deps.env, sub);
+  if (!key) return "";
+  try {
+    const raw = await redis(deps, ["GET", key]);
+    const label = normalizeRef(raw);
+    if (raw && !label) await redis(deps, ["DEL", key]);
+    return label;
+  } catch {
+    return "";
+  }
+}
+
+/** Read and delete the pending label. Empty when none is stored or the value is not a valid label. */
+async function takePendingRef(sub, deps) {
+  const label = await peekPendingRef(sub, deps);
+  if (label) await clearPendingRef(sub, deps);
+  return label;
+}
+
+async function clearPendingRef(sub, deps) {
+  const key = pendingRefKey(deps.env, sub);
+  if (!key) return;
+  try {
+    await redis(deps, ["DEL", key]);
+  } catch {
+    // The key still expires on its own.
+  }
+}
+
+/**
+ * When a signed-in browser request still holds grill_ref, keep the label for a later
+ * cookieless MCP call. Used by /start and the homepage, which do not create an account.
+ */
+export async function stashBrowserRef(request, deps = {}) {
+  const env = deps.env ?? {};
+  if (!hostedEnabled(env)) return;
+  try {
+    const who = await identity(request, { ...deps, env }, { audience: false });
+    if (who?.payload?.sub) await stashPendingRef(who.payload.sub, request.headers.get("cookie"), { ...deps, env });
+  } catch {
+    // The page still loads.
+  }
+}
+
+/**
+ * Give an existing account a pending label when it has none. Same once-only late-ref key as a
+ * signed-in page, so a change another request saves meanwhile is kept.
+ */
+async function adoptPendingRef(account, label, deps) {
+  const arrival = normalizeRef(label);
+  if (!arrival || normalizeRef(account.ref)) return false;
+  const won = await redis(deps, ["SET", lateRefKey(account.id), arrival, "NX"]);
+  if (won !== "OK") {
+    const kept = normalizeRef(await redis(deps, ["GET", lateRefKey(account.id)]));
+    if (kept) account.ref = kept;
+    return false;
+  }
+  if (!(await redis(deps, ["GET", acctKey(account.id)]))) {
+    await redis(deps, ["DEL", lateRefKey(account.id)]);
+    return false;
+  }
+  account.ref = arrival;
+  await countRefNow(account, deps);
+  return true;
+}
+
+async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0, sub = "", pending = false) {
   const own = String(email || "").trim().toLowerCase();
   const capEmail = cleanEmail(human) || own;
   let account = await withLateRef(await loadAccount(userId, deps), deps);
@@ -1500,7 +1595,8 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
       spend: [],
       createdAt: new Date().toISOString(),
     };
-    const arrival = normalizeRef(ref);
+    let arrival = normalizeRef(ref);
+    if (!arrival && pending && sub) arrival = await takePendingRef(sub, deps);
     if (arrival) account.ref = arrival;
     await saveAccount(account, deps);
     try {
@@ -1511,9 +1607,20 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0) {
     await countOutsideSignup(account, deps);
   } else if (await adoptLateRef(account, ref, refAt, deps)) {
     // A chat sign-in made this account without the browser's label. Its first signed-in page brought it.
+  } else if (pending && !normalizeRef(account.ref) && !normalizeRef(ref) && sub) {
+    // A signed-in browser visit stored the label; this cookieless call is the first chance to keep it.
+    const held = await peekPendingRef(sub, deps);
+    if (held && (await adoptPendingRef(account, held, deps))) await clearPendingRef(sub, deps);
   } else if (normalizeRef(account.ref) && !refCountSettled(account, deps)) {
     // A count that failed earlier is counted now. The once-marks make this a no-op after.
     await countRefNow(account, deps);
+  }
+  if (sub && normalizeRef(account.ref)) {
+    try {
+      await clearPendingRef(sub, deps);
+    } catch {
+      // The pending key still expires on its own.
+    }
   }
   if (account.email !== own) {
     // Move the email link with the account, so a reassigned old address can't link in.
@@ -3246,6 +3353,7 @@ async function handshakeReturn(request, deps) {
     }
   }
   if (sub) {
+    await stashPendingRef(sub, request.headers.get("cookie"), deps);
     const value = pageCookieValue(sub, deps.env, deps.now);
     if (value) headers.append("Set-Cookie", pageCookieHeader(value));
     const clean = cleanPageUrl(request);
@@ -3445,7 +3553,7 @@ export async function handleMcp(request, deps) {
       if (!gate.email) return rpcResponse(rpcId, toolText("Grill needs a verified email on this account before it can run.", true), request);
       if (!gate.allowed) return rpcResponse(rpcId, toolText(inviteOnlyText(publicOrigin(request)), true), request);
       const personId = await resolvePerson(who.payload.sub, gate.email, deps);
-      const account = await ensureAccount(personId, gate.email, deps, gate.human, refFromCookie(request.headers.get("cookie")));
+      const account = await ensureAccount(personId, gate.email, deps, gate.human, refFromCookie(request.headers.get("cookie")), 0, who.payload.sub, true);
       await countActive(account, deps);
       const name = msg.params?.name;
       const args = msg.params?.arguments ?? {};
@@ -3694,6 +3802,7 @@ async function pageVisitor(request, deps) {
   if (!user) return { missing: true };
   const email = verifiedEmail(user);
   if (!email) return { html: appPage("Verified email needed · Grill", "<h1>Grill needs a verified email on this account.</h1><p>Add one with your sign-in company, then come back.</p><p><a href=\"/\">Back to Grill</a></p>") };
+  await stashPendingRef(who.payload.sub, request.headers.get("cookie"), deps);
   return { user, email, sub: who.payload.sub };
 }
 
@@ -3705,7 +3814,7 @@ async function pageUser(request, deps) {
   if (!gate.allowed) return { html: inviteOnlyPage(request) };
   const personId = await resolvePerson(visitor.sub, gate.email, deps);
   const cookies = request.headers.get("cookie");
-  const account = await ensureAccount(personId, gate.email, deps, gate.human, refFromCookie(cookies), refSetAt(cookies, deps.env));
+  const account = await ensureAccount(personId, gate.email, deps, gate.human, refFromCookie(cookies), refSetAt(cookies, deps.env), visitor.sub);
   return { account, email: gate.email, sub: visitor.sub };
 }
 
@@ -4702,6 +4811,7 @@ async function deleteAccount(account, deps, sub) {
   for (const kind of ["signup", "grill"]) await redis(deps, ["DEL", refOnceKey(account.id, kind)]);
   await redis(deps, ["DEL", recordKeyRedisKey(account.id)]);
   await redis(deps, ["DEL", lateRefKey(account.id)]);
+  await clearPendingRef(sub, deps);
   await deleteFeedbackForAccount((command) => redis(deps, command), account.id);
   await calendarOff(account, deps);
   // A borrowing agent does not hold the cap, so their delete leaves the shared key and its index.
