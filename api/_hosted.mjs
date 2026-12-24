@@ -237,12 +237,11 @@ import {
   signInUrl,
   sourceAppFromClient,
   PICK_UNSURE_TEXT,
-  withCallStep,
+  withYourGrillsFooter,
   isPersonaDetail,
   personaSimLine,
   withPersonaSimLine,
   PERSONA_SIM_PROMPT,
-  withoutCallStep,
   allotGrill,
   allowanceLine,
   autoChargeNote,
@@ -2320,8 +2319,8 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
     text = withPersonaSimLine(text, subject, { thin, env: deps.env });
     await countFunnel(deps, PERSONA_SIM_SHOWN_KEY);
   }
-  // ChatGPT only. The line sits after the run note, outside the verdict and the draft.
-  text = withCallStep(text, sourceApp);
+  // Accounts that already keep records get one footer to Your grills. Off stays quiet.
+  text = withYourGrillsFooter(text, keep ? "keep" : "off");
   creditCache.delete(account.id);
   return {
     text: `${text.trim()}\n`,
@@ -4955,7 +4954,7 @@ function personVerdict(text) {
   if (/^Still grilling \(job /.test(raw)) {
     return "The judge is still working, and this page has nothing to copy yet. Wait a minute, then press the button again with the same decision.";
   }
-  return withoutCallStep(raw).replace(/\n*follow:\s*\S+\s*$/g, "").trim();
+  return raw.replace(/\n*follow:\s*\S+\s*$/g, "").trim();
 }
 
 /** The records note as HTML, with its address as a link. The words are the ones the chat shows. */
