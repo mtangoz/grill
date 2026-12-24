@@ -5,6 +5,7 @@ import { createSign, randomBytes } from "node:crypto";
 import { before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { handleDecisions, handleMcp, resetHostedCaches } from "../api/_hosted.mjs";
+import { handleHome } from "../api/_home.mjs";
 import { handleStart, refCookieValue } from "../api/_start.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
 import { createMemoryRedis } from "./hostedCore.mjs";
@@ -196,6 +197,84 @@ describe("pending grill_ref across browser sign-in and server-to-server tools/ca
     }
   });
 
+  it("stashes the label /start just set when a signed-in visit had no grill_ref yet", async () => {
+    const ctx = world();
+    const done = await finishHandshake(ctx, "");
+    const pageCookie = done.headers.getSetCookie().find((c) => c.startsWith("__Host-grill_page="))?.split(";")[0];
+    assert.ok(pageCookie);
+    const start = await handleStart(
+      new Request("https://grillyour.ai/start/?ref=askgrill", {
+        headers: { cookie: pageCookie, "user-agent": "Mozilla/5.0" },
+      }),
+      ctx,
+    );
+    assert.equal(start.status, 200);
+    assert.match(start.headers.get("set-cookie") || "", /grill_ref=askgrill/);
+    assert.equal(pendingValue(ctx), "askgrill");
+    await mcpCall(ctx, null, "no_such_tool", {});
+    assert.equal(accountRow(ctx).ref, "askgrill");
+    assert.equal(ctx.memory.command(["GET", "grill:metric:signup_ref:askgrill"]), "1");
+  });
+
+  it("stores a valid label from a signed-in homepage visit that still holds grill_ref", async () => {
+    const ctx = world();
+    const done = await finishHandshake(ctx, "");
+    const pageCookie = done.headers.getSetCookie().find((c) => c.startsWith("__Host-grill_page="))?.split(";")[0];
+    const home = await handleHome(
+      new Request("https://grillyour.ai/?ref=askgrill", {
+        headers: { cookie: `${pageCookie}; ${signedRef(ctx)}`, "user-agent": "Mozilla/5.0" },
+      }),
+      { ...ctx, homePage: () => Buffer.from("<html></html>") },
+    );
+    assert.equal(home.status, 200);
+    assert.equal(pendingValue(ctx), "askgrill");
+    await mcpCall(ctx, null, "no_such_tool", {});
+    assert.equal(accountRow(ctx).ref, "askgrill");
+  });
+
+  it("attributes a pending label when the first cookieless call is grill", async () => {
+    const ctx = world();
+    const fake = await startFakeOpenRouter();
+    try {
+      await finishHandshake(ctx, signedRef(ctx));
+      const grilled = await mcpCall(ctx, fake, "grill", {
+        subject: "Decision: hire a contractor\nI'm 60% sure.",
+        keep_records: false,
+        quality_check: false,
+      });
+      assert.equal(grilled.result?.isError, false, grilled.result?.content?.[0]?.text || "");
+      assert.equal(accountRow(ctx).ref, "askgrill");
+      assert.equal(ctx.memory.command(["GET", "grill:metric:signup_ref:askgrill"]), "1");
+      assert.equal(ctx.memory.command(["GET", "grill:metric:first_grill_ref:askgrill"]), "1");
+      assert.equal(pendingValue(ctx), null);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("keeps the pending label when the first account save fails", async () => {
+    const ctx = world();
+    await finishHandshake(ctx, signedRef(ctx));
+    assert.equal(pendingValue(ctx), "askgrill");
+    const plain = ctx.redis;
+    let failed = false;
+    ctx.redis = async (args) => {
+      if (!failed && args[0] === "SET" && String(args[1]).startsWith("grill:hosted:acct:")) {
+        failed = true;
+        throw new Error("store down");
+      }
+      return plain(args);
+    };
+    await mcpCall(ctx, null, "no_such_tool", {}).catch(() => {});
+    ctx.redis = plain;
+    assert.equal(failed, true);
+    assert.equal(accountRow(ctx), null);
+    assert.equal(pendingValue(ctx), "askgrill", "the label stays for the retry");
+    await mcpCall(ctx, null, "no_such_tool", {});
+    assert.equal(accountRow(ctx).ref, "askgrill");
+    assert.equal(ctx.memory.command(["GET", "grill:metric:signup_ref:askgrill"]), "1");
+  });
+
   it("stores a valid label from a signed-in /start visit that still holds grill_ref", async () => {
     const ctx = world();
     const done = await finishHandshake(ctx, "");
@@ -253,6 +332,7 @@ describe("pending grill_ref across browser sign-in and server-to-server tools/ca
         quality_check: false,
       });
       await finishHandshake(ctx, signedRef(ctx, "home"));
+      assert.equal(pendingValue(ctx), "home", "a later signed-in visit may hold a new pending label");
       await mcpCall(ctx, fake, "no_such_tool", {});
       assert.equal(ctx.memory.command(["GET", "grill:metric:signup_ref:askgrill"]), "1");
       assert.equal(ctx.memory.command(["GET", "grill:metric:first_grill_ref:askgrill"]), "1");

@@ -1544,12 +1544,16 @@ async function clearPendingRef(sub, deps) {
  * When a signed-in browser request still holds grill_ref, keep the label for a later
  * cookieless MCP call. Used by /start and the homepage, which do not create an account.
  */
-export async function stashBrowserRef(request, deps = {}) {
+export async function stashBrowserRef(request, deps = {}, setCookie = "") {
   const env = deps.env ?? {};
   if (!hostedEnabled(env)) return;
   try {
     const who = await identity(request, { ...deps, env }, { audience: false });
-    if (who?.payload?.sub) await stashPendingRef(who.payload.sub, request.headers.get("cookie"), { ...deps, env });
+    if (!who?.payload?.sub) return;
+    const held = request.headers.get("cookie") || "";
+    // A first visit can mint grill_ref on this response. The request cookie does not hold it yet.
+    const cookies = refFromCookie(held) ? held : setCookie || held;
+    await stashPendingRef(who.payload.sub, cookies, { ...deps, env });
   } catch {
     // The page still loads.
   }
@@ -1596,7 +1600,8 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0, su
       createdAt: new Date().toISOString(),
     };
     let arrival = normalizeRef(ref);
-    if (!arrival && pending && sub) arrival = await takePendingRef(sub, deps);
+    // Peek, do not delete: a failed save must leave the label for the retry.
+    if (!arrival && pending && sub) arrival = await peekPendingRef(sub, deps);
     if (arrival) account.ref = arrival;
     await saveAccount(account, deps);
     try {
