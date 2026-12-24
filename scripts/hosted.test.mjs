@@ -62,11 +62,9 @@ import {
   MCP_SIGNED_IN_KEY,
   HOSTED_LOOK_BACK_DESCRIPTION,
   HOSTED_LOOK_BACK_RECORDS,
-  CALL_STEP_FALLBACK,
-  CALL_STEP_LINE,
-  CALL_STEP_PICKS,
   CHATGPT_MCP_CLIENT_NAME,
   PICK_UNSURE_TEXT,
+  YOUR_GRILLS_FOOTER,
 } from "./hostedCore.mjs";
 import { RUN_PRIVACY_LINE, countWords } from "./judgeCore.mjs";
 import {
@@ -1649,20 +1647,23 @@ describe("hosted Grill", { concurrency: false }, () => {
     });
   });
 
-  it("tells a ChatGPT client to ask the call after any extra work, and a stated call still saves", async () => {
+  it("leaves the unused ChatGPT choice-capture line out of hosted instructions and verdicts", async () => {
     // ChatGPT's MCP client sends this name (openai-mcp / 1.0.0). The company list already maps it.
     const CHATGPT_NAME = "openai-mcp";
     const CHATGPT_AGENT = "openai-mcp/1.0.0 (ChatGPT)";
+    const PICKS = "Going ahead, changing it, dropping it, or not sure yet.";
+    const hostedCore = readFileSync(join(ROOT, "scripts/hostedCore.mjs"), "utf8");
+    assert.equal(hostedCore.includes("CALL_STEP_LINE"), false);
+    assert.equal(hostedCore.includes("Do not show this line"), false);
+    assert.equal(HOSTED_INSTRUCTIONS.includes("CALL_STEP_LINE"), false);
+    assert.equal(HOSTED_INSTRUCTIONS.includes("Do not show this line"), false);
+    assert.equal(HOSTED_INSTRUCTIONS.includes(PICKS), false);
+    const description = hostedTools().find((tool) => tool.name === "grill").description;
+    assert.equal(description.includes("Do not show this line"), false);
+    assert.equal(description.includes(PICKS), false);
     assert.equal(CHATGPT_MCP_CLIENT_NAME, CHATGPT_NAME);
-    assert.equal(CALL_STEP_FALLBACK, "Say 'more', 'options', or your call.");
-    assert.equal(CALL_STEP_PICKS, "Going ahead, changing it, dropping it, or not sure yet.");
-    assert.equal(CALL_STEP_LINE.includes("?"), false);
-    assert.doesNotMatch(CALL_STEP_LINE, /[\u2013\u2014]/);
-    assert.ok(countWords(CALL_STEP_PICKS) <= 12, CALL_STEP_PICKS);
     assert.deepEqual(sourceAppFromClient({ clientInfo: { name: CHATGPT_NAME, version: "1.0.0" } }), { company: "openai", sourceApp: "chatgpt" });
     assert.deepEqual(sourceAppFromClient({ userAgent: CHATGPT_AGENT }), { company: "openai", sourceApp: "chatgpt" });
-    const ASK = CALL_STEP_PICKS;
-    const FALLBACK = "the fallback is: Say 'more', 'options', or your call.";
     const subject = "Decision: delay the shed repaint until spring.\nI'm 70% sure.";
     const usable = JSON.parse(readFileSync(join(ROOT, "scripts/fixtures/usable-response.json"), "utf8"));
     const fake = await startFakeOpenRouter({
@@ -1672,6 +1673,12 @@ describe("hosted Grill", { concurrency: false }, () => {
         return { text: JSON.stringify({ ...usable, model }) };
       },
     });
+    const withoutCallStep = (text) => {
+      assert.equal(text.includes("Do not show this line"), false, text);
+      assert.equal(text.includes("Do not call grill_decided before they pick"), false, text);
+      assert.equal(text.includes(PICKS), false, text);
+      assert.equal(text.includes("assistant:"), false, text);
+    };
     try {
       const ctx = world();
       const token = signJwt(claims());
@@ -1688,7 +1695,7 @@ describe("hosted Grill", { concurrency: false }, () => {
         headers,
       );
       assert.match(textOf(consent.json), /Yes \/ No/);
-      assert.equal(textOf(consent.json).includes(ASK), false, "the records question is before the verdict");
+      withoutCallStep(textOf(consent.json));
       assert.equal(fake.seen.chat.length, 0);
 
       const grill = (id, extra = {}, clientInfo) => ({
@@ -1704,21 +1711,9 @@ describe("hosted Grill", { concurrency: false }, () => {
       const named = await postMcp(ctx, grill(3, {}, { name: CHATGPT_NAME, version: "1.0.0" }), headers);
       const namedText = textOf(named.json);
       assert.equal(named.json.result.isError, false, namedText);
-      const askAt = namedText.indexOf(ASK);
-      const privacyAt = namedText.indexOf(RUN_PRIVACY_LINE);
       assert.ok(namedText.includes("Say 'more', 'options', or your call."), namedText);
-      assert.ok(privacyAt > namedText.indexOf("Say 'more'"), namedText);
-      assert.ok(askAt > privacyAt, namedText);
-      assert.ok(namedText.includes(CALL_STEP_LINE), namedText);
-      assert.ok(namedText.includes(FALLBACK), namedText);
-      assert.match(namedText, /Do not show this line/);
-      assert.match(namedText, /Do not call grill_decided before they pick/);
-      assert.match(namedText, /Do not ask for a percent and do not add a template/);
-      assert.match(namedText, /pick set to that phrase/);
-      assert.match(namedText, /pick set to not sure yet/);
-      assert.match(namedText, /That saves nothing/);
-      assert.equal(namedText.slice(askAt).includes("?"), false, namedText.slice(askAt));
-      assert.equal(ctx.writes.some((row) => row.join(" ").includes(ASK)), false, "the line is not stored in plaintext");
+      assert.ok(namedText.indexOf(RUN_PRIVACY_LINE) > namedText.indexOf("Say 'more'"), namedText);
+      withoutCallStep(namedText);
 
       const saved = await postMcp(
         ctx,
@@ -1736,7 +1731,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       assert.equal(parsed[0].decided, "delay");
       assert.equal(parsed[0].confidence, "70%");
       assert.equal(parsed[0].source_app, "chatgpt");
-      assert.equal(record.includes(ASK), false, record);
+      withoutCallStep(record);
       const list = await handleDecisions(
         new Request("https://grillyour.ai/decisions?__route=decisions", { headers: { cookie: `__session=${session}` } }),
         ctx,
@@ -1744,7 +1739,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       assert.equal(list.status, 200);
       const listHtml = await list.text();
       assert.match(listHtml, /Your grills/);
-      assert.equal(listHtml.includes(ASK), false, listHtml);
+      withoutCallStep(listHtml);
 
       const oauth = await postMcp(ctx, grill(5), {
         token: signJwt(claims({ redirect_uri: "https://chatgpt.com/backend-api/aip/connectors/mcp/oauth_callback" })),
@@ -1753,7 +1748,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       });
       const oauthText = textOf(oauth.json);
       assert.equal(oauth.json.result.isError, false, oauthText);
-      assert.ok(oauthText.indexOf(RUN_PRIVACY_LINE) < oauthText.indexOf(ASK), oauthText);
+      withoutCallStep(oauthText);
 
       const claude = await postMcp(ctx, grill(6, {}, { name: "claude-ai", version: "1.0.0" }), {
         token: signJwt(claims()),
@@ -1763,7 +1758,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       const claudeText = textOf(claude.json);
       assert.equal(claude.json.result.isError, false, claudeText);
       assert.match(claudeText, /Say 'more', 'options', or your call\./);
-      assert.equal(claudeText.includes(ASK), false, claudeText);
+      withoutCallStep(claudeText);
 
       const backgrounds = [];
       const waiting = await postMcp(ctx, grill(7, {}, { name: CHATGPT_NAME, version: "1.0.0" }), {
@@ -1772,7 +1767,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       });
       const waitingText = textOf(waiting.json);
       assert.match(waitingText, /Still grilling/);
-      assert.equal(waitingText.includes(ASK), false, waitingText);
+      withoutCallStep(waitingText);
       const jobId = waitingText.match(/job (g1\.[0-9a-f]{32}\.[A-Za-z0-9_-]+)/)[1];
       await Promise.all(backgrounds);
       const collected = await postMcp(
@@ -1782,8 +1777,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       );
       const collectedText = textOf(collected.json);
       assert.equal(collected.json.result.isError, false, collectedText);
-      assert.ok(collectedText.indexOf(RUN_PRIVACY_LINE) < collectedText.indexOf(ASK), collectedText);
-      assert.ok(collectedText.includes(FALLBACK), collectedText);
+      withoutCallStep(collectedText);
 
       const page = await handleJudge(
         new Request("https://grillyour.ai/judge", {
@@ -1795,8 +1789,53 @@ describe("hosted Grill", { concurrency: false }, () => {
       );
       const html = await page.text();
       assert.match(html, /id="verdict"/);
-      assert.equal(html.includes(ASK), false, html);
-      assert.equal(html.includes("assistant:"), false, html);
+      withoutCallStep(html);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("adds the Your grills link after the run note only when records are kept", async () => {
+    assert.equal(YOUR_GRILLS_FOOTER, "Your saved grills: https://grillyour.ai/decisions");
+    assert.equal(YOUR_GRILLS_FOOTER.includes("?"), false);
+    assert.doesNotMatch(YOUR_GRILLS_FOOTER, /[\u2013\u2014]/);
+    assert.ok(countWords(YOUR_GRILLS_FOOTER) <= 12, YOUR_GRILLS_FOOTER);
+    const fake = await startFakeOpenRouter();
+    try {
+      const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
+      const depsFor = (fakeRouter) => ({ ...judgeDeps(fakeRouter), waitMs: 20_000, now: Date.parse("2026-10-03T15:00:00Z") });
+      const grill = (keep) => ({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "grill", arguments: { subject: "Decision: delay the shed repaint until spring.", keep_records: keep, quality_check: false } },
+      });
+
+      const keepCtx = world();
+      const kept = await postMcp(keepCtx, grill(true), { token, deps: depsFor(fake) });
+      const keptText = textOf(kept.json);
+      assert.equal(kept.json.result.isError, false, keptText);
+      assert.ok(keptText.includes(YOUR_GRILLS_FOOTER), keptText);
+      assert.ok(keptText.indexOf(YOUR_GRILLS_FOOTER) > keptText.indexOf(RUN_PRIVACY_LINE), keptText);
+      assert.equal(keptText.split(YOUR_GRILLS_FOOTER).length, 2, keptText);
+      assert.equal(YOUR_GRILLS_FOOTER.includes("?"), false);
+
+      const offCtx = world();
+      const off = await postMcp(offCtx, grill(false), { token, deps: depsFor(fake) });
+      const offText = textOf(off.json);
+      assert.equal(off.json.result.isError, false, offText);
+      assert.equal(offText.includes("https://grillyour.ai/decisions"), false, offText);
+      assert.equal(offText.includes(YOUR_GRILLS_FOOTER), false, offText);
+      const follow = offText.match(/follow: (\S+)/)?.[1];
+      assert.ok(follow, offText);
+      const collected = await postMcp(
+        offCtx,
+        { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grill_result", arguments: { job_id: follow } } },
+        { token, deps: { waitMs: 500 } },
+      );
+      const collectedText = textOf(collected.json);
+      assert.equal(collected.json.result.isError, false, collectedText);
+      assert.equal(collectedText.includes("https://grillyour.ai/decisions"), false, collectedText);
     } finally {
       await fake.close();
     }

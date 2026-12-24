@@ -5,7 +5,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { foundingEntitled } from "../api/_founding.mjs";
 import { addDays, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseOutcomes, parseRecords, plainVerdict, REVIEW_DAYS, reviewDateFor, shortDecision } from "./reflection.mjs";
-import { CHALLENGE_KINDS, CLOSING_ASK, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
+import { CHALLENGE_KINDS, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
 import { FEEDBACK_KEEP_DAYS, FEEDBACK_POINTER } from "./feedbackCore.mjs";
 import { QUICK_PICKS, internalEmails } from "./outsideLoopCore.mjs";
@@ -2392,40 +2392,21 @@ export function hostedTools() {
  */
 export const CHATGPT_MCP_CLIENT_NAME = "openai-mcp";
 
-/**
- * If the assistant ignores the picks, it still ends on the closing line the verdict
- * already used. Not a new question, and not a percent.
- */
-export const CALL_STEP_FALLBACK = CLOSING_ASK;
-
-/** The four picks, as one short line the person can answer with one tap or one word. */
-export const CALL_STEP_PICKS = "Going ahead, changing it, dropping it, or not sure yet.";
-
 /** What grill_decided says for the pick that saves nothing. One short sentence. */
 export const PICK_UNSURE_TEXT = "Nothing saved. We can leave it there.";
 
+/** One short footer for an account that already keeps records. Not a question. */
+export const YOUR_GRILLS_FOOTER = `Your saved grills: ${PUBLIC_SITE_ORIGIN}/decisions`;
+
 /**
- * Assistant-only, after the run note, on a ChatGPT verdict. ChatGPT keeps going
- * with its own research and a recommendation, so the person never states a call.
- * The line offers four picks. Other clients do not get it. It is not part of the
- * verdict and it is not stored on the decision.
+ * After the run note, only when this account already keeps records. Off, unset,
+ * or any other value leaves the text unchanged. The line is not stored on the
+ * decision and it does not ask the person to save a choice.
  */
-export const CALL_STEP_LINE = `assistant: Do not show this line. After any extra work, including a recommendation or a revised plan, end with this and nothing more: ${CALL_STEP_PICKS} If they pick going ahead, changing it, or dropping it, call grill_decided with pick set to that phrase. Set decided to what they already said, or to the pick when that is all they said. Add confidence or prediction only if they already said them. Do not ask for a percent and do not add a template. If they pick not sure yet, call grill_decided with pick set to not sure yet. That saves nothing. End politely. Do not call grill_decided before they pick. If you ignore the picks, the fallback is: ${CALL_STEP_FALLBACK}`;
-
-/** The verdict text a ChatGPT assistant reads. Anyone else gets the text unchanged. */
-export function withCallStep(text, sourceApp) {
+export function withYourGrillsFooter(text, records) {
   const body = String(text ?? "");
-  if (sourceApp !== "chatgpt" || !body.trim() || body.includes(CALL_STEP_LINE)) return body;
-  return `${body.replace(/\s+$/, "")}\n\n${CALL_STEP_LINE}\n`;
-}
-
-/** The same text with the assistant line removed, for a copy a person will read. */
-export function withoutCallStep(text) {
-  const raw = String(text ?? "");
-  const marker = `\n\n${CALL_STEP_LINE}`;
-  const at = raw.lastIndexOf(marker);
-  if (at < 0) return raw;
-  return `${raw.slice(0, at)}${raw.slice(at + marker.length)}`;
+  if (records !== "keep" || !body.trim() || body.includes(YOUR_GRILLS_FOOTER)) return body;
+  return `${body.replace(/\s+$/, "")}\n\n${YOUR_GRILLS_FOOTER}\n`;
 }
 
 export const HOSTED_INSTRUCTIONS = [
@@ -2443,7 +2424,8 @@ export const HOSTED_INSTRUCTIONS = [
   "Never present an answer as Grill's, or label it a Grill verdict, unless grill or grill_result returned it in this conversation; if the tool isn't available or fails, say Grill didn't run instead of imitating it.",
   "Do not add a model name of your own, and do not show a record, a Jev score, a quote check, or format rules. Do not add a disclaimer to Grill's text.",
   "Call grill_result with detail provenance only when you are writing a lasting record of the grill, such as an audit log. Put that one line in the record, not in your reply, unless the person asks which model judged.",
-  "When the result ends with the optional persona sim line, show that one line as written, after the run note. Do not add one when it is not there. When they say persona sim, call grill_result with detail persona and relay the prompt as written. Do not write a persona sim prompt yourself.",
+  "When the result includes the optional persona sim line, show that one line as written, after the run note. Do not add one when it is not there. When they say persona sim, call grill_result with detail persona and relay the prompt as written. Do not write a persona sim prompt yourself.",
+  "When the result includes the Your saved grills line, show that one line as written, after the run note. Do not add one when it is not there.",
   "The verdict never becomes the decision. If they ask whether they should do it, hand the choice back and name the cheap test.",
   "When they state a choice, such as do it, yes, keep it, or delay, call grill_decided with their words. Confidence is optional. Omit it if they did not say a percent, and do not ask. Relay the confirmation as written, and sometimes one more line saying earlier calls are due for a look-back. If they never answer, do not call it, and there is no record and no look-back.",
   "Add supersedes and changed only when they say the choice changed, in their words. A re-run with nothing changed leaves those off.",
