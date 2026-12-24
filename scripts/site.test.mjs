@@ -2355,3 +2355,38 @@ describe("where saved grills are", () => {
     assert.match(faq, /off until you opt in/);
   });
 });
+
+// The homepage and the FAQ are the two pages a visitor or a crawler is most
+// likely to land on. /check-your-ai/ and /pr-review/ have to be reachable from
+// both, as quiet footer links, without changing the homepage pitch.
+describe("priority pages are linked from the homepage and the FAQ", () => {
+  const GUIDE = '<a href="/check-your-ai/">Guide</a>';
+  const PR_REVIEW = '<a href="/pr-review/">PR review</a>';
+  const HOLD = '<span>Made at <a href="https://hold.quest">Hold</a></span>';
+  const footer = (html) => html.match(/<div class="footer">[\s\S]*?<\/div>/)?.[0] ?? "";
+
+  it("the built homepage and FAQ link to /check-your-ai/ and /pr-review/", () => {
+    execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
+    for (const rel of ["_site/index.html", "_site/faq/index.html"]) {
+      const html = readFileSync(join(ROOT, rel), "utf8");
+      assert.match(html, /href="\/check-your-ai\/"/, `${rel} links /check-your-ai/`);
+      assert.match(html, /href="\/pr-review\/"/, `${rel} links /pr-review/`);
+      const foot = footer(html);
+      assert.ok(foot.includes(GUIDE), `${rel} footer links the guide`);
+      assert.ok(foot.includes(PR_REVIEW), `${rel} footer links PR review`);
+      assert.ok(foot.includes(HOLD), `${rel} keeps the Hold footer span`);
+    }
+    const home = readFileSync(join(ROOT, "_site/index.html"), "utf8");
+    assert.equal((home.match(/<a class="button"/g) || []).length, 1, "the new footer links stay quiet");
+    assert.match(home, /<h1>Grill your AI before you send it to your boss\.<\/h1>/);
+    assert.match(home, /<a class="button" href="\/start\/\?ref=home"[^>]*>Add Grill to ChatGPT or Claude<\/a>/);
+    assert.match(home, /href="\/pricing"/);
+    assert.match(home, /href="\/demo\/"/);
+    const homeMd = readFileSync(join(ROOT, "_site/index.md"), "utf8");
+    assert.ok(homeMd.includes("https://grillyour.ai/check-your-ai/"), "markdown homepage links the guide");
+    assert.ok(homeMd.includes("https://grillyour.ai/pr-review/"), "markdown homepage links PR review");
+    const faqMd = readFileSync(join(ROOT, "_site/faq/index.md"), "utf8");
+    assert.ok(faqMd.includes("https://grillyour.ai/check-your-ai/"), "markdown FAQ links the guide");
+    assert.ok(faqMd.includes("https://grillyour.ai/pr-review/"), "markdown FAQ links PR review");
+  });
+});

@@ -787,7 +787,7 @@ writeBuilt(
     "",
     "[Where your decision goes →](https://grillyour.ai/data-flow/)",
     "",
-    "[Pricing](https://grillyour.ai/pricing) · [Demo](https://grillyour.ai/demo/)",
+    "[Pricing](https://grillyour.ai/pricing) · [Demo](https://grillyour.ai/demo/) · [Guide](https://grillyour.ai/check-your-ai/) · [PR review](https://grillyour.ai/pr-review/)",
     "",
     "[llms.txt](https://grillyour.ai/llms.txt)",
     "",
