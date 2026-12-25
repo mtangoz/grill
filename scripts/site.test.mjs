@@ -919,7 +919,8 @@ describe("the site build", () => {
 });
 
 // /start asks which AI, then shows that tool's short steps, then one prompt to copy.
-// The only script copies that prompt. It does not read ?ref=.
+// GitHub PR review is the other path: an account key, not a chat paste.
+// The script copies those prompts, and it selects GitHub PR review for ?ref=pr-review.
 describe("the /start page", () => {
   const startPath = join(ROOT, "site/start.html");
   const CLAUDE_LINK = "https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Grill&amp;connectorUrl=https%3A%2F%2Fgrillyour.ai%2Fmcp";
@@ -967,7 +968,14 @@ describe("the /start page", () => {
         assert.doesNotMatch(page, new RegExp(`#pick-${id}:checked ~ \\.for-${other}`));
       }
     }
-    assert.ok(start.indexOf('id="pick-other"') < start.indexOf('id="chatgpt-steps"'), "every chip comes before the panels");
+    assert.match(start, /<input class="tool-pick" type="radio" name="tool" id="pick-github">/);
+    assert.match(start, /<label class="choice" for="pick-github">GitHub PR review<\/label>/);
+    assert.match(page, /#pick-github:checked ~ \.for-github/);
+    assert.doesNotMatch(page, /#pick-github:checked ~ \.for-either/);
+    assert.match(page, /#github-steps:target/);
+    assert.doesNotMatch(page, /#github-steps:target ~ \.for-either/);
+    assert.ok(start.indexOf('id="pick-github"') < start.indexOf('id="chatgpt-steps"'), "every chip comes before the panels");
+    assert.ok(start.indexOf('id="pick-other"') < start.indexOf('id="pick-github"'), "GitHub PR review follows the AI chips");
     const chatgpt = section(start, "chatgpt-steps", "claude-steps");
     assert.match(chatgpt, /Works on chatgpt\.com on a computer \(the phone app can't add connectors yet\)\./);
     assert.match(chatgpt, /id="copy-chatgpt-link"/);
@@ -1024,7 +1032,7 @@ describe("the /start page", () => {
     assert.match(cursor, /In Cursor, a desktop connection and a Cloud Agent connection are separate sign-ins\./);
     assert.doesNotMatch(cursor, /coming soon|verified working/i);
     assert.doesNotMatch(cursor, /eyJjb21tYW5kIjoibnB4|"command":"npx"/);
-    const other = section(start, "other-steps", "try-grill");
+    const other = section(start, "other-steps", "github-steps");
     assert.match(other, /Copilot, DeepSeek, Gemini, Muse, Grok and more\. Copy and paste\. No install, no key\./);
     assert.ok(other.includes(PROMPT_LINK), "the paste prompt");
     assert.match(other, /Paste <a href="https:\/\/github\.com\/mtangoz\/grill\/blob\/main\/prompts\/grill\.md">the Grill prompt<\/a> into the assistant you think with first\./);
@@ -1036,6 +1044,14 @@ describe("the /start page", () => {
     assert.match(other, /To connect Grill in Microsoft 365 Copilot, an admin has to add it first\. Copy and paste works without that\. Consumer Copilot's documented connectors don't include custom servers, so use copy and paste\./);
     assert.doesNotMatch(other, /Copilot into (Claude|ChatGPT|Grok)/);
     assert.doesNotMatch(other, /grillyour\.ai\/mcp|custom connector|Keep Activity|Connected Apps|Add a custom app|Should work|coming soon|Meta AI|RNdHSHmWCRJO40vd|US only|personal Google/i);
+    const githubSteps = section(start, "github-steps", "try-grill");
+    assert.match(start, /class="tool-panel for-github" id="github-steps"/);
+    assert.match(githubSteps, /<a class="button" href="\/account">Sign in and create a key<\/a>/);
+    assert.match(githubSteps, /Sign in on your account page and click <strong>Create a key<\/strong>\./);
+    assert.match(githubSteps, /Save it as the GitHub Actions secret <code>GRILL_KEY<\/code>\./);
+    assert.match(githubSteps, /Add <code>\.github\/workflows\/grill\.yml<\/code> from the <a href="\/pr-review\/">PR review guide<\/a>\./);
+    assert.equal((githubSteps.match(/<li>/g) ?? []).length, 3, "GitHub PR review is three steps");
+    assert.doesNotMatch(githubSteps, /Paste this in a new chat|starter-prompt|try-grill/);
     assert.match(start, /5 free checks for a new account\. No card\./);
     assert.doesNotMatch(start, /free for life|spots left|founding spots/i);
     assert.ok(start.indexOf('id="free-line"') < start.indexOf('id="tool-picker"'), "the free line comes before the tabs");
@@ -1066,7 +1082,12 @@ describe("the /start page", () => {
     assert.match(script, /getElementById\("copy-starter"\)/);
     assert.match(script, /navigator\.clipboard/);
     assert.match(script, /execCommand\("copy"\)/);
-    assert.doesNotMatch(script, /grillTrack|cookie|localStorage|pick-/);
+    assert.doesNotMatch(script, /grillTrack|cookie|localStorage/);
+    assert.match(script, /URLSearchParams/);
+    assert.match(script, /ref=pr-review|get\("ref"\)/);
+    assert.match(script, /pick-github/);
+    assert.match(script, /#pr-review/);
+    assert.match(script, /#github-steps/);
     const log = readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8");
     assert.match(log, /2026-11-07/);
     assert.match(log, /Connect Grill \(2 minutes\)/);
@@ -1084,7 +1105,8 @@ describe("the /start page", () => {
     assert.match(ux, /Grok Bot shows the one line that adds `https:\/\/grillyour\.ai\/mcp`/);
     assert.match(ux, /Cursor and VS Code show the hosted connector at `https:\/\/grillyour\.ai\/mcp`, then the npx setup for your own key/);
     assert.match(ux, /Other AI shows the copy-and-paste steps for Copilot, DeepSeek, Gemini, Muse, Grok and more/);
-    assert.match(ux, /Then one prompt to copy\. Its only script copies that prompt, the server URL, and the ChatGPT tab link, with a clipboard fallback\./);
+    assert.match(ux, /GitHub PR review shows a link to \/account and three setup steps/);
+    assert.match(ux, /Then one prompt to copy, except GitHub PR review, which hides that prompt\. Its script copies that prompt, the server URL, and the ChatGPT tab link, with a clipboard fallback, and selects GitHub PR review when the address has `\?ref=pr-review` or the hash `#pr-review` or `#github-steps`\./);
     assert.match(ux, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
   });
 

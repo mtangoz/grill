@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { normalizeRef } from "../api/_start.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -124,6 +125,79 @@ describe("the /pr-review page", () => {
       assert.equal(new URL(href, "https://grillyour.ai").searchParams.get("ref"), "pr-review", href);
     }
     assert.equal(normalizeRef("pr-review"), "pr-review");
+  });
+
+  it("sends Get a Grill account key to /start, which offers GitHub PR review and an /account key", () => {
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    const page = readFileSync(join(ROOT, "site/page.html"), "utf8");
+    assert.ok(start.includes('<input class="tool-pick" type="radio" name="tool" id="pick-github">'));
+    assert.ok(start.includes('<label class="choice" for="pick-github">GitHub PR review</label>'));
+    const from = start.indexOf('id="github-steps"');
+    const to = start.indexOf('id="try-grill"');
+    assert.ok(from !== -1 && to > from, "github-steps comes before the chat paste panel");
+    const steps = start.slice(from, to);
+    assert.ok(steps.includes('<a class="button" href="/account">Sign in and create a key</a>'));
+    assert.ok(steps.includes("Sign in on your account page and click <strong>Create a key</strong>."));
+    assert.ok(steps.includes("Save it as the GitHub Actions secret <code>GRILL_KEY</code>."));
+    assert.ok(steps.includes('Add <code>.github/workflows/grill.yml</code> from the <a href="/pr-review/">PR review guide</a>.'));
+    assert.match(page, /#pick-github:checked ~ \.for-github/);
+    assert.doesNotMatch(page, /#pick-github:checked ~ \.for-either/);
+    const source = readFileSync(SOURCE, "utf8");
+    assert.ok(source.includes('<a class="button" href="/start/?ref=pr-review">Get a Grill account key</a>'));
+  });
+
+  it("selects GitHub PR review on /start when the address is tagged or hashed for that path", () => {
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    const script = start.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
+    assert.ok(script.includes("URLSearchParams"), "the start script reads the query with URLSearchParams");
+
+    function run(search, hash) {
+      const picks = {
+        "pick-chatgpt": { id: "pick-chatgpt", checked: false },
+        "pick-github": { id: "pick-github", checked: false },
+      };
+      const document = {
+        getElementById(id) {
+          return picks[id] ?? null;
+        },
+        querySelector(selector) {
+          if (selector === "#tool-picker input[type=radio]") return picks["pick-chatgpt"];
+          if (selector === "#pick-github") return picks["pick-github"];
+          return null;
+        },
+        querySelectorAll() {
+          return [];
+        },
+        createElement() {
+          return { setAttribute() {}, style: {}, focus() {}, select() {}, setSelectionRange() {} };
+        },
+        body: { appendChild() {}, removeChild() {} },
+      };
+      runInNewContext(
+        script,
+        { document, location: { search, hash }, navigator: {}, URLSearchParams },
+        { timeout: 1000 },
+      );
+      return picks;
+    }
+
+    const tagged = run("?ref=pr-review", "");
+    assert.equal(tagged["pick-github"].checked, true, "?ref=pr-review selects GitHub PR review");
+    assert.equal(tagged["pick-chatgpt"].checked, false);
+
+    const hashed = run("", "#pr-review");
+    assert.equal(hashed["pick-github"].checked, true, "#pr-review selects GitHub PR review");
+
+    const panel = run("", "#github-steps");
+    assert.equal(panel["pick-github"].checked, true, "#github-steps selects GitHub PR review");
+
+    const plain = run("", "");
+    assert.equal(plain["pick-github"].checked, false, "a plain /start visit does not select GitHub PR review");
+    assert.equal(plain["pick-chatgpt"].checked, false);
+
+    const chatgpt = run("", "#chatgpt-steps");
+    assert.equal(chatgpt["pick-chatgpt"].checked, true, "the ChatGPT hash still selects ChatGPT");
+    assert.equal(chatgpt["pick-github"].checked, false);
   });
 
   it("pastes example.yml and says only what the action does", () => {
