@@ -11,6 +11,7 @@ import {
   CHUNKED_DIFF_ENV,
   DIFF_CHUNK_CAP,
   GRILL_MARKER,
+  GRILL_PART_QUESTION,
   GRILL_QUESTION,
   actionableDegraded,
   alreadyGrilled,
@@ -27,6 +28,7 @@ import {
   reviewOutcome,
   writtenByModel,
 } from "./grillPrCore.mjs";
+import { MAX_QUESTION_CHARS } from "./hostedCore.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SECRET = "sk-or-v1-0123456789abcdef0123456789abcdef";
@@ -111,6 +113,45 @@ describe("chunked diffs", () => {
     assert.equal(planned.texts[0], today.text);
     assert.equal(planned.texts[0].includes("This is part"), false);
     assert.equal(planned.texts[0].includes("The diff is truncated"), false);
+  });
+
+  it("asks about the part, not the whole pull request, only when the diff is split", () => {
+    const files = [{ path: "api/a.mjs", status: "modified" }, { path: "src/b.mjs", status: "modified" }];
+    const diff = gitFile("api/a.mjs", "AAAA", 200) + gitFile("src/b.mjs", "BBBB", 200);
+    const split = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: Math.ceil(diff.length * 0.6) });
+    assert.equal(split.partCount, 2);
+    assert.equal(split.question, GRILL_PART_QUESTION);
+    assert.doesNotMatch(GRILL_PART_QUESTION, /merged as is/);
+    assert.ok(GRILL_PART_QUESTION.length <= MAX_QUESTION_CHARS);
+    split.texts.forEach((text, index) => {
+      assert.ok(text.includes(`This is part ${index + 1} of 2 of the diff.`));
+      assert.match(text, /not shown in this part is not a problem on its own/);
+      assert.match(text, /Rate a real defect in this part as severely/);
+      assert.match(text, /The other parts are reviewed separately\./);
+    });
+
+    const whole = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: diff.length + 1 });
+    assert.equal(whole.partCount, 1);
+    assert.equal(whole.question, GRILL_QUESTION);
+    assert.equal(whole.texts[0].includes("reviewed separately"), false);
+  });
+
+  it("does not claim the rest is reviewed when it is not", () => {
+    const names = ["api/a.mjs", "src/b.mjs", "src/c.mjs"];
+    const files = names.map((path) => ({ path, status: "modified" }));
+    const diff = names.map((path) => gitFile(path, "LINE", 200)).join("");
+    const diffCharBudget = Math.ceil(diff.length * 0.4);
+    const only = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget, maxChunks: 1 });
+    assert.equal(only.partCount, 1);
+    assert.equal(only.unreviewedFiles.length, 2);
+    assert.equal(only.question, GRILL_QUESTION);
+    assert.match(only.texts[0], /This is the only part of the diff sent for review\./);
+    assert.equal(only.texts[0].includes("reviewed separately"), false);
+
+    const dropped = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget, maxChunks: 2 });
+    assert.equal(dropped.partCount, 2);
+    assert.equal(dropped.unreviewedFiles.length, 1);
+    for (const text of dropped.texts) assert.match(text, /any file left out of every part is named to the reader/);
   });
 
   it("splits a large diff on file boundaries, code before docs and tests, and merges the reviews", () => {
@@ -770,7 +811,7 @@ describe("the grill workflow contract", () => {
   it("runs the judge from the base checkout and never executes the pull request", () => {
     assert.match(runner, /application\/vnd\.github\.diff/);
     assert.match(runner, /--question/);
-    assert.match(runner, /GRILL_QUESTION/);
+    assert.equal(runner.match(/planned\.question/g)?.length, 2);
     assert.match(runner, /"--json"/);
     assert.match(runner, /judgePlan/);
     assert.match(runner, /combineChunkReview/);

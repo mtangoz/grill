@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 import { classify, commentPlan, loadConfig } from "./automergeCore.mjs";
 import {
   GRILL_MARKER,
-  GRILL_QUESTION,
   alreadyGrilled,
   DIFF_CHUNK_CAP,
   chunkedDiffEnabled,
@@ -142,13 +141,13 @@ function headMoved(repo, prNumber, sha) {
   return stdout.trim().toLowerCase() !== sha;
 }
 
-function judgeArgs(subjectPath, plan) {
+function judgeArgs(subjectPath, plan, question) {
   return [
     join(ROOT, "scripts/judge.mjs"),
     "--file",
     subjectPath,
     "--question",
-    GRILL_QUESTION,
+    question,
     "--json",
     ...plan.authorArgs,
   ];
@@ -165,8 +164,8 @@ function judgeEnv(plan) {
   return env;
 }
 
-function runJudge(subjectPath, plan) {
-  return spawnSync(process.execPath, judgeArgs(subjectPath, plan), {
+function runJudge(subjectPath, plan, question) {
+  return spawnSync(process.execPath, judgeArgs(subjectPath, plan, question), {
     cwd: ROOT,
     env: judgeEnv(plan),
     encoding: "utf8",
@@ -175,7 +174,7 @@ function runJudge(subjectPath, plan) {
   });
 }
 
-function runJudgeAsync(subjectPath, plan) {
+function runJudgeAsync(subjectPath, plan, question) {
   const cap = 8 * 1024 * 1024;
   return new Promise((resolve) => {
     let settled = false;
@@ -184,7 +183,7 @@ function runJudgeAsync(subjectPath, plan) {
       settled = true;
       resolve(result);
     };
-    const child = spawn(process.execPath, judgeArgs(subjectPath, plan), {
+    const child = spawn(process.execPath, judgeArgs(subjectPath, plan, question), {
       cwd: ROOT,
       env: judgeEnv(plan),
       timeout: 13 * 60 * 1000,
@@ -375,10 +374,10 @@ async function main() {
     });
     const judgeStarted = Date.now();
     if (paths.length === 1) {
-      children = [runJudge(paths[0], plan)];
+      children = [runJudge(paths[0], plan, planned.question)];
     } else {
       console.log(`Reviewing the diff in ${paths.length} parts.`);
-      children = await mapPool(paths, DIFF_CHUNK_CAP, (subjectPath) => runJudgeAsync(subjectPath, plan));
+      children = await mapPool(paths, DIFF_CHUNK_CAP, (subjectPath) => runJudgeAsync(subjectPath, plan, planned.question));
     }
     judgeMs = Date.now() - judgeStarted;
   } finally {

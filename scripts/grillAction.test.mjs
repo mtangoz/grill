@@ -305,6 +305,8 @@ describe("what the runner is allowed to do", () => {
       "--author",
       "openai",
     ]);
+    const partArgv = judgeArgv("/tmp/grill-subject.md", plan, "About this part?");
+    assert.equal(partArgv[partArgv.indexOf("--question") + 1], "About this part?");
     assert.equal(argv.includes("--check"), false);
     assert.equal(plan.judgeModel, "openrouter/auto");
 
@@ -404,6 +406,7 @@ describe("the action folder", () => {
 
     assert.match(runner, /application\/vnd\.github\.diff/);
     assert.match(runner, /planReviewWriteUps/);
+    assert.equal(runner.match(/planned\.question/g)?.length, 4);
     assert.match(runner, /judgePlan/);
     assert.match(runner, /combineChunkReview/);
     assert.match(runner, /chunkedDiffEnabled\(process\.env, \{ defaultOn: true \}\)/);

@@ -8,6 +8,12 @@ import { budgetText, challengeScore, NO_AUTHOR_FAMILY, renderRunDisclosure, stri
 export const GRILL_MARKER = "<!-- grill-ci -->";
 export const GRILL_QUESTION =
   "Should this PR be merged as is? What could break, what's untested, and what's the cheapest check before merging?";
+/**
+ * Asked when the diff is split. One part can't answer whether the whole pull request
+ * should merge, and asking that made "the rest is missing" a serious finding.
+ */
+export const GRILL_PART_QUESTION =
+  "This is one part of a larger PR, and the other parts are reviewed separately. Does anything in this part make the PR unsafe to merge? What in this part could break, which behavior in it looks untested, and what's the cheapest check before merging?";
 export const BODY_CHAR_BUDGET = 8000;
 /** How many judge reads one pull request may use. Each read is about `diffCharBudget` characters of diff. */
 export const DIFF_CHUNK_CAP = 6;
@@ -493,16 +499,25 @@ function pathsIn(groups) {
 
 function partNoteFor(index, total, dropped) {
   if (total < 2 && !dropped) return "";
-  const place = total < 2
-    ? "This is the only part of the diff sent for review."
-    : `This is part ${index + 1} of ${total} of the diff.`;
-  return `${place} Judge this part. The changed-file list above is the whole pull request.`;
+  const list = "Judge this part. The changed-file list above is the whole pull request.";
+  // Nobody else reads the rest here, so the judge is not told that somebody does.
+  if (total < 2) return `This is the only part of the diff sent for review. ${list}`;
+  const others = dropped
+    ? "The other parts are reviewed separately, and any file left out of every part is named to the reader."
+    : "The other parts are reviewed separately.";
+  return [
+    `This is part ${index + 1} of ${total} of the diff. ${list} ${others}`,
+    "That code, a test or test output is not shown in this part is not a problem on its own, so do not raise it as a challenge or lower the verdict for it.",
+    "If a line in this part depends on code you can't see, name that line and the file to check, and rate it by what would break.",
+    "Rate a real defect in this part as severely as you would in a full review.",
+  ].join(" ");
 }
 
 /**
  * One write-up when the diff fits or chunking is off. Otherwise one write-up per
  * part, highest-risk code first, at most `maxChunks` parts. Dropped files are named.
  * A diff that fits is the same text `buildWriteUp` returns on its own.
+ * `question` is what to ask about every write-up in the result.
  */
 export function planReviewWriteUps({
   title = "",
@@ -526,6 +541,7 @@ export function planReviewWriteUps({
       secrets: writeUp.secrets,
       unreviewedFiles: [],
       partCount: 1,
+      question: GRILL_QUESTION,
     };
   };
   if (!chunked || budget <= 0 || strippedDiff.length <= budget) return single();
@@ -578,6 +594,7 @@ export function planReviewWriteUps({
     secrets,
     unreviewedFiles,
     partCount: writeUps.length,
+    question: writeUps.length > 1 ? GRILL_PART_QUESTION : GRILL_QUESTION,
   };
 }
 
