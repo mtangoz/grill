@@ -301,25 +301,37 @@ export async function handleTry(request, deps) {
 
     const dayKey = daySpendKey(day);
     const monthKey = monthSpendKey(month);
-    let reserved = false;
+    let dayReserved = false;
+    let monthReserved = false;
+    const undoHeld = async () => {
+      if (monthReserved) {
+        await redis(deps, ["INCRBY", monthKey, String(-RESERVE_MICROS)]).catch(() => {});
+        monthReserved = false;
+      }
+      if (dayReserved) {
+        await redis(deps, ["INCRBY", dayKey, String(-RESERVE_MICROS)]).catch(() => {});
+        dayReserved = false;
+      }
+    };
     try {
       const daySpend = await incrExpire(deps, dayKey, RESERVE_MICROS, DAY_TTL);
+      dayReserved = true;
       if (daySpend > DAY_CAP_MICROS) {
-        await redis(deps, ["INCRBY", dayKey, String(-RESERVE_MICROS)]);
+        await undoHeld();
         await releaseDay();
         logTry(id, "day-cap");
         return html(200, renderTry({ usedUp: true }));
       }
       const monthSpend = await incrExpire(deps, monthKey, RESERVE_MICROS, CAP_COUNTER_TTL_SECONDS);
+      monthReserved = true;
       if (monthSpend > MONTH_CAP_MICROS) {
-        await undoReserve(deps, dayKey, monthKey);
+        await undoHeld();
         await releaseDay();
         logTry(id, "month-cap");
         return html(200, renderTry({ usedUp: true }));
       }
-      reserved = true;
     } catch {
-      if (reserved) await undoReserve(deps, dayKey, monthKey).catch(() => {});
+      await undoHeld();
       await releaseDay();
       logTry(id, "store");
       return closed();
@@ -329,6 +341,11 @@ export async function handleTry(request, deps) {
     try {
       outcome = await runJudge({ subject: cleaned.text, apiKey: tryKey(deps.env), deps });
     } catch {
+      try {
+        await incrExpire(deps, serviceKey, RESERVE_MICROS, CAP_COUNTER_TTL_SECONDS);
+      } catch {
+        logTry(id, "store-adjust");
+      }
       logTry(id, "judge-error");
       return fail("Grill could not run the judge just now.");
     }

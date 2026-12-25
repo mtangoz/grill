@@ -75,7 +75,7 @@
 
   <h2>Who else is involved</h2>
   <ul class="steps">
-    <li><strong>OpenRouter.</strong> The model router. It gets the masked decision and your question, on a key Grill holds for your account in chat, or on your own key for the installed tool. On every judge request Grill asks it to use only zero-retention endpoints and not to collect the data. Grill also uses it to make and limit the key for your account, named with a random ID, not your email.</li>
+    <li><strong>OpenRouter.</strong> The model router. It gets the masked decision and your question, on a key Grill holds for your account in chat, on your own key for the installed tool, or on Grill's signed-out try key while /try is switched on. On every judge request Grill asks it to use only zero-retention endpoints and not to collect the data. Grill also uses it to make and limit the key for your account, named with a random ID, not your email.</li>
     <li><strong>The judge model's provider.</strong> Whichever company's model the router picks. It sees the masked decision and your question, under that same request.</li>
     <li><strong>TypeSafe.</strong> The quality check. It sees the masked decision, your question, the verdict and the top five challenges, with no zero-retention flag on that request.</li>
     <li><strong>Clerk.</strong> It runs sign-in with an email code or with Google, and keeps your email and the sign-in events. If you use Google, Google shares with Grill your name, email address and profile picture. Grill uses the verified email to identify your account. Chat apps you connect may receive your name and picture. On the /judge link it can get the address with your decision in it.</li>

@@ -110,6 +110,7 @@ describe("the /try page", { concurrency: false }, () => {
       { GRILL_TRY: "off", GRILL_TRY_OPENROUTER_KEY: TRY_KEY },
       { GRILL_TRY: "on", GRILL_TRY_OPENROUTER_KEY: "" },
       { GRILL_TRY: "on", GRILL_TRY_OPENROUTER_KEY: undefined },
+      { GRILL_TRY: "on", GRILL_TRY_OPENROUTER_KEY: "", OPENROUTER_API_KEY: "sk-or-v1-user-key-must-not-be-used-0002" },
     ]) {
       const ctx = world({ env });
       const get = await open(ctx, "/try", { judge });
@@ -164,6 +165,14 @@ describe("the /try page", { concurrency: false }, () => {
     });
     assert.equal(big.res.status, 413);
     assert.equal(big.fake.calls.length, 0);
+
+    const spoofed = await open(ctx, "/try", {
+      method: "POST",
+      body: huge,
+      hdrs: { "content-length": "10" },
+    });
+    assert.equal(spoofed.res.status, 413);
+    assert.equal(spoofed.fake.calls.length, 0);
 
     const secret = await open(ctx, "/try", {
       method: "POST",
@@ -265,6 +274,25 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(Number(await near.memory.command(["GET", serviceKey])), toMicros(20) - SERVICE_BUFFER);
   });
 
+  it("undoes a day reservation if the month counter cannot be written", async () => {
+    const memory = createMemoryRedis();
+    const writes = [];
+    const ctx = world({
+      memory,
+      redis: async (args) => {
+        writes.push(args.map(String));
+        if (args[0] === "INCRBY" && String(args[1]).startsWith("grill:hosted:tryspend:month:")) {
+          throw new Error("month counter failed");
+        }
+        return memory.command(args);
+      },
+    });
+    ctx.writes = writes;
+    const failed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(failed.fake.calls.length, 0);
+    assert.equal(Number(await memory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
+  });
+
   it("fails closed without calling the judge when Redis fails or the pepper is missing", async () => {
     const down = world({
       redis: async () => {
@@ -322,6 +350,12 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(dump.includes(ADDRESS), false, dump);
     const dayHash = hashAddress(ADDRESS);
     assert.ok(dump.includes(dayHash), dump);
+    const expire = (prefix) => ctx.writes.find((args) => args[0] === "EXPIRE" && String(args[1]).startsWith(prefix));
+    assert.equal(expire("grill:hosted:tryburst:")?.[2], String(20 * 60));
+    assert.equal(expire("grill:hosted:tryspend:day:")?.[2], String(2 * 24 * 60 * 60));
+    assert.equal(expire("grill:hosted:tryspend:month:")?.[2], String(40 * 24 * 60 * 60));
+    const dayClaim = ctx.writes.find((args) => args[0] === "SET" && String(args[1]).startsWith("grill:hosted:tryday:"));
+    assert.ok(dayClaim?.includes("EX") && dayClaim.includes(String(2 * 24 * 60 * 60)), String(dayClaim));
     for (const args of ctx.writes) {
       const joined = args.join(" ");
       assert.equal(joined.includes(markerDecision), false);
