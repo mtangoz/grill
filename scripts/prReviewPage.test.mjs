@@ -142,6 +142,8 @@ describe("the /pr-review page", () => {
     assert.ok(steps.includes('Add <code>.github/workflows/grill.yml</code> from the <a href="/pr-review/">PR review guide</a>.'));
     assert.match(page, /#pick-github:checked ~ \.for-github/);
     assert.doesNotMatch(page, /#pick-github:checked ~ \.for-either/);
+    assert.match(page, /#pick-github:checked ~ \.tool-panel\s*\{\s*display:\s*none/);
+    assert.doesNotMatch(page, /#github-steps:target/);
     const source = readFileSync(SOURCE, "utf8");
     assert.ok(source.includes('<a class="button" href="/start/?ref=pr-review">Get a Grill account key</a>'));
   });
@@ -198,6 +200,12 @@ describe("the /pr-review page", () => {
     const chatgpt = run("", "#chatgpt-steps");
     assert.equal(chatgpt["pick-chatgpt"].checked, true, "the ChatGPT hash still selects ChatGPT");
     assert.equal(chatgpt["pick-github"].checked, false);
+
+    const otherRef = run("?ref=home", "");
+    assert.equal(otherRef["pick-github"].checked, false, "another ?ref= does not select GitHub PR review");
+
+    const taggedWithExtra = run("?utm_source=x&ref=pr-review", "");
+    assert.equal(taggedWithExtra["pick-github"].checked, true, "ref=pr-review still selects when other query params are present");
   });
 
   it("pastes example.yml and says only what the action does", () => {

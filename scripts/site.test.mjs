@@ -972,8 +972,11 @@ describe("the /start page", () => {
     assert.match(start, /<label class="choice" for="pick-github">GitHub PR review<\/label>/);
     assert.match(page, /#pick-github:checked ~ \.for-github/);
     assert.doesNotMatch(page, /#pick-github:checked ~ \.for-either/);
-    assert.match(page, /#github-steps:target/);
-    assert.doesNotMatch(page, /#github-steps:target ~ \.for-either/);
+    assert.match(page, /#pick-github:checked ~ \.tool-panel\s*\{\s*display:\s*none/);
+    assert.doesNotMatch(page, /#github-steps:target/);
+    for (const [other] of CHIPS) {
+      assert.doesNotMatch(page, new RegExp(`#pick-github:checked ~ \\.for-${other}`));
+    }
     assert.ok(start.indexOf('id="pick-github"') < start.indexOf('id="chatgpt-steps"'), "every chip comes before the panels");
     assert.ok(start.indexOf('id="pick-other"') < start.indexOf('id="pick-github"'), "GitHub PR review follows the AI chips");
     const chatgpt = section(start, "chatgpt-steps", "claude-steps");
