@@ -3,7 +3,8 @@
  * and any request that is not a GET get the page and are not counted.
  * The ref cookie is first-touch: a valid ?ref= is stored when the browser has none yet.
  * A later ?ref= does not replace it. The waitlist form reads the same cookie.
- * The only script copies the starter prompts, the server URL, and the ChatGPT tab link.
+ * The only script copies the starter prompts, the server URL, and the ChatGPT tab link,
+ * and selects GitHub PR review when the address is tagged or hashed for that path.
  * An unknown or empty ref is not stored. A missing store still shows the page.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -249,7 +250,8 @@ export function renderStartPage() {
  * Show /start. A visit adds one to the view count and, with a valid ?ref=, one to that source's
  * count. A crawler, a link-preview fetch and a request that is not a GET get the same page and
  * add nothing. The cookie is first-touch: the first valid ?ref= is kept, and a later one is not.
- * The only script copies text the person asks to copy.
+ * The only script copies text the person asks to copy, and selects GitHub PR review
+ * when ?ref=pr-review or the hash names that path.
  */
 export async function handleStart(request, deps) {
   const visit = countsAsVisit(request);

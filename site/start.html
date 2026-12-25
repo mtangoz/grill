@@ -19,6 +19,8 @@
     <label class="choice" for="pick-cursor">Cursor / VS Code</label>
     <input class="tool-pick" type="radio" name="tool" id="pick-other">
     <label class="choice" for="pick-other">Other AI</label>
+    <input class="tool-pick" type="radio" name="tool" id="pick-github">
+    <label class="choice" for="pick-github">GitHub PR review</label>
 
     <div class="tool-panel for-chatgpt" id="chatgpt-steps">
       <p class="note">Works on chatgpt.com on a computer (the phone app can't add connectors yet). <button class="button copy" type="button" id="copy-chatgpt-link" data-copy="https://grillyour.ai/start/#chatgpt-steps">Copy link</button></p>
@@ -69,6 +71,15 @@
       <p id="other-example">Grill this: ChatGPT says I should move our launch up two weeks to beat a competitor. Should I tell my boss we can do it?</p>
       <p><button class="button" type="button" id="copy-other-example">Copy</button></p>
       <p class="note">ChatGPT into Claude, Gemini or Grok. Copilot into Gemini, because Copilot can run OpenAI, Anthropic or xAI models. DeepSeek into Claude, ChatGPT, Gemini or Grok. Gemini into Claude, ChatGPT or Grok. Grok into Claude, ChatGPT or Gemini. Muse into Claude, ChatGPT or Gemini.</p>
+    </div>
+
+    <div class="tool-panel for-github" id="github-steps">
+      <p><a class="button" href="/account">Sign in and create a key</a></p>
+      <ol class="steps">
+        <li>Sign in on your account page and click <strong>Create a key</strong>.</li>
+        <li>Save it as the GitHub Actions secret <code>GRILL_KEY</code>.</li>
+        <li>Add <code>.github/workflows/grill.yml</code> from the <a href="/pr-review/">PR review guide</a>.</li>
+      </ol>
     </div>
 
     <div class="tool-panel for-either" id="try-grill">
@@ -135,7 +146,12 @@
     })(nodes[i]);
   }
   var hash = location.hash;
-  if (hash === "#chatgpt" || hash === "#chatgpt-steps") {
+  var ref = "";
+  try { ref = new URLSearchParams(location.search).get("ref") || ""; } catch (err) { ref = ""; }
+  if (ref === "pr-review" || hash === "#pr-review" || hash === "#github-steps") {
+    var github = document.getElementById("pick-github");
+    if (github) github.checked = true;
+  } else if (hash === "#chatgpt" || hash === "#chatgpt-steps") {
     var tool = document.querySelector("#tool-picker input[type=radio]");
     if (tool) tool.checked = true;
   }

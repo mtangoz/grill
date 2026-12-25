@@ -100,6 +100,7 @@
   #pick-grok:checked ~ .for-grok,
   #pick-cursor:checked ~ .for-cursor,
   #pick-other:checked ~ .for-other,
+  #pick-github:checked ~ .for-github,
   #pick-chatgpt:checked ~ .for-either,
   #pick-claude:checked ~ .for-either,
   #pick-grok:checked ~ .for-either,
@@ -107,6 +108,8 @@
   #pick-other:checked ~ .for-either { display: block; }
   #chatgpt-steps:target,
   #chatgpt-steps:target ~ .for-either { display: block; }
+  #pick-github:checked ~ .tool-panel { display: none; }
+  #pick-github:checked ~ .for-github { display: block; }
   #pick-other:checked ~ #try-grill { display: none; }
   button.copy { min-height: 44px; margin: 0 0 0 6px; padding: 8px 14px; vertical-align: middle; }
   button.button { border: 0; cursor: pointer; font-family: var(--sans); }
