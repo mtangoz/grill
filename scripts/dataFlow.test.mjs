@@ -108,6 +108,7 @@ const PAGE_TEXT = [
   "Signing in. If you are not signed in, the address you come back to, with the decision in it, goes to Clerk, the sign-in company. Grill refuses a decision over 4,000 characters and does not pass it on.",
   "The button. The judge runs only when you press the button. From then on it is the same as Grill in chat: the same masking, the same 15-minute copy, and the same records question and draft.",
   "Which company judges. The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. Here it can tell only from the link's from name. With no from name it knows, nobody is ruled out, and the page shows a line above the button that starts \"Independence not verified:\". The verdict carries a line that starts the same way.",
+  "A signed-out /try form sends the decision in the request body. Grill keeps only a keyed hash of the network address, for two days.",
   "Who else is involved",
   "OpenRouter. The model router. It gets the masked decision and your question, on a key Grill holds for your account in chat, or on your own key for the installed tool. On every judge request Grill asks it to use only zero-retention endpoints and not to collect the data. Grill also uses it to make and limit the key for your account, named with a random ID, not your email.",
   "The judge model's provider. Whichever company's model the router picks. It sees the masked decision and your question, under that same request.",

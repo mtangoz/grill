@@ -2025,7 +2025,7 @@ function judgeChildEnv(apiKey, deps) {
   return env;
 }
 
-function startJudge({ subject, question, author, check, apiKey, deps, deepen = false }) {
+export function startJudge({ subject, question, author, check, apiKey, deps, deepen = false }) {
   const dir = deepen ? "" : mkdtempSync(join(tmpdir(), "grill-hosted-"));
   const args = [JUDGE, "--json", "--author", author];
   if (deepen) args.push("--deepen");
@@ -3219,7 +3219,7 @@ function signedPageMatches(page, sub, env, now) {
  * a cross-site browser sends its own Origin, or "null", rather than no header.
  * A cross-site post with a foreign Origin and no valid page value is rejected.
  */
-function originAllowed(request, { sub = "", page = "", env = {}, now } = {}) {
+export function originAllowed(request, { sub = "", page = "", env = {}, now } = {}) {
   const raw = request.headers.get("origin");
   const header = raw == null ? "" : String(raw).trim();
   const fetchSite = String(request.headers.get("sec-fetch-site") || "").trim().toLowerCase();
@@ -5647,7 +5647,7 @@ function firstAddress(header) {
 }
 
 /** Vercel's own forwarded header, then the usual proxy headers. Empty when none of them name an address. */
-function clientAddress(request) {
+export function clientAddress(request) {
   return (
     firstAddress(request.headers.get("x-vercel-forwarded-for")) ||
     firstAddress(request.headers.get("x-forwarded-for")) ||

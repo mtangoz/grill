@@ -24,6 +24,8 @@
     { "source": "/share/:token", "destination": "/api/hosted?__route=share&t=:token" },
     { "source": "/decisions", "destination": "/api/hosted?__route=decisions" },
     { "source": "/judge", "destination": "/api/hosted?__route=judge" },
+    { "source": "/try", "destination": "/api/hosted?__route=try" },
+    { "source": "/try/", "destination": "/api/hosted?__route=try" },
     { "source": "/account", "destination": "/api/hosted?__route=account" },
     { "source": "/redeem", "destination": "/api/hosted?__route=redeem" },
     { "source": "/redeem/", "destination": "/api/hosted?__route=redeem" },
@@ -82,7 +84,7 @@
       "headers": { "Content-Type": "text/markdown; charset=utf-8", "Vary": "Accept" }
     },
     {
-      "src": "^/(?!api(?:/|$)|mcp/?$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account/?$|redeem/?$|judge/?$|welcome/?$|checkout/?$|pricing/?$|pro(?:/|$)|notify(?:/|$)|miss/send/?$)(?![^/]*\\.)([^/]+)/?$",
+      "src": "^/(?!api(?:/|$)|mcp/?$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account/?$|redeem/?$|judge/?$|try/?$|welcome/?$|checkout/?$|pricing/?$|pro(?:/|$)|notify(?:/|$)|miss/send/?$)(?![^/]*\\.)([^/]+)/?$",
       "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }],
       "dest": "/$1/index.md",
       "check": true,
@@ -106,14 +108,14 @@
           "headers": { "Vary": "Accept" }
         },
     {
-      "src": "^/(?!api(?:/|$)|mcp/?$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account/?$|redeem/?$|judge/?$|welcome/?$|checkout/?$|pricing/?$|pro(?:/|$)|notify(?:/|$)|miss/send/?$)(?![^/]*\\.)([^/]+)/?$",
+      "src": "^/(?!api(?:/|$)|mcp/?$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account/?$|redeem/?$|judge/?$|try/?$|welcome/?$|checkout/?$|pricing/?$|pro(?:/|$)|notify(?:/|$)|miss/send/?$)(?![^/]*\\.)([^/]+)/?$",
       "dest": "/$1/index.html",
       "check": true,
       "headers": { "Vary": "Accept" }
     },
     { "handle": "error" },
     {
-      "src": "^/(?!api(?:/|$)|mcp$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account$|redeem/?$|judge$|welcome$|checkout$|pricing$|pro(?:/|$)|notify(?:/|$)|miss/send$).*$",
+      "src": "^/(?!api(?:/|$)|mcp$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account$|redeem/?$|judge$|try/?$|welcome$|checkout$|pricing$|pro(?:/|$)|notify(?:/|$)|miss/send$).*$",
       "has": [{ "type": "header", "key": "accept", "value": ".*text/markdown.*" }],
       "status": 404,
       "dest": "/404.md",
