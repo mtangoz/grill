@@ -234,12 +234,13 @@ describe("site/page.html", () => {
     assert.match(page, /href="\/pricing"/);
     assert.match(page, /href="\/demo\/"/);
     const lede = page.indexOf('class="lede"');
+    const shift = page.indexOf('id="shift"');
     const example = page.indexOf("Example (made up)");
     const button = page.indexOf(">Add Grill to ChatGPT or Claude<");
     const free = page.indexOf("5 free checks for a new account. No card.");
     const privacy = page.indexOf('id="privacy"');
     const where = page.indexOf('href="/data-flow/"');
-    assert.ok(lede !== -1 && lede < example && example < button && button < free && free < privacy && privacy < where);
+    assert.ok(lede !== -1 && lede < shift && shift < example && example < button && button < free && free < privacy && privacy < where);
     assert.equal((page.match(/<a class="button"/g) || []).length, 1, "pricing and demo stay quiet links");
     assert.doesNotMatch(page, /\b\d+\s+minutes?\b|a few clicks/i);
     assert.doesNotMatch(page, /Grill doesn't (see|keep)|Grill does not (see|keep)/i);
@@ -251,6 +252,59 @@ describe("site/page.html", () => {
     assert.match(page, /:root \{[\s\S]*--paper:/);
     assert.match(page, /@media \(prefers-color-scheme: dark\)[\s\S]*:root:not\(\[data-theme="light"\]\)/);
     assert.match(page, /:root\[data-theme="dark"\]/);
+  });
+});
+
+// A short before/after on / and /start. The wording stays inside the claim rules:
+// no unmeasured accuracy phrase, and no timing promise.
+describe("before and after on the homepage and /start", () => {
+  const BEFORE = "Your AI agrees with your plan. A flaw can slip through.";
+  const AFTER = "An independent judge names the case against it, before you send it.";
+  const BLOCK =
+    `<div class="shift" id="shift">\n    <p><strong>Before</strong> ${BEFORE}</p>\n    <p><strong>After</strong> ${AFTER}</p>\n  </div>`;
+  const PRIVACY =
+    "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.";
+  const FREE = "5 free checks for a new account. No card.";
+
+  it("shows the same two lines on / and /start, and keeps the privacy and free-check lines", () => {
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    for (const [name, html] of [["site/page.html", page], ["site/start.html", start]]) {
+      assert.ok(html.includes(BLOCK), `${name} is missing the before and after block`);
+      assert.ok(html.includes(BEFORE) && html.includes(AFTER), `${name} is missing a before or after line`);
+      assert.ok(html.includes(PRIVACY), `${name} privacy wording changed`);
+      assert.ok(html.includes(FREE), `${name} free-check wording changed`);
+      assert.doesNotMatch(html, /blind spot|10 seconds|catches the flaw/i, `${name} uses a banned or unmeasured claim`);
+      assert.doesNotMatch(html, /<(input|select|textarea)[^>]*(quiz|choice-capture)/i);
+    }
+    assert.match(page, /\.shift \{ display: grid; grid-template-columns: 1fr 1fr;/);
+    assert.match(page, /@media \(max-width: 560px\) \{[\s\S]*\.shift \{ grid-template-columns: 1fr;/);
+    const ux = readFileSync(join(ROOT, "docs/UX.md"), "utf8");
+    assert.ok(ux.includes(BEFORE) && ux.includes(AFTER), "docs/UX.md still describes the before and after lines");
+  });
+
+  it("builds those lines onto / and /start, including the markdown twins", async () => {
+    execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
+    const home = readFileSync(join(ROOT, "_site/index.html"), "utf8");
+    const start = readFileSync(join(ROOT, "_site/start/index.html"), "utf8");
+    const homeMd = readFileSync(join(ROOT, "_site/index.md"), "utf8");
+    const startMd = readFileSync(join(ROOT, "_site/start/index.md"), "utf8");
+    for (const [name, text] of [
+      ["_site/index.html", home],
+      ["_site/start/index.html", start],
+      ["_site/index.md", homeMd],
+      ["_site/start/index.md", startMd],
+    ]) {
+      assert.ok(text.includes(BEFORE), `${name} is missing the before line`);
+      assert.ok(text.includes(AFTER), `${name} is missing the after line`);
+      assert.ok(text.includes(FREE), `${name} free-check wording changed`);
+    }
+    assert.ok(home.includes(PRIVACY) && start.includes(PRIVACY), "built pages keep the privacy line");
+    assert.ok(homeMd.includes(PRIVACY), "markdown homepage keeps the privacy line");
+    assert.ok(startMd.includes(PRIVACY), "markdown start page keeps the privacy line");
+    const { renderStartPage } = await import("../api/_start.mjs");
+    const live = renderStartPage();
+    assert.ok(live.includes(BLOCK), "the live /start page is missing the before and after block");
+    assert.ok(live.includes(PRIVACY) && live.includes(FREE), "the live /start page keeps privacy and free-check wording");
   });
 });
 
@@ -1057,6 +1111,7 @@ describe("the /start page", () => {
     assert.doesNotMatch(githubSteps, /Paste this in a new chat|starter-prompt|try-grill/);
     assert.match(start, /5 free checks for a new account\. No card\./);
     assert.doesNotMatch(start, /free for life|spots left|founding spots/i);
+    assert.ok(start.indexOf('id="shift"') < start.indexOf('id="free-line"'), "the before and after lines come before the free line");
     assert.ok(start.indexOf('id="free-line"') < start.indexOf('id="tool-picker"'), "the free line comes before the tabs");
     assert.match(start, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
     assert.ok(start.indexOf('id="starter-prompt"') < start.indexOf('id="tool-call-check"'), "the tool-call line follows the example");
@@ -1999,6 +2054,8 @@ describe("markdown for agents", () => {
     const phrases = [
       "Grill your AI before you send it to your boss.",
       "Get the strongest case against your plan from an independent judge that isn't grading its own work, right in the chat you already use. Then you decide.",
+      "Your AI agrees with your plan. A flaw can slip through.",
+      "An independent judge names the case against it, before you send it.",
       "Example (made up)",
       "Shaky. It assumes the 30% saving survives handover and rework, and nothing in the memo checks that. Cheap test: ask the firm for a two-week paid pilot on one queue and compare cost per resolved ticket.",
       "Add Grill to ChatGPT or Claude",
