@@ -100,7 +100,7 @@ Someone without an invite code can join a waitlist from `/start` or the invite w
 
 ## Founding members
 
-The first 100 people let in are founding members. `/start` and `/redeem` do not advertise founding spots. After a code is used, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life." Checkout tells a founding member "You don't need to pay." `/pricing` states the same check offer for everyone. `/pricing`, `/checkout` and `/redeem` run no script. `/start` says "5 free checks for a new account. No card." before the tabs.
+The first 100 people let in are founding members. `/start` and `/redeem` do not advertise founding spots. After a code is used, and on the account page, someone who already has a number still sees "Founding member #N of 100: Grill is free for you for life." Checkout tells a founding member "You don't need to pay." `/pricing` states the same check offer for everyone. `/pricing`, `/checkout` and `/redeem` run no script. After the heading, `/` and `/start` each show two short lines: Before, Your AI agrees with your plan. A flaw can slip through. After, An independent judge names the case against it, before you send it. `/start` then says "5 free checks for a new account. No card." before the tabs.
 
 ## A judge page, when the assistant cannot connect
 
