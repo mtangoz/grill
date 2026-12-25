@@ -1,0 +1,388 @@
+/**
+ * Signed-out first grill at /try. Off unless GRILL_TRY=on and GRILL_TRY_OPENROUTER_KEY is set.
+ * The decision is read from the form body only, sent to the same judge, and not stored.
+ */
+import { createHmac, randomBytes } from "node:crypto";
+import { esc, page, WELCOME_HEADERS } from "./_pro.mjs";
+import { clientAddress, originAllowed, startJudge } from "./_hosted.mjs";
+import { stripSecrets, renderLayers } from "../scripts/judgeCore.mjs";
+import { accountKeyPepper } from "../scripts/accountKeyCore.mjs";
+import {
+  CAP_COUNTER_TTL_SECONDS,
+  JUDGE_PAGE_UNVERIFIED_LINE,
+  isoDay,
+  isoMonth,
+  monthlyCapUsd,
+  serviceSpendKey,
+  toMicros,
+} from "../scripts/hostedCore.mjs";
+
+const BODY_MAX = 16 * 1024;
+const INPUT_MAX = 2000;
+const BURST_LIMIT = 10;
+const BURST_WINDOW_MS = 10 * 60 * 1000;
+const DAY_TTL = 2 * 24 * 60 * 60;
+const BURST_TTL = 20 * 60;
+const RESERVE_MICROS = toMicros(0.15);
+const DAY_CAP_MICROS = toMicros(0.5);
+const MONTH_CAP_MICROS = toMicros(5);
+const SERVICE_BUFFER_MICROS = toMicros(5);
+const START_HREF = "/start/";
+const HONEYPOT = "website";
+
+function tryEnabled(env) {
+  const key = typeof env?.GRILL_TRY_OPENROUTER_KEY === "string" ? env.GRILL_TRY_OPENROUTER_KEY.trim() : "";
+  return env?.GRILL_TRY === "on" && key.length > 0;
+}
+
+function tryKey(env) {
+  return String(env.GRILL_TRY_OPENROUTER_KEY || "").trim();
+}
+
+function nowOf(deps) {
+  return typeof deps.now === "number" ? deps.now : Date.now();
+}
+
+function requestId() {
+  return randomBytes(4).toString("hex");
+}
+
+function logTry(id, code) {
+  console.error(`[grill-try] ${id} ${code}`);
+}
+
+function notFound() {
+  return new Response("not found", {
+    status: 404,
+    headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+  });
+}
+
+function html(status, body) {
+  return new Response(body, { status, headers: WELCOME_HEADERS });
+}
+
+function text(status, body) {
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+  });
+}
+
+async function redis(deps, args) {
+  if (typeof deps.redis === "function") return deps.redis(args);
+  const url = deps.env.UPSTASH_REDIS_REST_URL;
+  const token = deps.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) throw new Error("store");
+  const res = await deps.fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    redirect: "error",
+  });
+  if (!res.ok) throw new Error("store");
+  const body = await res.json().catch(() => null);
+  if (!body || typeof body !== "object" || !("result" in body)) throw new Error("store");
+  return body.result;
+}
+
+function addressHash(request, env) {
+  const pepper = accountKeyPepper(env);
+  if (!pepper) return "";
+  const address = clientAddress(request) || "unknown";
+  return createHmac("sha256", pepper).update(address).digest("hex");
+}
+
+function dayCountKey(day, hash) {
+  return `grill:hosted:tryday:${day}:${hash}`;
+}
+
+function burstKey(hash, now) {
+  return `grill:hosted:tryburst:${hash}:${Math.floor(now / BURST_WINDOW_MS)}`;
+}
+
+function daySpendKey(day) {
+  return `grill:hosted:tryspend:day:${day}`;
+}
+
+function monthSpendKey(month) {
+  return `grill:hosted:tryspend:month:${month}`;
+}
+
+function renderTry({ decision = "", note = "", verdict = "", usedUp = false } = {}) {
+  const message = note ? `<p>${esc(note)}</p>` : "";
+  const cap = usedUp
+    ? `<p>Today's free tries are used up. <a href="${START_HREF}">Connect Grill to your AI</a></p>`
+    : "";
+  const result = verdict
+    ? `<h2>Verdict</h2>
+    <pre id="verdict" class="config">${esc(verdict)}</pre>
+    <p class="small">${esc(JUDGE_PAGE_UNVERIFIED_LINE)}</p>
+    <p><a class="button" href="${START_HREF}">Connect Grill to your AI</a></p>`
+    : "";
+  return page(
+    "Try Grill · Grill",
+    `<h1>Try one grill</h1>
+    <p>No sign-in is needed. The decision is sent to the judge and not stored. <a href="/privacy/">Privacy</a></p>
+    ${message}${cap}${result}
+    <form method="post" action="/try">
+      <label for="decision">What are you deciding?</label>
+      <textarea id="decision" name="decision">${esc(decision)}</textarea>
+      <p hidden><label for="${HONEYPOT}">Website</label><input id="${HONEYPOT}" name="${HONEYPOT}" type="text" tabindex="-1" autocomplete="off"></p>
+      <p class="row"><button type="submit">Grill this</button></p>
+    </form>`,
+  );
+}
+
+async function readBody(request) {
+  if (request.method === "GET" || request.method === "HEAD") return "";
+  return request.text();
+}
+
+async function incrBy(deps, key, by) {
+  const raw = await redis(deps, by === 1 ? ["INCR", key] : ["INCRBY", key, String(by)]);
+  const next = Number(raw);
+  if (!Number.isFinite(next)) throw new Error("store");
+  return next;
+}
+
+async function incrExpire(deps, key, by, ttl) {
+  const next = await incrBy(deps, key, by);
+  await redis(deps, ["EXPIRE", key, String(ttl)]);
+  return next;
+}
+
+function verdictText(outcome, subject) {
+  const parsed = outcome?.parsed;
+  if (parsed && typeof parsed === "object") {
+    const reason = typeof parsed.verdictReason === "string" ? parsed.verdictReason.trim() : "";
+    const label = typeof parsed.verdict === "string" ? parsed.verdict.trim() : "";
+    if (reason || label) return [label, reason].filter(Boolean).join(". ");
+    const brief = String(renderLayers(parsed, { subject }).brief || "").trim();
+    if (brief) return brief;
+  }
+  return String(outcome?.report || "").trim();
+}
+
+/** Reuse the hosted origin check, and also refuse a POST whose Sec-Fetch-Site is another site. */
+function tryOriginAllowed(request) {
+  const fetchSite = String(request.headers.get("sec-fetch-site") || "")
+    .trim()
+    .toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
+  return originAllowed(request);
+}
+
+function timedOut(outcome) {
+  return /timed out|took too long/i.test(String(outcome?.stderr || ""));
+}
+
+async function runJudge({ subject, apiKey, deps }) {
+  if (typeof deps.judge === "function") {
+    return deps.judge({ subject, apiKey, check: false, author: "none" });
+  }
+  const job = startJudge({ subject, author: "none", check: false, apiKey, deps });
+  return job.promise;
+}
+
+export async function handleTry(request, deps) {
+  const id = requestId();
+  deps = { ...deps, requestId: id };
+  if (!tryEnabled(deps.env)) return notFound();
+  if (request.method !== "GET" && request.method !== "POST" && request.method !== "HEAD") {
+    return text(405, "That request isn't supported.");
+  }
+  if (request.method === "GET" || request.method === "HEAD") {
+    return html(200, renderTry());
+  }
+
+  const fail = (note, status = 200) => html(status, renderTry({ note }));
+  const closed = () => fail("Grill could not run the judge just now.");
+
+  try {
+    const declared = Number(request.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > BODY_MAX) {
+      logTry(id, "too-big");
+      return text(413, "That request is too big. Nothing was sent.");
+    }
+
+    const hash = addressHash(request, deps.env);
+    if (!hash) {
+      logTry(id, "no-pepper");
+      return closed();
+    }
+
+    const now = nowOf(deps);
+    let burst;
+    try {
+      burst = await incrExpire(deps, burstKey(hash, now), 1, BURST_TTL);
+    } catch {
+      logTry(id, "store");
+      return closed();
+    }
+    if (burst > BURST_LIMIT) {
+      logTry(id, "burst");
+      return fail("Too many tries. Wait a few minutes.");
+    }
+
+    if (!tryOriginAllowed(request)) {
+      logTry(id, "origin");
+      return fail("That request isn't supported.");
+    }
+
+    const raw = await readBody(request);
+    if (Buffer.byteLength(raw) > BODY_MAX) {
+      logTry(id, "too-big");
+      return text(413, "That request is too big. Nothing was sent.");
+    }
+
+    const form = new URLSearchParams(raw);
+    if (String(form.get(HONEYPOT) || "").trim()) {
+      logTry(id, "honeypot");
+      return html(200, renderTry());
+    }
+
+    const posted = typeof form.get("decision") === "string" ? form.get("decision") : "";
+    if (!posted.trim()) {
+      logTry(id, "empty");
+      return fail("There's no decision to grill.");
+    }
+    if (posted.length > INPUT_MAX) {
+      logTry(id, "too-long");
+      return fail("That decision is over 2,000 characters. Shorten it, then try again.");
+    }
+    const cleaned = stripSecrets(posted);
+    if (cleaned.secrets.length || cleaned.stripped) {
+      logTry(id, "secret");
+      return fail("This write-up seems to contain a password, key or token, so Grill didn't send it.");
+    }
+
+    const day = isoDay(now);
+    const month = isoMonth(now);
+    const usedKey = dayCountKey(day, hash);
+    let claimed;
+    try {
+      claimed = await redis(deps, ["SET", usedKey, "1", "NX", "EX", String(DAY_TTL)]);
+    } catch {
+      logTry(id, "store");
+      return closed();
+    }
+    if (claimed !== "OK") {
+      logTry(id, "day-used");
+      return fail("This network already used today's try.");
+    }
+
+    const releaseDay = async () => {
+      try {
+        await redis(deps, ["DEL", usedKey]);
+      } catch {
+        // Fail closed already happened, or the store is gone. The day key still expires.
+      }
+    };
+
+    const serviceKey = serviceSpendKey(month);
+    let serviceMicros;
+    try {
+      const rawSpend = await redis(deps, ["GET", serviceKey]);
+      if (rawSpend != null && rawSpend !== "" && !/^-?\d+$/.test(String(rawSpend))) {
+        await releaseDay();
+        logTry(id, "store");
+        return closed();
+      }
+      serviceMicros = Number(rawSpend) || 0;
+    } catch {
+      await releaseDay();
+      logTry(id, "store");
+      return closed();
+    }
+    const capMicros = toMicros(monthlyCapUsd(deps.env));
+    if (capMicros - serviceMicros <= SERVICE_BUFFER_MICROS) {
+      await releaseDay();
+      logTry(id, "service-cap");
+      return html(200, renderTry({ usedUp: true }));
+    }
+
+    const dayKey = daySpendKey(day);
+    const monthKey = monthSpendKey(month);
+    let dayReserved = false;
+    let monthReserved = false;
+    const undoHeld = async () => {
+      if (monthReserved) {
+        await redis(deps, ["INCRBY", monthKey, String(-RESERVE_MICROS)]).catch(() => {});
+        monthReserved = false;
+      }
+      if (dayReserved) {
+        await redis(deps, ["INCRBY", dayKey, String(-RESERVE_MICROS)]).catch(() => {});
+        dayReserved = false;
+      }
+    };
+    try {
+      const daySpend = await incrBy(deps, dayKey, RESERVE_MICROS);
+      dayReserved = true;
+      await redis(deps, ["EXPIRE", dayKey, String(DAY_TTL)]);
+      if (daySpend > DAY_CAP_MICROS) {
+        await undoHeld();
+        await releaseDay();
+        logTry(id, "day-cap");
+        return html(200, renderTry({ usedUp: true }));
+      }
+      const monthSpend = await incrBy(deps, monthKey, RESERVE_MICROS);
+      monthReserved = true;
+      await redis(deps, ["EXPIRE", monthKey, String(CAP_COUNTER_TTL_SECONDS)]);
+      if (monthSpend > MONTH_CAP_MICROS) {
+        await undoHeld();
+        await releaseDay();
+        logTry(id, "month-cap");
+        return html(200, renderTry({ usedUp: true }));
+      }
+    } catch {
+      await undoHeld();
+      await releaseDay();
+      logTry(id, "store");
+      return closed();
+    }
+
+    let outcome;
+    try {
+      outcome = await runJudge({ subject: cleaned.text, apiKey: tryKey(deps.env), deps });
+    } catch {
+      try {
+        await incrExpire(deps, serviceKey, RESERVE_MICROS, CAP_COUNTER_TTL_SECONDS);
+      } catch {
+        logTry(id, "store-adjust");
+      }
+      logTry(id, "judge-error");
+      return fail("Grill could not run the judge just now.");
+    }
+
+    const reported = Number(outcome?.parsed?.costUsd);
+    const hasCost = Number.isFinite(reported) && reported > 0;
+    const failed = !outcome || outcome.code !== 0 || timedOut(outcome) || !verdictText(outcome, cleaned.text);
+    const charged = failed || !hasCost ? RESERVE_MICROS : toMicros(reported);
+    const delta = charged - RESERVE_MICROS;
+    try {
+      if (delta !== 0) {
+        await redis(deps, ["INCRBY", dayKey, String(delta)]);
+        await redis(deps, ["INCRBY", monthKey, String(delta)]);
+      }
+      await incrExpire(deps, serviceKey, charged, CAP_COUNTER_TTL_SECONDS);
+    } catch {
+      logTry(id, "store-adjust");
+    }
+
+    if (timedOut(outcome)) {
+      logTry(id, "timeout");
+      return fail("The judge took too long. Try again with a shorter decision.");
+    }
+    const verdict = verdictText(outcome, cleaned.text);
+    if (!outcome || outcome.code !== 0 || !verdict) {
+      logTry(id, "judge-exit");
+      return fail("The judge didn't send back a verdict.");
+    }
+    logTry(id, "ok");
+    return html(200, renderTry({ decision: posted, verdict }));
+  } catch (error) {
+    logTry(id, "error");
+    return closed();
+  }
+}

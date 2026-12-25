@@ -4,6 +4,7 @@
 // authorization-server metadata at /.well-known/oauth-authorization-server and
 // openid-configuration, including the /mcp path-inserted forms). 404 unless GRILL_HOSTED=on.
 import { handleAccount, handleAuthorizationServer, handleCalendar, handleDecisions, handleFeedback, handleJudge, handleMcp, handleProtectedResource, handleRedeem, handleReview, handleShare, runImpactDigest } from "./_hosted.mjs";
+import { handleTry } from "./_try.mjs";
 import { handleHome } from "./_home.mjs";
 import { handlePricing } from "./_pricing.mjs";
 import { handleStart } from "./_start.mjs";
@@ -22,6 +23,7 @@ const PUBLIC_PATH = {
   share: "/share",
   decisions: "/decisions",
   judge: "/judge",
+  try: "/try",
   prm: "/.well-known/oauth-protected-resource",
   oauth: "/.well-known/oauth-authorization-server",
   oidc: "/.well-known/openid-configuration",
@@ -47,6 +49,7 @@ function pick(request) {
   if (r === "share" || p.startsWith("/share/")) return ["share", handleShare];
   if (r === "decisions" || p === "/decisions") return ["decisions", handleDecisions];
   if (r === "judge" || p === "/judge") return ["judge", handleJudge];
+  if (r === "try" || p === "/try" || p === "/try/") return ["try", handleTry];
   if (r === "prm" || p.startsWith("/.well-known/oauth-protected-resource")) return ["prm", handleProtectedResource];
   if (r === "oauth" || p.startsWith("/.well-known/oauth-authorization-server")) return ["oauth", handleAuthorizationServer];
   if (r === "oidc" || p.startsWith("/.well-known/openid-configuration")) return ["oidc", handleAuthorizationServer];

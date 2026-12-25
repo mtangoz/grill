@@ -1,0 +1,440 @@
+// /try: a signed-out, rate-limited first grill. Off unless GRILL_TRY=on and the try key is set.
+// node --test scripts/tryPage.test.mjs
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { handleTry } from "../api/_try.mjs";
+import { createMemoryRedis, isoDay, isoMonth, serviceSpendKey, toMicros } from "./hostedCore.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const NOW = Date.parse("2026-02-01T15:00:00Z");
+const NEXT_DAY = Date.parse("2026-02-02T00:00:01Z");
+const PEPPER = "try-page-pepper-16";
+const TRY_KEY = "sk-or-v1-try-page-key-never-shown-0001";
+const MGMT_KEY = "sk-or-v1-management-do-not-leak-9999";
+const DECISION = "Keep the maple stand on Pine Street this winter.";
+const VERDICT = "Shaky. The winter plan is not checked.";
+const ADDRESS = "203.0.113.10";
+const DAY_CAP = toMicros(0.5);
+const MONTH_CAP = toMicros(5);
+const RESERVE = toMicros(0.15);
+const SERVICE_BUFFER = toMicros(5);
+
+function hashAddress(address, pepper = PEPPER) {
+  return createHmac("sha256", pepper).update(address).digest("hex");
+}
+
+function world(extra = {}) {
+  const memory = extra.memory || createMemoryRedis();
+  const writes = [];
+  const env = {
+    GRILL_TRY: "on",
+    GRILL_TRY_OPENROUTER_KEY: TRY_KEY,
+    GRILL_ACCOUNT_KEY_PEPPER: PEPPER,
+    OPENROUTER_MANAGEMENT_KEY: MGMT_KEY,
+    UPSTASH_REDIS_REST_URL: "https://redis.example.test",
+    UPSTASH_REDIS_REST_TOKEN: "redis-token",
+    GRILL_MONTHLY_CAP_USD: "20",
+    ...extra.env,
+  };
+  const redis =
+    extra.redis ||
+    (async (args) => {
+      writes.push(args.map(String));
+      return memory.command(args);
+    });
+  return { env, redis, memory, writes, now: extra.now ?? NOW };
+}
+
+function fakeJudge(extra = {}) {
+  const calls = [];
+  const judge = async (args) => {
+    calls.push(args);
+    if (typeof extra.impl === "function") return extra.impl(args, calls);
+    return {
+      code: 0,
+      parsed: {
+        verdict: extra.verdict || "weak",
+        verdictReason: extra.reason || VERDICT,
+        costUsd: extra.costUsd === undefined ? 0.02 : extra.costUsd,
+        challenges: [],
+      },
+      report: extra.report || VERDICT,
+      stderr: extra.stderr || "",
+      ms: 12,
+    };
+  };
+  return { judge, calls };
+}
+
+function headers(extra = {}) {
+  return {
+    origin: "https://grillyour.ai",
+    "sec-fetch-site": "same-origin",
+    "x-forwarded-for": ADDRESS,
+    "content-type": "application/x-www-form-urlencoded",
+    ...extra,
+  };
+}
+
+async function open(ctx, path, { method = "GET", body, hdrs, judge } = {}) {
+  const fake = judge || fakeJudge();
+  const res = await handleTry(new Request(`https://grillyour.ai${path}`, { method, headers: headers(hdrs), body }), {
+    env: ctx.env,
+    redis: ctx.redis,
+    now: ctx.now,
+    judge: fake.judge,
+    fetch: async () => {
+      throw new Error("try page must not fetch");
+    },
+  });
+  return { res, html: await res.text(), fake };
+}
+
+function form(fields) {
+  return new URLSearchParams(fields).toString();
+}
+
+function redisDump(writes) {
+  return writes.map((args) => args.join(" ")).join("\n");
+}
+
+describe("the /try page", { concurrency: false }, () => {
+  it("returns 404 when GRILL_TRY is not on or the try key is missing", async () => {
+    const judge = fakeJudge();
+    for (const env of [
+      { GRILL_TRY: undefined, GRILL_TRY_OPENROUTER_KEY: TRY_KEY },
+      { GRILL_TRY: "off", GRILL_TRY_OPENROUTER_KEY: TRY_KEY },
+      { GRILL_TRY: "on", GRILL_TRY_OPENROUTER_KEY: "" },
+      { GRILL_TRY: "on", GRILL_TRY_OPENROUTER_KEY: undefined },
+      { GRILL_TRY: "on", GRILL_TRY_OPENROUTER_KEY: "", OPENROUTER_API_KEY: "sk-or-v1-user-key-must-not-be-used-0002" },
+    ]) {
+      const ctx = world({ env });
+      const get = await open(ctx, "/try", { judge });
+      const post = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+      assert.equal(get.res.status, 404, JSON.stringify(env));
+      assert.equal(post.res.status, 404, JSON.stringify(env));
+      assert.equal(get.res.headers.get("set-cookie"), null);
+      assert.equal(post.res.headers.get("set-cookie"), null);
+    }
+    assert.equal(judge.calls.length, 0);
+  });
+
+  it("GET renders the form, sets no cookie, loads no analytics, and is not cached or indexed", async () => {
+    const ctx = world();
+    const { res, html, fake } = await open(ctx, "/try");
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(res.headers.get("x-robots-tag"), "noindex");
+    assert.equal(res.headers.get("set-cookie"), null);
+    assert.match(html, /<form method="post" action="\/try">/);
+    assert.match(html, /What are you deciding\?/);
+    assert.match(html, /<textarea[^>]*name="decision"/);
+    assert.match(html, /<input[^>]*name="website"[^>]*>/);
+    assert.match(html, />Grill this</);
+    assert.match(html, /no sign-in/i);
+    assert.match(html, /not stored/i);
+    assert.match(html, /href="\/privacy\/"/);
+    assert.equal(html.includes("<script"), false);
+    assert.doesNotMatch(html, /posthog|va\.track|grillTrack|google-analytics/i);
+    assert.equal(fake.calls.length, 0);
+    assert.equal(ctx.writes.length, 0);
+  });
+
+  it("refuses empty input, over 2,000 characters, a body over 16 KB, and a secret, without calling the judge", async () => {
+    const ctx = world();
+    const empty = await open(ctx, "/try", { method: "POST", body: form({ decision: "   " }) });
+    assert.equal(empty.res.status, 200);
+    assert.match(empty.html, /no decision/i);
+    assert.equal(empty.fake.calls.length, 0);
+
+    const long = await open(ctx, "/try", { method: "POST", body: form({ decision: "Z".repeat(2001) }) });
+    assert.equal(long.res.status, 200);
+    assert.match(long.html, /2,000/);
+    assert.equal(long.fake.calls.length, 0);
+
+    const huge = "decision=" + "a".repeat(16 * 1024);
+    const big = await open(ctx, "/try", {
+      method: "POST",
+      body: huge,
+      hdrs: { "content-length": String(Buffer.byteLength(huge)) },
+    });
+    assert.equal(big.res.status, 413);
+    assert.equal(big.fake.calls.length, 0);
+
+    const spoofed = await open(ctx, "/try", {
+      method: "POST",
+      body: huge,
+      hdrs: { "content-length": "10" },
+    });
+    assert.equal(spoofed.res.status, 413);
+    assert.equal(spoofed.fake.calls.length, 0);
+
+    const secret = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: "Should I paste sk-abcdefghijklmnopqrstuvwxyz1234 into the ticket?" }),
+    });
+    assert.equal(secret.res.status, 200);
+    assert.match(secret.html, /password, key or token/i);
+    assert.equal(secret.fake.calls.length, 0);
+    assert.equal(secret.html.includes("sk-abcdefghijklmnopqrstuvwxyz1234"), false);
+  });
+
+  it("does not call the judge on a cross-site POST or a filled honeypot", async () => {
+    const ctx = world();
+    const cross = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: DECISION }),
+      hdrs: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(cross.fake.calls.length, 0);
+    assert.equal(cross.html.includes(DECISION), false);
+
+    const site = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: DECISION }),
+      hdrs: { origin: "https://grillyour.ai", "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(site.fake.calls.length, 0);
+
+    const honey = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: DECISION, website: "https://spam.example" }),
+    });
+    assert.equal(honey.res.status, 200);
+    assert.match(honey.html, /<textarea[^>]*name="decision"[^>]*>\s*<\/textarea>/);
+    assert.equal(honey.html.includes(DECISION), false);
+    assert.equal(honey.fake.calls.length, 0);
+  });
+
+  it("allows one try per hashed address per UTC day, and another the next UTC day", async () => {
+    const ctx = world();
+    const first = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(first.fake.calls.length, 1);
+    assert.equal(first.fake.calls[0].apiKey, TRY_KEY);
+    assert.equal(first.fake.calls[0].check, false);
+    assert.equal(first.html.includes(VERDICT) || first.html.includes("Shaky"), true);
+
+    const second = await open(ctx, "/try", { method: "POST", body: form({ decision: "Close the maple stand." }) });
+    assert.equal(second.fake.calls.length, 0);
+    assert.match(second.html, /already|today/i);
+
+    const next = world({ memory: ctx.memory, now: NEXT_DAY });
+    const later = await open(next, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(later.fake.calls.length, 1);
+  });
+
+  it("refuses more than 10 POSTs from one address in 10 minutes, counting before validation", async () => {
+    const ctx = world();
+    const judge = fakeJudge();
+    for (let i = 0; i < 10; i += 1) {
+      const refused = await open(ctx, "/try", { method: "POST", body: form({ decision: "" }), judge });
+      assert.equal(refused.res.status, 200);
+    }
+    const blocked = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(judge.calls.length, 0);
+    assert.match(blocked.html, /too many|wait/i);
+  });
+
+  it("stops the judge at the daily and monthly anonymous dollar caps and undoes the reservation", async () => {
+    const dayCtx = world();
+    const dayKey = `grill:hosted:tryspend:day:${isoDay(NOW)}`;
+    await dayCtx.memory.command(["SET", dayKey, String(DAY_CAP - RESERVE + 1)]);
+    const day = await open(dayCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(day.fake.calls.length, 0);
+    assert.match(day.html, /Today's free tries are used up/);
+    assert.match(day.html, /href="\/start\/"/);
+    assert.equal(Number(await dayCtx.memory.command(["GET", dayKey])), DAY_CAP - RESERVE + 1);
+
+    const monthCtx = world();
+    const monthKey = `grill:hosted:tryspend:month:${isoMonth(NOW)}`;
+    await monthCtx.memory.command(["SET", monthKey, String(MONTH_CAP - RESERVE + 1)]);
+    const month = await open(monthCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(month.fake.calls.length, 0);
+    assert.match(month.html, /Today's free tries are used up/);
+    assert.equal(Number(await monthCtx.memory.command(["GET", monthKey])), MONTH_CAP - RESERVE + 1);
+    assert.equal(Number(await monthCtx.memory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
+  });
+
+  it("adds anonymous cost to the service spend counter and stops within $5 of the monthly cap", async () => {
+    const ctx = world();
+    const serviceKey = serviceSpendKey(isoMonth(NOW));
+    const ok = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(ok.fake.calls.length, 1);
+    assert.equal(Number(await ctx.memory.command(["GET", serviceKey])), toMicros(0.02));
+
+    const near = world();
+    await near.memory.command(["SET", serviceKey, String(toMicros(20) - SERVICE_BUFFER)]);
+    const blocked = await open(near, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(blocked.fake.calls.length, 0);
+    assert.equal(Number(await near.memory.command(["GET", serviceKey])), toMicros(20) - SERVICE_BUFFER);
+  });
+
+  it("undoes a day reservation if the month counter cannot be written", async () => {
+    const memory = createMemoryRedis();
+    const writes = [];
+    const ctx = world({
+      memory,
+      redis: async (args) => {
+        writes.push(args.map(String));
+        if (args[0] === "INCRBY" && String(args[1]).startsWith("grill:hosted:tryspend:month:")) {
+          throw new Error("month counter failed");
+        }
+        return memory.command(args);
+      },
+    });
+    ctx.writes = writes;
+    const failed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(failed.fake.calls.length, 0);
+    assert.equal(Number(await memory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
+
+    const expireMemory = createMemoryRedis();
+    const expireCtx = world({
+      memory: expireMemory,
+      redis: async (args) => {
+        if (args[0] === "EXPIRE" && String(args[1]).startsWith("grill:hosted:tryspend:day:")) {
+          throw new Error("expire failed");
+        }
+        return expireMemory.command(args);
+      },
+    });
+    const expireFailed = await open(expireCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(expireFailed.fake.calls.length, 0);
+    assert.equal(Number(await expireMemory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
+  });
+
+  it("charges the service counter when the judge throws after it was called", async () => {
+    const ctx = world();
+    const judge = fakeJudge({
+      impl: async () => {
+        throw new Error("judge failed");
+      },
+    });
+    const failed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(judge.calls.length, 1);
+    assert.match(failed.html, /could not|can't|cannot/i);
+    assert.equal(Number(await ctx.memory.command(["GET", serviceSpendKey(isoMonth(NOW))])), RESERVE);
+  });
+
+  it("fails closed without calling the judge when Redis fails or the pepper is missing", async () => {
+    const down = world({
+      redis: async () => {
+        throw new Error("redis down");
+      },
+    });
+    const failed = await open(down, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(failed.fake.calls.length, 0);
+    assert.match(failed.html, /could not|can't|cannot/i);
+
+    const noPepper = world({ env: { GRILL_ACCOUNT_KEY_PEPPER: "" } });
+    const missing = await open(noPepper, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(missing.fake.calls.length, 0);
+  });
+
+  it("ignores a decision in the query string", async () => {
+    const ctx = world();
+    const marker = "QUERY-STRING-DECISION-MUST-NOT-BE-USED";
+    const get = await open(ctx, `/try?decision=${encodeURIComponent(marker)}&q=${encodeURIComponent(marker)}`);
+    assert.equal(get.html.includes(marker), false);
+    assert.equal(get.fake.calls.length, 0);
+
+    const post = await open(ctx, `/try?decision=${encodeURIComponent(marker)}`, {
+      method: "POST",
+      body: form({ decision: DECISION }),
+    });
+    assert.equal(post.fake.calls.length, 1);
+    assert.equal(post.fake.calls[0].subject.includes(marker), false);
+    assert.equal(post.fake.calls[0].subject.includes(DECISION), true);
+    assert.equal(post.html.includes(marker), false);
+  });
+
+  it("HTML-escapes the verdict", async () => {
+    const ctx = world();
+    const judge = fakeJudge({ reason: `<script>alert("xss")</script> Stay.`, verdict: "weak" });
+    const { html, fake } = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(fake.calls.length, 1);
+    assert.equal(html.includes(`<script>alert("xss")</script>`), false);
+    assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
+    assert.match(html, /Independence not verified/);
+    assert.match(html, /Connect Grill to your AI/);
+    assert.match(html, /href="\/start\/"/);
+  });
+
+  it("never writes the decision or the verdict into Redis", async () => {
+    const ctx = world();
+    const markerDecision = "UNIQUE-TRY-DECISION-TEXT-9f3a";
+    const markerVerdict = "UNIQUE-TRY-VERDICT-TEXT-7c1b";
+    const judge = fakeJudge({ reason: markerVerdict });
+    const { html } = await open(ctx, "/try", { method: "POST", body: form({ decision: markerDecision }), judge });
+    assert.match(html, new RegExp(markerVerdict));
+    const dump = redisDump(ctx.writes);
+    assert.equal(dump.includes(markerDecision), false, dump);
+    assert.equal(dump.includes(markerVerdict), false, dump);
+    assert.equal(dump.includes(ADDRESS), false, dump);
+    const dayHash = hashAddress(ADDRESS);
+    assert.ok(dump.includes(dayHash), dump);
+    const expire = (prefix) => ctx.writes.find((args) => args[0] === "EXPIRE" && String(args[1]).startsWith(prefix));
+    assert.equal(expire("grill:hosted:tryburst:")?.[2], String(20 * 60));
+    assert.equal(expire("grill:hosted:tryspend:day:")?.[2], String(2 * 24 * 60 * 60));
+    assert.equal(expire("grill:hosted:tryspend:month:")?.[2], String(40 * 24 * 60 * 60));
+    const dayClaim = ctx.writes.find((args) => args[0] === "SET" && String(args[1]).startsWith("grill:hosted:tryday:"));
+    assert.ok(dayClaim?.includes("EX") && dayClaim.includes(String(2 * 24 * 60 * 60)), String(dayClaim));
+    for (const args of ctx.writes) {
+      const joined = args.join(" ");
+      assert.equal(joined.includes(markerDecision), false);
+      assert.equal(joined.includes(markerVerdict), false);
+    }
+  });
+
+  it("routes /try through the hosted function, and leaves /judge, /demo/, /start/, and / unchanged", async () => {
+    const config = JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8"));
+    assert.ok(config.rewrites.some((rule) => rule.source === "/try" && rule.destination === "/api/hosted?__route=try"));
+    assert.ok(config.rewrites.some((rule) => rule.source === "/try/" && rule.destination === "/api/hosted?__route=try"));
+    for (const route of config.routes) {
+      if (typeof route.src === "string" && route.src.includes("judge")) assert.match(route.src, /try/);
+    }
+    assert.ok(config.rewrites.some((rule) => rule.source === "/judge" && rule.destination === "/api/hosted?__route=judge"));
+    assert.ok(config.rewrites.some((rule) => rule.source === "/start" && rule.destination === "/api/hosted?__route=start"));
+    assert.equal(config.rewrites.some((rule) => rule.source === "/" || rule.source === "/demo" || rule.source === "/demo/"), false);
+
+    const demo = readFileSync(join(ROOT, "site/demo.html"), "utf8");
+    const home = readFileSync(join(ROOT, "site/page.html"), "utf8");
+    const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
+    assert.match(demo, /See a grill before you set one up/);
+    assert.match(home, /<h1>/);
+    assert.match(start, /Connect Grill|Pick your AI/);
+
+    const hosted = readFileSync(join(ROOT, "api/hosted.js"), "utf8");
+    assert.match(hosted, /__route=try|r === "try"/);
+    assert.match(hosted, /r === "judge"/);
+    assert.match(hosted, /r === "start"/);
+    assert.match(hosted, /r === "home"/);
+
+    const saved = { try: process.env.GRILL_TRY, key: process.env.GRILL_TRY_OPENROUTER_KEY, fetch: globalThis.fetch };
+    delete process.env.GRILL_TRY;
+    delete process.env.GRILL_TRY_OPENROUTER_KEY;
+    try {
+      const { GET, POST } = await import("../api/hosted.js");
+      const offGet = await GET(new Request("https://grillyour.ai/api/hosted?__route=try"));
+      const offPost = await POST(
+        new Request("https://grillyour.ai/api/hosted?__route=try", {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: form({ decision: DECISION }),
+        }),
+      );
+      assert.equal(offGet.status, 404);
+      assert.equal(offPost.status, 404);
+    } finally {
+      if (saved.try === undefined) delete process.env.GRILL_TRY;
+      else process.env.GRILL_TRY = saved.try;
+      if (saved.key === undefined) delete process.env.GRILL_TRY_OPENROUTER_KEY;
+      else process.env.GRILL_TRY_OPENROUTER_KEY = saved.key;
+      globalThis.fetch = saved.fetch;
+    }
+  });
+});
