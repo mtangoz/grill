@@ -24,6 +24,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### Maintainer tools (nothing ships to users)
 
+- A pull request review that is split into parts now asks the judge about each part, not whether the whole pull request should merge. A part is told that code not shown in it is not a problem on its own, and to rate a real defect as severely as in a full review. The reusable `pr-review` action gets this at merge too, unless it is pinned to an older commit. A review in one part is unchanged, and a split review still can't add `grill-solid`.
 - `node scripts/jev-routing-probe.mjs` (needs `OPENROUTER_API_KEY`) tests live whether OpenRouter's decisions endpoint honours the quality check's `provider.only: ["typesafe/zdr"]`. It sends a fictional write-up three times: pinned to an endpoint tag that does not exist, to a provider that does not exist (both must be refused) and to `typesafe/zdr` (must be answered by TypeSafe). The 2026-11-30 live test behind `JEV_ONLY_VERIFIED_ON` ran provider-level controls only; the wrong-tag request is the control it did not run. If that request is served, `JEV_ONLY_VERIFIED_ON` goes back to empty.
 
 ### At merge: the plugin from git and the Docker image (at the next release: npm and the .mcpb)
