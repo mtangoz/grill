@@ -82,7 +82,8 @@ async function redis(deps, args) {
   });
   if (!res.ok) throw new Error("store");
   const body = await res.json().catch(() => null);
-  return body?.result ?? null;
+  if (!body || typeof body !== "object" || !("result" in body)) throw new Error("store");
+  return body.result;
 }
 
 function addressHash(request, env) {
@@ -138,15 +139,17 @@ async function readBody(request) {
   return request.text();
 }
 
-async function incrExpire(deps, key, by, ttl) {
-  const next = Number(await redis(deps, by === 1 ? ["INCR", key] : ["INCRBY", key, String(by)])) || 0;
-  await redis(deps, ["EXPIRE", key, String(ttl)]);
+async function incrBy(deps, key, by) {
+  const raw = await redis(deps, by === 1 ? ["INCR", key] : ["INCRBY", key, String(by)]);
+  const next = Number(raw);
+  if (!Number.isFinite(next)) throw new Error("store");
   return next;
 }
 
-async function undoReserve(deps, dayKey, monthKey) {
-  await redis(deps, ["INCRBY", dayKey, String(-RESERVE_MICROS)]);
-  await redis(deps, ["INCRBY", monthKey, String(-RESERVE_MICROS)]);
+async function incrExpire(deps, key, by, ttl) {
+  const next = await incrBy(deps, key, by);
+  await redis(deps, ["EXPIRE", key, String(ttl)]);
+  return next;
 }
 
 function verdictText(outcome, subject) {
@@ -314,16 +317,18 @@ export async function handleTry(request, deps) {
       }
     };
     try {
-      const daySpend = await incrExpire(deps, dayKey, RESERVE_MICROS, DAY_TTL);
+      const daySpend = await incrBy(deps, dayKey, RESERVE_MICROS);
       dayReserved = true;
+      await redis(deps, ["EXPIRE", dayKey, String(DAY_TTL)]);
       if (daySpend > DAY_CAP_MICROS) {
         await undoHeld();
         await releaseDay();
         logTry(id, "day-cap");
         return html(200, renderTry({ usedUp: true }));
       }
-      const monthSpend = await incrExpire(deps, monthKey, RESERVE_MICROS, CAP_COUNTER_TTL_SECONDS);
+      const monthSpend = await incrBy(deps, monthKey, RESERVE_MICROS);
       monthReserved = true;
+      await redis(deps, ["EXPIRE", monthKey, String(CAP_COUNTER_TTL_SECONDS)]);
       if (monthSpend > MONTH_CAP_MICROS) {
         await undoHeld();
         await releaseDay();

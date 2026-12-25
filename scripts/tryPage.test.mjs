@@ -291,6 +291,33 @@ describe("the /try page", { concurrency: false }, () => {
     const failed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
     assert.equal(failed.fake.calls.length, 0);
     assert.equal(Number(await memory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
+
+    const expireMemory = createMemoryRedis();
+    const expireCtx = world({
+      memory: expireMemory,
+      redis: async (args) => {
+        if (args[0] === "EXPIRE" && String(args[1]).startsWith("grill:hosted:tryspend:day:")) {
+          throw new Error("expire failed");
+        }
+        return expireMemory.command(args);
+      },
+    });
+    const expireFailed = await open(expireCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(expireFailed.fake.calls.length, 0);
+    assert.equal(Number(await expireMemory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
+  });
+
+  it("charges the service counter when the judge throws after it was called", async () => {
+    const ctx = world();
+    const judge = fakeJudge({
+      impl: async () => {
+        throw new Error("judge failed");
+      },
+    });
+    const failed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(judge.calls.length, 1);
+    assert.match(failed.html, /could not|can't|cannot/i);
+    assert.equal(Number(await ctx.memory.command(["GET", serviceSpendKey(isoMonth(NOW))])), RESERVE);
   });
 
   it("fails closed without calling the judge when Redis fails or the pepper is missing", async () => {
