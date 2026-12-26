@@ -30,6 +30,58 @@ const MONTH_CAP_MICROS = toMicros(5);
 const SERVICE_BUFFER_MICROS = toMicros(5);
 const START_HREF = "/start/?ref=try";
 const HONEYPOT = "website";
+const PLACEHOLDER = "One or two sentences is enough.";
+const TIMING_HINT = "Takes about 15 to 20 seconds.";
+const LOADING_LINE = "Grilling with an independent judge (about 15 to 20 seconds)...";
+const EXAMPLE_NOTE = "Example only. Not a live grill. Nothing was sent to a judge.";
+const EXAMPLE_CTA = "Add Grill to ChatGPT or Claude";
+
+/** Cached sample verdicts. Opening one stays on this page and never calls the judge. */
+const TRY_EXAMPLES = Object.freeze([
+  {
+    title: "Outsource support to save 30%",
+    decision: "Outsource customer support to a cheaper outside firm to save 30%.",
+    verdict:
+      "Shaky. It assumes the 30% saving survives handover, rework, and lost customers, and nothing checks that. Cheap test: run a two-week paid pilot on one queue and compare cost per resolved ticket.",
+  },
+  {
+    title: "Hire a head of sales now",
+    decision: "Hire a head of sales now, before next quarter starts.",
+    verdict:
+      "Shaky. It assumes a sales lead is the missing piece, not the offer or the pipeline, and nothing checks that. Cheap test: list the last ten lost deals and mark whether a sales hire would have changed the outcome.",
+  },
+  {
+    title: "Rewrite the app before launch",
+    decision: "Rewrite the app before launch.",
+    verdict:
+      "Doesn't hold up. It assumes the current app cannot ship and that a rewrite will finish before the launch date, and nothing checks either. Cheap test: write down the three defects that actually block launch, then ship the smallest slice of the current app that clears them.",
+  },
+]);
+
+const TRY_STYLE = `<style>
+  details.try-example { margin: 0.55rem 0; }
+  details.try-example summary { cursor: pointer; min-height: 44px; padding: 10px 0; overflow-wrap: anywhere; }
+  #try-wait { margin: 0.35rem 0 0; }
+  #try-submit:disabled { opacity: 0.55; cursor: default; }
+</style>`;
+
+/** Inline submit script. CSP already allows unsafe-inline, matching other hosted pages. */
+const TRY_SCRIPT = `<script>
+(function(){
+  var form=document.getElementById("try-form");
+  var box=document.getElementById("decision");
+  var btn=document.getElementById("try-submit");
+  var wait=document.getElementById("try-wait");
+  if(!form||!box||!btn||!wait)return;
+  function reset(){btn.disabled=false;wait.hidden=true;}
+  form.addEventListener("submit",function(){
+    if(!String(box.value||"").trim())return;
+    btn.disabled=true;
+    wait.hidden=false;
+  });
+  window.addEventListener("pageshow",reset);
+})();
+</script>`;
 
 const TRY_EVENTS = Object.freeze([
   "view",
@@ -147,6 +199,21 @@ function monthSpendKey(month) {
   return `grill:hosted:tryspend:month:${month}`;
 }
 
+function renderExamples() {
+  const items = TRY_EXAMPLES.map(
+    (example) => `<details class="try-example" name="try-example">
+      <summary>${esc(example.title)}</summary>
+      <p class="small">${esc(EXAMPLE_NOTE)}</p>
+      <p>${esc(example.decision)}</p>
+      <h2>Example verdict</h2>
+      <pre class="config">${esc(example.verdict)}</pre>
+      <p><a class="button" href="${START_HREF}">${esc(EXAMPLE_CTA)}</a></p>
+    </details>`,
+  ).join("\n");
+  return `<p>Nothing to hand? See an example verdict:</p>
+    ${items}`;
+}
+
 function renderTry({ decision = "", note = "", verdict = "", usedUp = false, timedOut = false } = {}) {
   const message = note ? `<p>${esc(note)}</p>` : "";
   const cap = usedUp
@@ -163,15 +230,20 @@ function renderTry({ decision = "", note = "", verdict = "", usedUp = false, tim
     : "";
   return page(
     "Try Grill · Grill",
-    `<h1>Try one grill</h1>
+    `${TRY_STYLE}
+    <h1>Try one grill</h1>
     <p>No sign-in is needed. The decision is sent to the judge and not stored. <a href="/privacy/">Privacy</a></p>
     ${message}${cap}${timeout}${result}
-    <form method="post" action="/try">
+    <form method="post" action="/try" id="try-form">
       <label for="decision">What are you deciding?</label>
-      <textarea id="decision" name="decision">${esc(decision)}</textarea>
+      <textarea id="decision" name="decision" placeholder="${esc(PLACEHOLDER)}">${esc(decision)}</textarea>
       <p hidden><label for="${HONEYPOT}">Website</label><input id="${HONEYPOT}" name="${HONEYPOT}" type="text" tabindex="-1" autocomplete="off"></p>
-      <p class="row"><button type="submit">Grill this</button></p>
-    </form>`,
+      <p class="row"><button type="submit" id="try-submit">Grill this</button></p>
+      <p class="small" id="try-wait" hidden aria-live="polite">${esc(LOADING_LINE)}</p>
+      <p class="small">${esc(TIMING_HINT)}</p>
+    </form>
+    ${renderExamples()}
+    ${TRY_SCRIPT}`,
   );
 }
 
@@ -205,12 +277,20 @@ function verdictText(outcome, subject) {
   return String(outcome?.report || "").trim();
 }
 
-/** Reuse the hosted origin check, and also refuse a POST whose Sec-Fetch-Site is another site. */
+/**
+ * Reuse the hosted origin check, and also refuse a POST whose Sec-Fetch-Site is another site.
+ * WELCOME_HEADERS sets Referrer-Policy: no-referrer, so Chromium sends Origin: null on this
+ * form POST. Allow that only when Sec-Fetch-Site is same-origin.
+ */
 function tryOriginAllowed(request) {
   const fetchSite = String(request.headers.get("sec-fetch-site") || "")
     .trim()
     .toLowerCase();
   if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
+  const origin = String(request.headers.get("origin") || "")
+    .trim()
+    .toLowerCase();
+  if (origin === "null" && fetchSite === "same-origin") return true;
   return originAllowed(request);
 }
 
