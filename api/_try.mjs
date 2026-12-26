@@ -27,7 +27,7 @@ const RESERVE_MICROS = toMicros(0.15);
 const DAY_CAP_MICROS = toMicros(0.5);
 const MONTH_CAP_MICROS = toMicros(5);
 const SERVICE_BUFFER_MICROS = toMicros(5);
-const START_HREF = "/start/";
+const START_HREF = "/start/?ref=try";
 const HONEYPOT = "website";
 
 function tryEnabled(env) {
