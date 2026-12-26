@@ -109,10 +109,13 @@ function monthSpendKey(month) {
   return `grill:hosted:tryspend:month:${month}`;
 }
 
-function renderTry({ decision = "", note = "", verdict = "", usedUp = false } = {}) {
+function renderTry({ decision = "", note = "", verdict = "", usedUp = false, timedOut = false } = {}) {
   const message = note ? `<p>${esc(note)}</p>` : "";
   const cap = usedUp
     ? `<p>Today's free tries are used up. <a href="${START_HREF}">Connect Grill to your AI</a></p>`
+    : "";
+  const timeout = timedOut
+    ? `<p>Today's free try timed out. <a href="${START_HREF}">Connect Grill to your AI</a></p>`
     : "";
   const result = verdict
     ? `<h2>Verdict</h2>
@@ -124,7 +127,7 @@ function renderTry({ decision = "", note = "", verdict = "", usedUp = false } = 
     "Try Grill · Grill",
     `<h1>Try one grill</h1>
     <p>No sign-in is needed. The decision is sent to the judge and not stored. <a href="/privacy/">Privacy</a></p>
-    ${message}${cap}${result}
+    ${message}${cap}${timeout}${result}
     <form method="post" action="/try">
       <label for="decision">What are you deciding?</label>
       <textarea id="decision" name="decision">${esc(decision)}</textarea>
@@ -212,6 +215,11 @@ export async function handleTry(request, deps) {
       return closed();
     }
 
+    if (!tryOriginAllowed(request)) {
+      logTry(id, "origin");
+      return fail("That request isn't supported.");
+    }
+
     const now = nowOf(deps);
     let burst;
     try {
@@ -223,11 +231,6 @@ export async function handleTry(request, deps) {
     if (burst > BURST_LIMIT) {
       logTry(id, "burst");
       return fail("Too many tries. Wait a few minutes.");
-    }
-
-    if (!tryOriginAllowed(request)) {
-      logTry(id, "origin");
-      return fail("That request isn't supported.");
     }
 
     const raw = await readBody(request);
@@ -372,7 +375,7 @@ export async function handleTry(request, deps) {
 
     if (timedOut(outcome)) {
       logTry(id, "timeout");
-      return fail("The judge took too long. Try again with a shorter decision.");
+      return html(200, renderTry({ timedOut: true }));
     }
     const verdict = verdictText(outcome, cleaned.text);
     if (!outcome || outcome.code !== 0 || !verdict) {

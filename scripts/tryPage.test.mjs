@@ -240,6 +240,54 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(blocked.html, /too many|wait/i);
   });
 
+  it("does not count a cross-site POST toward the burst limit or lock out a later same-site POST", async () => {
+    const ctx = world();
+    const judge = fakeJudge();
+    for (let i = 0; i < 12; i += 1) {
+      const cross = await open(ctx, "/try", {
+        method: "POST",
+        body: form({ decision: DECISION }),
+        hdrs: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+        judge,
+      });
+      assert.equal(cross.fake.calls.length, 0);
+      assert.match(cross.html, /isn(?:'|&#39;)t supported/i);
+    }
+    const dump = redisDump(ctx.writes);
+    assert.equal(dump.includes("tryburst"), false, dump);
+    const burstHash = hashAddress(ADDRESS);
+    assert.equal(Number(await ctx.memory.command(["GET", `grill:hosted:tryburst:${burstHash}:${Math.floor(NOW / (10 * 60 * 1000))}`])) || 0, 0);
+
+    const same = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(judge.calls.length, 1);
+    assert.equal(same.html.includes(VERDICT) || same.html.includes("Shaky"), true);
+    assert.doesNotMatch(same.html, /too many|wait a few minutes/i);
+  });
+
+  it("on timeout, keeps today's try spent and does not promise an immediate retry", async () => {
+    const ctx = world();
+    const judge = fakeJudge({
+      impl: async () => ({
+        code: 1,
+        parsed: null,
+        report: "",
+        stderr: "[hosted] deadline: judge stopped after 60000ms, timed out",
+        ms: 60000,
+      }),
+    });
+    const timed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(judge.calls.length, 1);
+    assert.match(timed.html, /today's free try timed out/i);
+    assert.match(timed.html, /href="\/start\/"/);
+    assert.doesNotMatch(timed.html, /try again/i);
+    assert.doesNotMatch(timed.html, /shorter decision/i);
+    assert.equal(timed.html.includes(DECISION), false);
+
+    const again = await open(ctx, "/try", { method: "POST", body: form({ decision: "Close the maple stand." }) });
+    assert.equal(again.fake.calls.length, 0);
+    assert.match(again.html, /already|today/i);
+  });
+
   it("stops the judge at the daily and monthly anonymous dollar caps and undoes the reservation", async () => {
     const dayCtx = world();
     const dayKey = `grill:hosted:tryspend:day:${isoDay(NOW)}`;

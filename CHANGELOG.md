@@ -10,6 +10,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### At merge and deploy: the website and public copy
 
+- On `/try`, a timeout keeps that visitor's one try for the UTC day and says today's free try timed out, with a link to `/start/`. It does not tell them to retry today. A cross-site POST is refused before the 10-minute burst count, so another site cannot lock the visitor out of `/try`.
 - The privacy notes, CONTRIBUTING.md and the contribute page now say "Grill earns from paid plans and prepaid credit packs with optional auto top-up." This replaces the old line about subscriptions. "No ads. No selling your data. No training on your decisions." is unchanged.
 - Public copy now says Grill uses an independent judge that isn't grading its own work. The judge is still from a different company when Grill can tell which wrote the plan. That is a rule about who the judge is, not a claim that a different company catches more. [How Grill tests its judge](https://grillyour.ai/how-we-test/) leads with that, then shows catch and false-alarm counts from the latest published weekly check, with the caveats beside them. Grill does not claim that judge catches more than the same model starting fresh. The npm, registry, extension and plugin listings say the same, and reach directories at the next release.
 
