@@ -55,6 +55,7 @@ const jsonLdScript = (data) => {
   return `<script type="application/ld+json">\n${json}\n</script>`;
 };
 // /check-your-ai/ is a how-to. The steps are the four checks already on the page.
+// The FAQ block restates the three questions already on the page.
 const CHECK_YOUR_AI_TITLE = "How to get better decisions from AI | Grill";
 const CHECK_YOUR_AI_DESCRIPTION =
   "How to get a better decision from AI: name the assumption, check numbers and names against the source, say what would make it wrong, and pick one cheap test.";
@@ -88,6 +89,37 @@ const CHECK_YOUR_AI_HOWTO = {
       position: 4,
       name: "Pick one cheap test you could run before deciding.",
       text: "Pick one cheap test you could run before deciding. A cheap test is a small check you can do soon that would change your mind if it failed. For that same made-up memo, it is a short paid pilot on one queue. Do the test, or say why you are sending the draft without it.",
+    },
+  ],
+};
+const CHECK_YOUR_AI_FAQ = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  url: `${SITE_URL}check-your-ai/`,
+  mainEntity: [
+    {
+      "@type": "Question",
+      name: "When is an AI draft worth challenging?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Challenge an AI draft when someone is about to act on it. A sure tone is not proof the draft is right. If it names a plan or a next step, check the assumption, the facts, and what would make it wrong.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "Why doesn't asking the same AI to double-check work?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "The assistant that wrote the draft is grading its own work. Asking it to double-check leaves the same writer in charge of checking the draft. An independent judge that did not write the draft can argue the other side.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "How do you know if an AI-assisted decision held up?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Write down the decision, the key assumption, and what would prove it wrong, then look back later at what happened. If the thing that would prove it wrong happened, it did not hold up. The look-back page is for that later check.",
+      },
     },
   ],
 };
@@ -534,7 +566,8 @@ function writePage(file, { description, url, outDir, name, blurb, jsonLd }) {
   const title = openingTitle(source, `site/${file}`);
   mkdirSync(join(OUT, outDir), { recursive: true });
   addPublicPage({ url, name, blurb });
-  const titleBlock = jsonLd ? `${title.tag}\n${jsonLdScript(jsonLd)}` : title.tag;
+  const jsonLdBlocks = jsonLd == null ? [] : [].concat(jsonLd);
+  const titleBlock = jsonLdBlocks.length ? `${title.tag}\n${jsonLdBlocks.map(jsonLdScript).join("\n")}` : title.tag;
   writeBuilt(
     join(OUT, outDir, "index.html"),
     doc(headFor({ description, url, title: title.text }), `${titleBlock}\n${style}`, source.slice(title.tag.length), `site/${file}`),
@@ -616,7 +649,7 @@ writePage("check-your-ai.html", {
   outDir: "check-your-ai",
   name: "How to get better decisions from AI",
   blurb: "The guide to getting a better decision from AI: four quick checks before you act on an AI draft.",
-  jsonLd: CHECK_YOUR_AI_HOWTO,
+  jsonLd: [CHECK_YOUR_AI_HOWTO, CHECK_YOUR_AI_FAQ],
 });
 writePage("chatgpt.html", {
   description: "Add the Grill plugin to ChatGPT and get the strongest case against your plan from an independent judge that isn't grading its own work. Then you decide.",

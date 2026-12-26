@@ -560,6 +560,10 @@ describe("the site build", () => {
       assert.ok(full.includes(guide.trim()), "llms-full.txt carries the check-your-ai Markdown twin");
       assert.ok(full.includes(GUIDE), "llms-full.txt contains the check-your-ai guide");
       assert.ok(full.includes("How to get better decisions from AI"));
+      assert.ok(full.includes("When is an AI draft worth challenging?"), "llms-full.txt carries the new guide question");
+      assert.ok(full.includes("Why doesn't asking the same AI to double-check work?"), "llms-full.txt carries the double-check question");
+      assert.ok(full.includes("How do you know if an AI-assisted decision held up?"), "llms-full.txt carries the look-back question");
+      assert.ok(full.includes("https://grillyour.ai/look-back/"), "llms-full.txt carries the guide's look-back link");
       const urls = standaloneUrls(full);
       assert.equal(urls[0], "https://grillyour.ai/", "the homepage summary comes first");
       assert.equal(urls[1], "https://grillyour.ai/check-your-ai/", "the guide is first after the homepage summary");
@@ -622,7 +626,10 @@ describe("the site build", () => {
         if (rel === "index.html") {
           assert.equal(blocks.length, 1, "the homepage has exactly one application/ld+json block");
           parsed = JSON.parse(blocks[0]);
-        } else if (rel === "check-your-ai/index.html" || rel === "pr-review/index.html") {
+        } else if (rel === "check-your-ai/index.html") {
+          assert.equal(blocks.length, 2, `${rel} has HowTo and FAQPage JSON-LD`);
+          for (const block of blocks) JSON.parse(block);
+        } else if (rel === "pr-review/index.html") {
           assert.equal(blocks.length, 1, `${rel} has exactly one application/ld+json block`);
           JSON.parse(blocks[0]);
         } else {
@@ -694,8 +701,10 @@ describe("the site build", () => {
     execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
     const html = readFileSync(join(ROOT, "_site/check-your-ai/index.html"), "utf8");
     const blocks = [...html.matchAll(/<script type="application\/ld\+json">\n([\s\S]*?)\n<\/script>/g)];
-    assert.equal(blocks.length, 1, "check-your-ai has exactly one application/ld+json block");
-    const parsed = JSON.parse(blocks[0][1]);
+    assert.equal(blocks.length, 2, "check-your-ai has HowTo and FAQPage JSON-LD");
+    const parsedBlocks = blocks.map((block) => JSON.parse(block[1]));
+    const parsed = parsedBlocks.find((block) => block["@type"] === "HowTo");
+    assert.ok(parsed, "check-your-ai still publishes HowTo JSON-LD");
     assert.equal(parsed["@context"], "https://schema.org");
     assert.equal(parsed["@type"], "HowTo");
     assert.equal(parsed.name, "How to get better decisions from AI | Grill");
@@ -715,7 +724,46 @@ describe("the site build", () => {
       assert.ok(String(parsed.step[index].text).includes(line), `step ${index + 1} is missing: ${line}`);
       assert.ok(html.includes(line), `the page still shows: ${line}`);
     }
-    const raw = blocks[0][1];
+    const raw = blocks.map((block) => block[1]).join("\n");
+    assert.equal(raw.includes("\u2014") || raw.includes("\u2013"), false, "JSON-LD has an em dash or en dash");
+    assert.doesNotMatch(raw, /offers|aggregateRating|review|price|free check|catches more/i);
+  });
+
+  it("publishes FAQPage JSON-LD on /check-your-ai/ for the three questions on the page", () => {
+    execFileSync(process.execPath, [join(ROOT, "scripts/build-site.mjs")], { stdio: "pipe" });
+    const html = readFileSync(join(ROOT, "_site/check-your-ai/index.html"), "utf8");
+    const source = readFileSync(join(ROOT, "site/check-your-ai.html"), "utf8");
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">\n([\s\S]*?)\n<\/script>/g)];
+    const parsedBlocks = blocks.map((block) => JSON.parse(block[1]));
+    const faq = parsedBlocks.find((block) => block["@type"] === "FAQPage");
+    assert.ok(faq, "check-your-ai publishes FAQPage JSON-LD");
+    assert.equal(faq["@context"], "https://schema.org");
+    assert.equal(faq.url, "https://grillyour.ai/check-your-ai/");
+    assert.equal(Array.isArray(faq.mainEntity), true);
+    assert.equal(faq.mainEntity.length, 3);
+    const questions = [
+      "When is an AI draft worth challenging?",
+      "Why doesn't asking the same AI to double-check work?",
+      "How do you know if an AI-assisted decision held up?",
+    ];
+    for (const [index, question] of questions.entries()) {
+      const item = faq.mainEntity[index];
+      assert.equal(item["@type"], "Question");
+      assert.equal(item.name, question);
+      assert.equal(item.acceptedAnswer["@type"], "Answer");
+      const answer = String(item.acceptedAnswer.text);
+      assert.ok(answer.length > 40, `${question} has a self-contained answer`);
+      assert.ok(source.includes(`<h3>${question}</h3>`), `the page shows: ${question}`);
+      assert.ok(html.includes(question), `the built page shows: ${question}`);
+      const after = source.slice(source.indexOf(`<h3>${question}</h3>`) + `<h3>${question}</h3>`.length);
+      const nextHeading = after.search(/<h[23]>/);
+      const visible = (nextHeading === -1 ? after : after.slice(0, nextHeading))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      assert.ok(visible.includes(answer), `FAQ JSON-LD answer is on the page: ${question}`);
+    }
+    const raw = blocks.map((block) => block[1]).join("\n");
     assert.equal(raw.includes("\u2014") || raw.includes("\u2013"), false, "JSON-LD has an em dash or en dash");
     assert.doesNotMatch(raw, /offers|aggregateRating|review|price|free check|catches more/i);
   });
@@ -1534,15 +1582,35 @@ describe("the /check-your-ai page", () => {
     assert.ok(sentences.length >= 1 && sentences.length <= 2, whyText);
     assert.doesNotMatch(whyText, /\d/);
 
-    const checks = source.slice(source.indexOf("<h2>Four quick checks</h2>"), source.indexOf("<h2>Why a second AI helps</h2>"));
+    const checks = source.slice(source.indexOf("<h2>Four quick checks</h2>"), source.indexOf("<h2>Write it down, then look back</h2>"));
     assert.equal((checks.match(/<li>/g) ?? []).length, 4);
     assert.match(checks, /Find the one assumption the whole draft rests on/);
     assert.match(checks, /Check every number and every name against the source/);
     assert.match(checks, /Ask what would make the recommendation wrong/);
     assert.match(checks, /Pick one cheap test you could run before deciding/);
 
+    const lookBackAt = source.indexOf("<h2>Write it down, then look back</h2>");
+    const secondAiAt = source.indexOf("<h2>Why a second AI helps</h2>");
+    assert.ok(lookBackAt > 0 && secondAiAt > lookBackAt, "the look-back step follows the four checks");
+    const lookBack = source.slice(lookBackAt, secondAiAt);
+    assert.match(lookBack, /write down the decision, the key assumption, and what would prove it wrong/i);
+    assert.match(lookBack, /look back/i);
+    assert.match(lookBack, /held up/);
+    assert.match(lookBack, /href="\/look-back\/"/);
+
+    const questions = [
+      "When is an AI draft worth challenging?",
+      "Why doesn't asking the same AI to double-check work?",
+      "How do you know if an AI-assisted decision held up?",
+    ];
+    for (const question of questions) {
+      assert.ok(source.includes(`<h3>${question}</h3>`), `the page asks: ${question}`);
+    }
+    const heldUp = source.slice(source.indexOf("<h3>How do you know if an AI-assisted decision held up?</h3>"));
+    assert.match(heldUp, /href="\/look-back\/"/);
+
     const words = adviceText(source).split(" ").filter(Boolean);
-    assert.ok(words.length >= 300 && words.length <= 500, `advice is ${words.length} words`);
+    assert.ok(words.length >= 300 && words.length <= 750, `advice is ${words.length} words`);
     assert.doesNotMatch(adviceText(source), /\d/);
     assert.doesNotMatch(adviceText(source), /\b(testimonial|testimonials|studies|study)\b/i);
   });
@@ -1580,6 +1648,10 @@ describe("the /check-your-ai page", () => {
     assert.ok(md.includes(`An independent judge that isn't is there to argue the other side. ${JUDGE_LINE}`), "the Markdown twin carries the same paragraph");
     assert.ok(md.includes("https://grillyour.ai/demo/"));
     assert.ok(md.includes("https://grillyour.ai/start/"));
+    assert.ok(md.includes("https://grillyour.ai/look-back/"), "the Markdown twin links the look-back page");
+    assert.ok(md.includes("When is an AI draft worth challenging?"));
+    assert.ok(md.includes("Why doesn't asking the same AI to double-check work?"));
+    assert.ok(md.includes("How do you know if an AI-assisted decision held up?"));
     assert.doesNotMatch(md, /<script/i);
     const sitemap = readFileSync(join(ROOT, "_site/sitemap.xml"), "utf8");
     assert.ok(sitemap.includes(`<loc>${CANONICAL}</loc>`));
@@ -1721,9 +1793,10 @@ describe("the /chatgpt page", () => {
     assert.ok(source.includes(`<a href="/privacy/">${PRIVACY}</a>`));
     assert.match(source, /href="\/demo\/"/);
     assert.match(source, /href="\/data-flow\/"/);
+    assert.match(source, /<a href="\/check-your-ai\/">How to get better decisions from AI<\/a>/);
     assert.equal(source.split('<span>Made at <a href="https://hold.quest">Hold</a>').length - 1, 1);
     const words = bodyWords(source);
-    assert.ok(words.length <= 250, `body is ${words.length} words`);
+    assert.ok(words.length <= 280, `body is ${words.length} words`);
     assert.doesNotMatch(source, /\$\d/);
 
     assert.match(built, new RegExp(`<title>${TITLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</title>`));
@@ -1737,6 +1810,8 @@ describe("the /chatgpt page", () => {
     assert.ok(md.includes(PLUGIN), "the markdown twin keeps the plugin link");
     assert.ok(md.includes(TAGLINE));
     assert.ok(md.includes(CHECK));
+    assert.ok(md.includes("https://grillyour.ai/check-your-ai/"), "the markdown twin links the guide");
+    assert.match(built, /href="\/check-your-ai\/"/);
 
     const start = readFileSync(join(ROOT, "site/start.html"), "utf8");
     const panel = start.slice(start.indexOf('id="chatgpt-steps"'), start.indexOf('id="claude-steps"'));
