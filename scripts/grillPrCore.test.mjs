@@ -11,6 +11,7 @@ import {
   CHUNKED_DIFF_ENV,
   DIFF_CHUNK_CAP,
   GRILL_MARKER,
+  GRILL_PART_QUESTION,
   GRILL_QUESTION,
   actionableDegraded,
   alreadyGrilled,
@@ -27,6 +28,7 @@ import {
   reviewOutcome,
   writtenByModel,
 } from "./grillPrCore.mjs";
+import { MAX_QUESTION_CHARS } from "./hostedCore.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SECRET = "sk-or-v1-0123456789abcdef0123456789abcdef";
@@ -111,6 +113,82 @@ describe("chunked diffs", () => {
     assert.equal(planned.texts[0], today.text);
     assert.equal(planned.texts[0].includes("This is part"), false);
     assert.equal(planned.texts[0].includes("The diff is truncated"), false);
+  });
+
+  it("asks about the part, not the whole pull request, only when the diff is split", () => {
+    const files = [{ path: "api/a.mjs", status: "modified" }, { path: "src/b.mjs", status: "modified" }];
+    const diff = gitFile("api/a.mjs", "AAAA", 200) + gitFile("src/b.mjs", "BBBB", 200);
+    const split = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: Math.ceil(diff.length * 0.6) });
+    assert.equal(split.partCount, 2);
+    assert.equal(split.question, GRILL_PART_QUESTION);
+    assert.doesNotMatch(GRILL_PART_QUESTION, /merged as is/);
+    assert.ok(GRILL_PART_QUESTION.length <= MAX_QUESTION_CHARS);
+    split.texts.forEach((text, index) => {
+      assert.ok(text.includes(`This is part ${index + 1} of 2 of the diff.`));
+      assert.match(text, /Code or tests that may live in another part, or CI test output that is not pasted into the diff, are not problems on their own/);
+      assert.match(text, /If that changed-file list shows no test files at all, and tests would normally be expected for the change in this part, missing tests are still a real finding you may raise/);
+      assert.doesNotMatch(text, /a test or test output is not shown in this part is not a problem on its own/);
+      assert.match(text, /Rate a real defect in this part as severely/);
+      assert.match(text, /The other parts are reviewed separately\./);
+    });
+
+    const whole = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: diff.length + 1 });
+    assert.equal(whole.partCount, 1);
+    assert.equal(whole.question, GRILL_QUESTION);
+    assert.equal(whole.texts[0].includes("reviewed separately"), false);
+    assert.equal(whole.texts[0].includes("missing tests are still a real finding"), false);
+  });
+
+  it("keeps missing tests flaggable on a split review with no test files in the pull request", () => {
+    const files = [{ path: "api/charge.mjs", status: "modified" }, { path: "src/session.mjs", status: "modified" }];
+    const diff = gitFile("api/charge.mjs", "CHRG", 200) + gitFile("src/session.mjs", "SESS", 200);
+    const split = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: Math.ceil(diff.length * 0.6) });
+    assert.equal(split.partCount, 2);
+    for (const text of split.texts) {
+      const list = text.split("## Changed files")[1].split("## Diff")[0];
+      assert.match(list, /api\/charge\.mjs/);
+      assert.match(list, /src\/session\.mjs/);
+      assert.doesNotMatch(list, /\.test\.|\.spec\.|\/tests?\//);
+      assert.match(text, /may live in another part/);
+      assert.match(text, /changed-file list shows no test files at all/);
+      assert.match(text, /missing tests are still a real finding you may raise/);
+    }
+  });
+
+  it("still excuses a listed test file that is only in another part", () => {
+    const files = [
+      { path: "api/pay.mjs", status: "modified" },
+      { path: "scripts/pay.test.mjs", status: "modified" },
+    ];
+    const diff = gitFile("api/pay.mjs", "CODE", 200) + gitFile("scripts/pay.test.mjs", "TEST", 200);
+    const split = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: Math.ceil(diff.length * 0.6) });
+    assert.ok(split.partCount >= 2);
+    const codePart = split.texts.find((text) => diffOf(text).includes("diff --git a/api/pay.mjs"));
+    assert.ok(codePart);
+    assert.equal(diffOf(codePart).includes("diff --git a/scripts/pay.test.mjs"), false);
+    assert.match(codePart.split("## Changed files")[1], /scripts\/pay\.test\.mjs/);
+    assert.match(codePart, /Code or tests that may live in another part/);
+    assert.match(codePart, /missing tests are still a real finding you may raise/);
+  });
+
+  it("does not claim the rest is reviewed when it is not", () => {
+    const names = ["api/a.mjs", "src/b.mjs", "src/c.mjs"];
+    const files = names.map((path) => ({ path, status: "modified" }));
+    const diff = names.map((path) => gitFile(path, "LINE", 200)).join("");
+    const diffCharBudget = Math.ceil(diff.length * 0.4);
+    const only = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget, maxChunks: 1 });
+    assert.equal(only.partCount, 1);
+    assert.equal(only.unreviewedFiles.length, 2);
+    assert.equal(only.question, GRILL_QUESTION);
+    assert.match(only.texts[0], /This is the only part of the diff sent for review\./);
+    assert.equal(only.texts[0].includes("reviewed separately"), false);
+    assert.equal(only.texts[0].includes("missing tests are still a real finding"), false);
+    assert.equal(only.texts[0].includes("may live in another part"), false);
+
+    const dropped = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget, maxChunks: 2 });
+    assert.equal(dropped.partCount, 2);
+    assert.equal(dropped.unreviewedFiles.length, 1);
+    for (const text of dropped.texts) assert.match(text, /any file left out of every part is named to the reader/);
   });
 
   it("splits a large diff on file boundaries, code before docs and tests, and merges the reviews", () => {
@@ -770,7 +848,7 @@ describe("the grill workflow contract", () => {
   it("runs the judge from the base checkout and never executes the pull request", () => {
     assert.match(runner, /application\/vnd\.github\.diff/);
     assert.match(runner, /--question/);
-    assert.match(runner, /GRILL_QUESTION/);
+    assert.equal(runner.match(/planned\.question/g)?.length, 2);
     assert.match(runner, /"--json"/);
     assert.match(runner, /judgePlan/);
     assert.match(runner, /combineChunkReview/);

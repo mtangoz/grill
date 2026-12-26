@@ -26,7 +26,6 @@ import {
 } from "../scripts/grillActionCore.mjs";
 import {
   GRILL_MARKER,
-  GRILL_QUESTION,
   DIFF_CHUNK_CAP,
   chunkedDiffEnabled,
   combineChunkReview,
@@ -132,8 +131,8 @@ function headMoved(repo, prNumber, sha) {
   return stdout.trim().toLowerCase() !== sha;
 }
 
-function runJudge(subjectPath, plan, key) {
-  const args = [JUDGE, ...judgeArgv(subjectPath, plan)];
+function runJudge(subjectPath, plan, key, question) {
+  const args = [JUDGE, ...judgeArgv(subjectPath, plan, question)];
   return spawnSync(process.execPath, args, {
     cwd: ROOT,
     env: judgeChildEnv(process.env, plan, key),
@@ -143,7 +142,7 @@ function runJudge(subjectPath, plan, key) {
   });
 }
 
-function runJudgeAsync(subjectPath, plan, key) {
+function runJudgeAsync(subjectPath, plan, key, question) {
   const cap = 8 * 1024 * 1024;
   return new Promise((resolve) => {
     let settled = false;
@@ -152,7 +151,7 @@ function runJudgeAsync(subjectPath, plan, key) {
       settled = true;
       resolve(result);
     };
-    const child = spawn(process.execPath, [JUDGE, ...judgeArgv(subjectPath, plan)], {
+    const child = spawn(process.execPath, [JUDGE, ...judgeArgv(subjectPath, plan, question)], {
       cwd: ROOT,
       env: judgeChildEnv(process.env, plan, key),
       timeout: 13 * 60 * 1000,
@@ -202,12 +201,12 @@ function post(repo, prNumber, comments, body, botLogin) {
   }
 }
 
-async function runHosted(subject, plan, key) {
+async function runHosted(subject, plan, key, question) {
   const started = Date.now();
   const req = reviewRequest({
     key,
     subject,
-    question: GRILL_QUESTION,
+    question,
     author: plan.authorArgs[1],
   });
   let res;
@@ -397,7 +396,7 @@ async function main() {
   let judgeMs = Number.NaN;
   if (auth.mode === "grill-key") {
     if (planned.texts.length === 1) {
-      const hosted = await runHosted(planned.texts[0], plan, auth.key);
+      const hosted = await runHosted(planned.texts[0], plan, auth.key, planned.question);
       judgeMs = hosted.ms;
       if (hosted.comment) {
         post(repo, prNumber, comments, hosted.comment, botLogin);
@@ -408,7 +407,7 @@ async function main() {
     } else {
       console.log(`Reviewing the diff in ${planned.texts.length} parts.`);
       const started = Date.now();
-      const hosted = await mapPool(planned.texts, DIFF_CHUNK_CAP, (text) => runHosted(text, plan, auth.key));
+      const hosted = await mapPool(planned.texts, DIFF_CHUNK_CAP, (text) => runHosted(text, plan, auth.key, planned.question));
       judgeMs = Date.now() - started;
       const failed = hosted.find((result) => result.comment);
       if (failed) {
@@ -428,8 +427,8 @@ async function main() {
       });
       const judgeStarted = Date.now();
       const children = paths.length === 1
-        ? [runJudge(paths[0], plan, auth.key)]
-        : await mapPool(paths, DIFF_CHUNK_CAP, (subjectPath) => runJudgeAsync(subjectPath, plan, auth.key));
+        ? [runJudge(paths[0], plan, auth.key, planned.question)]
+        : await mapPool(paths, DIFF_CHUNK_CAP, (subjectPath) => runJudgeAsync(subjectPath, plan, auth.key, planned.question));
       judgeMs = Date.now() - judgeStarted;
       for (const child of children) {
         if (!child || child.status !== 0 || child.error) {

@@ -138,8 +138,8 @@ export function judgeChildEnv(baseEnv, plan, key) {
   return env;
 }
 
-/** Arguments for scripts/judge.mjs. One author exclusion, the shared question, JSON out. No --check. */
-export function judgeArgv(subjectPath, plan) {
+/** Arguments for scripts/judge.mjs. One author exclusion, the planned question, JSON out. No --check. */
+export function judgeArgv(subjectPath, plan, question = GRILL_QUESTION) {
   if (!plan?.ok) throw new Error("judge plan is not ok");
   if (plan.judgeModel !== GRILL_CI_JUDGE_MODEL) throw new Error("judge model must stay openrouter/auto");
   if (!Array.isArray(plan.authorArgs) || plan.authorArgs.length !== 2 || plan.authorArgs[0] !== "--author") {
@@ -147,7 +147,7 @@ export function judgeArgv(subjectPath, plan) {
   }
   if (plan.authorArgs.some((arg) => arg === "--check" || arg === "--model")) throw new Error("judge args must not pin a model or send a second call");
   if (typeof subjectPath !== "string" || !subjectPath) throw new Error("subject path is missing");
-  return ["--file", subjectPath, "--question", GRILL_QUESTION, "--json", ...plan.authorArgs];
+  return ["--file", subjectPath, "--question", question, "--json", ...plan.authorArgs];
 }
 
 function localComment(lines) {
