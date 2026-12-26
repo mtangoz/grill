@@ -223,7 +223,7 @@ describe("site/page.html", () => {
     assert.doesNotMatch(page, /Settings → Connectors/);
   });
 
-  it("shows a made-up verdict under the subhead, then the free line, the privacy line, and where the decision goes", () => {
+  it("shows the connect button and /try link under the opening paragraph, then the example, the privacy line, and where the decision goes", () => {
     const verdict = "Shaky. It assumes the 30% saving survives handover and rework, and nothing in the memo checks that. Cheap test: ask the firm for a two-week paid pilot on one queue and compare cost per resolved ticket.";
     const demo = readFileSync(join(ROOT, "site/demo.html"), "utf8").replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.ok(demo.includes(verdict), "the homepage verdict is the support-memo example on /demo");
@@ -240,11 +240,12 @@ describe("site/page.html", () => {
     const free = page.indexOf("5 free checks for a new account. No card.");
     const privacy = page.indexOf('id="privacy"');
     const where = page.indexOf('href="/data-flow/"');
-    assert.ok(lede !== -1 && lede < shift && shift < example && example < button && button < free && free < privacy && privacy < where);
+    assert.ok(lede !== -1 && lede < button && button < free && free < shift && shift < example && example < privacy && privacy < where);
     assert.equal((page.match(/<a class="button"/g) || []).length, 1, "pricing and demo stay quiet links");
     assert.match(page, /<p class="note">Not ready to connect\? <a href="\/try\?from=home">Try one grill first, no sign-in<\/a>\.<\/p>/);
     const tryLink = page.indexOf('href="/try?from=home"');
     assert.ok(button < tryLink && tryLink < free, "the /try link sits after the button and before the free line");
+    assert.equal((page.match(/href="\/try\?from=home"/g) || []).length, 1, "the homepage keeps one /try link");
     assert.equal((page.match(/<script\b/gi) || []).length, 0);
     assert.doesNotMatch(page, /\b\d+\s+minutes?\b|a few clicks/i);
     assert.doesNotMatch(page, /Grill doesn't (see|keep)|Grill does not (see|keep)/i);
