@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { handleTry, tryFromEvent, tryMetricKey } from "../api/_try.mjs";
 import { createMemoryRedis, isoDay, isoMonth, serviceSpendKey, toMicros } from "./hostedCore.mjs";
 
@@ -131,7 +132,7 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.equal(res.headers.get("x-robots-tag"), "noindex");
     assert.equal(res.headers.get("set-cookie"), null);
-    assert.match(html, /<form method="post" action="\/try">/);
+    assert.match(html, /<form method="post" action="\/try"/);
     assert.match(html, /What are you deciding\?/);
     assert.match(html, /<textarea[^>]*name="decision"/);
     assert.match(html, /<input[^>]*name="website"[^>]*>/);
@@ -139,7 +140,8 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(html, /no sign-in/i);
     assert.match(html, /not stored/i);
     assert.match(html, /href="\/privacy\/"/);
-    assert.equal(html.includes("<script"), false);
+    assert.equal((html.match(/<script\b/gi) || []).length, 1);
+    assert.match(html, /<script>\s*\(function\(\)\{/);
     assert.doesNotMatch(html, /posthog|va\.track|grillTrack|google-analytics/i);
     assert.equal(fake.calls.length, 0);
     assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 1);
@@ -205,6 +207,21 @@ describe("the /try page", { concurrency: false }, () => {
     });
     assert.equal(site.fake.calls.length, 0);
 
+    const nullCross = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: DECISION }),
+      hdrs: { origin: "null", "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(nullCross.fake.calls.length, 0);
+    assert.match(nullCross.html, /isn(?:'|&#39;)t supported/i);
+
+    const nullNoSite = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: DECISION }),
+      hdrs: { origin: "null", "sec-fetch-site": "" },
+    });
+    assert.equal(nullNoSite.fake.calls.length, 0);
+
     const honey = await open(ctx, "/try", {
       method: "POST",
       body: form({ decision: DECISION, website: "https://spam.example" }),
@@ -217,7 +234,11 @@ describe("the /try page", { concurrency: false }, () => {
 
   it("allows one try per hashed address per UTC day, and another the next UTC day", async () => {
     const ctx = world();
-    const first = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    const first = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: DECISION }),
+      hdrs: { origin: "null", "sec-fetch-site": "same-origin" },
+    });
     assert.equal(first.fake.calls.length, 1);
     assert.equal(first.fake.calls[0].apiKey, TRY_KEY);
     assert.equal(first.fake.calls[0].check, false);
@@ -386,6 +407,95 @@ describe("the /try page", { concurrency: false }, () => {
     const noPepper = world({ env: { GRILL_ACCOUNT_KEY_PEPPER: "" } });
     const missing = await open(noPepper, "/try", { method: "POST", body: form({ decision: DECISION }) });
     assert.equal(missing.fake.calls.length, 0);
+  });
+
+  it("shows a placeholder, a timing hint, a loading line, and three cached example verdicts", async () => {
+    const ctx = world();
+    const { res, html, fake } = await open(ctx, "/try");
+    assert.equal(res.status, 200);
+    assert.match(html, /<textarea[^>]*placeholder="One or two sentences is enough\."/);
+    assert.match(html, /Takes about 15 to 20 seconds\./);
+    assert.match(html, /id="try-submit"/);
+    assert.match(html, /id="try-wait"[^>]*hidden/);
+    assert.match(html, /Grilling with an independent judge \(about 15 to 20 seconds\)\.\.\./);
+    assert.match(html, /Nothing to hand\? See an example verdict:/);
+    for (const title of [
+      "Outsource support to save 30%",
+      "Hire a head of sales now",
+      "Rewrite the app before launch",
+    ]) {
+      assert.match(html, new RegExp(`<summary>${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</summary>`));
+    }
+    assert.equal((html.match(/<details class="try-example"/g) || []).length, 3);
+    assert.equal((html.match(/Example only\. Not a live grill\. Nothing was sent to a judge\./g) || []).length, 3);
+    assert.equal((html.match(/Cheap test:/g) || []).length, 3);
+    assert.equal((html.match(/Add Grill to ChatGPT or Claude/g) || []).length, 3);
+    assert.equal((html.match(/href="\/start\/\?ref=try"/g) || []).length, 3);
+    assert.match(html, /Shaky\./);
+    assert.match(html, /Doesn(?:'|&#39;)t hold up\./);
+    assert.doesNotMatch(html, /Independence not verified/);
+    assert.equal(html.includes("?example="), false);
+    assert.equal(fake.calls.length, 0);
+    const dump = redisDump(ctx.writes);
+    assert.equal(dump.includes("tryspend"), false, dump);
+    assert.equal(dump.includes("tryday"), false, dump);
+    assert.equal(dump.includes("tryburst"), false, dump);
+    assert.deepEqual(
+      ctx.writes.filter((args) => args[0] === "INCR").map((args) => args[1]),
+      [tryMetricKey("view")],
+    );
+
+    const unknown = await open(ctx, "/try?example=not-a-real-example");
+    assert.equal(unknown.res.status, 200);
+    assert.match(unknown.html, /What are you deciding\?/);
+    assert.equal(unknown.html.includes("not-a-real-example"), false);
+    assert.equal(unknown.fake.calls.length, 0);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 2);
+    assert.equal(redisDump(ctx.writes).includes("tryspend"), false);
+  });
+
+  it("disables the submit button and shows the wait line only for a non-empty decision", async () => {
+    const ctx = world();
+    const { html } = await open(ctx, "/try");
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+    assert.ok(script.includes("try-submit"));
+    assert.equal(script.includes("fetch("), false);
+    assert.equal(script.includes("openrouter"), false);
+
+    function run(decision) {
+      const listeners = { submit: [], pageshow: [] };
+      const els = {
+        "try-form": {
+          addEventListener(type, fn) {
+            if (type === "submit") listeners.submit.push(fn);
+          },
+        },
+        decision: { value: decision },
+        "try-submit": { disabled: false },
+        "try-wait": { hidden: true },
+      };
+      const document = { getElementById: (id) => els[id] || null };
+      const window = {
+        addEventListener(type, fn) {
+          if (type === "pageshow") listeners.pageshow.push(fn);
+        },
+      };
+      vm.runInNewContext(script, { document, window });
+      return { els, listeners };
+    }
+
+    const empty = run("   ");
+    empty.listeners.submit.forEach((fn) => fn());
+    assert.equal(empty.els["try-submit"].disabled, false);
+    assert.equal(empty.els["try-wait"].hidden, true);
+
+    const filled = run(DECISION);
+    filled.listeners.submit.forEach((fn) => fn());
+    assert.equal(filled.els["try-submit"].disabled, true);
+    assert.equal(filled.els["try-wait"].hidden, false);
+    filled.listeners.pageshow.forEach((fn) => fn());
+    assert.equal(filled.els["try-submit"].disabled, false);
+    assert.equal(filled.els["try-wait"].hidden, true);
   });
 
   it("ignores a decision in the query string", async () => {

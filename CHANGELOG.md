@@ -10,6 +10,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### At merge and deploy: the website and public copy
 
+- `/try` now has a shorter placeholder, a 15 to 20 second timing note, and a wait line while the judge runs. Three cached example verdicts sit under the form. Opening one stays on the page, is labelled as an example, and does not call the judge or write spend or daily-limit counts. A same-origin form POST is accepted when the browser sends `Origin: null` because the page uses `no-referrer`.
 - `/try` now keeps anonymous funnel counts: views, clicks from `/` and `/start/`, submits, verdicts, and a few block reasons. The homepage and `/start/` links are `/try?from=home` and `/try?from=start`. Unknown `?from=` values are ignored. The counts are numbers only, with no decision text, IP address, or cookie.
 - The homepage and `/start/` each have a plain text link to `/try`. Links from `/try` to `/start/` carry `?ref=try`, so a visit is counted as `grill:metric:start_ref:try` and can set the first-touch `grill_ref` cookie.
 - The `/check-your-ai/` guide now has a short look-back step and three plain questions: when an AI draft is worth challenging, why asking the same AI to double-check does not work, and how to tell if an AI-assisted decision held up. `/chatgpt/` links that guide.
