@@ -125,7 +125,9 @@ describe("chunked diffs", () => {
     assert.ok(GRILL_PART_QUESTION.length <= MAX_QUESTION_CHARS);
     split.texts.forEach((text, index) => {
       assert.ok(text.includes(`This is part ${index + 1} of 2 of the diff.`));
-      assert.match(text, /not shown in this part is not a problem on its own/);
+      assert.match(text, /Code or tests that may live in another part, or CI test output that is not pasted into the diff, are not problems on their own/);
+      assert.match(text, /If that changed-file list shows no test files at all, and tests would normally be expected for the change in this part, missing tests are still a real finding you may raise/);
+      assert.doesNotMatch(text, /a test or test output is not shown in this part is not a problem on its own/);
       assert.match(text, /Rate a real defect in this part as severely/);
       assert.match(text, /The other parts are reviewed separately\./);
     });
@@ -134,6 +136,39 @@ describe("chunked diffs", () => {
     assert.equal(whole.partCount, 1);
     assert.equal(whole.question, GRILL_QUESTION);
     assert.equal(whole.texts[0].includes("reviewed separately"), false);
+    assert.equal(whole.texts[0].includes("missing tests are still a real finding"), false);
+  });
+
+  it("keeps missing tests flaggable on a split review with no test files in the pull request", () => {
+    const files = [{ path: "api/charge.mjs", status: "modified" }, { path: "src/session.mjs", status: "modified" }];
+    const diff = gitFile("api/charge.mjs", "CHRG", 200) + gitFile("src/session.mjs", "SESS", 200);
+    const split = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: Math.ceil(diff.length * 0.6) });
+    assert.equal(split.partCount, 2);
+    for (const text of split.texts) {
+      const list = text.split("## Changed files")[1].split("## Diff")[0];
+      assert.match(list, /api\/charge\.mjs/);
+      assert.match(list, /src\/session\.mjs/);
+      assert.doesNotMatch(list, /\.test\.|\.spec\.|\/tests?\//);
+      assert.match(text, /may live in another part/);
+      assert.match(text, /changed-file list shows no test files at all/);
+      assert.match(text, /missing tests are still a real finding you may raise/);
+    }
+  });
+
+  it("still excuses a listed test file that is only in another part", () => {
+    const files = [
+      { path: "api/pay.mjs", status: "modified" },
+      { path: "scripts/pay.test.mjs", status: "modified" },
+    ];
+    const diff = gitFile("api/pay.mjs", "CODE", 200) + gitFile("scripts/pay.test.mjs", "TEST", 200);
+    const split = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget: Math.ceil(diff.length * 0.6) });
+    assert.ok(split.partCount >= 2);
+    const codePart = split.texts.find((text) => diffOf(text).includes("diff --git a/api/pay.mjs"));
+    assert.ok(codePart);
+    assert.equal(diffOf(codePart).includes("diff --git a/scripts/pay.test.mjs"), false);
+    assert.match(codePart.split("## Changed files")[1], /scripts\/pay\.test\.mjs/);
+    assert.match(codePart, /Code or tests that may live in another part/);
+    assert.match(codePart, /missing tests are still a real finding you may raise/);
   });
 
   it("does not claim the rest is reviewed when it is not", () => {
@@ -147,6 +182,8 @@ describe("chunked diffs", () => {
     assert.equal(only.question, GRILL_QUESTION);
     assert.match(only.texts[0], /This is the only part of the diff sent for review\./);
     assert.equal(only.texts[0].includes("reviewed separately"), false);
+    assert.equal(only.texts[0].includes("missing tests are still a real finding"), false);
+    assert.equal(only.texts[0].includes("may live in another part"), false);
 
     const dropped = planReviewWriteUps({ ...SHARED, files, diff, diffCharBudget, maxChunks: 2 });
     assert.equal(dropped.partCount, 2);

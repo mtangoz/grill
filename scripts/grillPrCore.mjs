@@ -507,7 +507,8 @@ function partNoteFor(index, total, dropped) {
     : "The other parts are reviewed separately.";
   return [
     `This is part ${index + 1} of ${total} of the diff. ${list} ${others}`,
-    "That code, a test or test output is not shown in this part is not a problem on its own, so do not raise it as a challenge or lower the verdict for it.",
+    "Code or tests that may live in another part, or CI test output that is not pasted into the diff, are not problems on their own, so do not raise those as a challenge or lower the verdict for them.",
+    "If that changed-file list shows no test files at all, and tests would normally be expected for the change in this part, missing tests are still a real finding you may raise.",
     "If a line in this part depends on code you can't see, name that line and the file to check, and rate it by what would break.",
     "Rate a real defect in this part as severely as you would in a full review.",
   ].join(" ");
