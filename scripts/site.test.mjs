@@ -242,6 +242,10 @@ describe("site/page.html", () => {
     const where = page.indexOf('href="/data-flow/"');
     assert.ok(lede !== -1 && lede < shift && shift < example && example < button && button < free && free < privacy && privacy < where);
     assert.equal((page.match(/<a class="button"/g) || []).length, 1, "pricing and demo stay quiet links");
+    assert.match(page, /<p class="note">Not ready to connect\? <a href="\/try">Try one grill first, no sign-in<\/a>\.<\/p>/);
+    const tryLink = page.indexOf('href="/try"');
+    assert.ok(button < tryLink && tryLink < free, "the /try link sits after the button and before the free line");
+    assert.equal((page.match(/<script\b/gi) || []).length, 0);
     assert.doesNotMatch(page, /\b\d+\s+minutes?\b|a few clicks/i);
     assert.doesNotMatch(page, /Grill doesn't (see|keep)|Grill does not (see|keep)/i);
     const privacyLine = "Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us.";
@@ -1161,6 +1165,9 @@ describe("the /start page", () => {
     assert.doesNotMatch(start, /free for life|spots left|founding spots/i);
     assert.ok(start.indexOf('id="shift"') < start.indexOf('id="free-line"'), "the before and after lines come before the free line");
     assert.ok(start.indexOf('id="free-line"') < start.indexOf('id="tool-picker"'), "the free line comes before the tabs");
+    assert.match(start, /<p class="note">Want to see a verdict first\? <a href="\/try">Try one grill, no sign-in<\/a>\.<\/p>/);
+    const tryLink = start.indexOf('href="/try"');
+    assert.ok(start.indexOf('id="free-line"') < tryLink && tryLink < start.indexOf('id="tool-picker"'), "the /try link sits under the free line and outside the AI picker");
     assert.match(start, /You'll see a Grill tool call in the chat when it runs\. No tool call means Grill didn't run\./);
     assert.ok(start.indexOf('id="starter-prompt"') < start.indexOf('id="tool-call-check"'), "the tool-call line follows the example");
     assert.doesNotMatch(start, /When Grill is connected, most apps show a Grill tool call/);

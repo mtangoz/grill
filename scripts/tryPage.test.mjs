@@ -278,7 +278,7 @@ describe("the /try page", { concurrency: false }, () => {
     const timed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
     assert.equal(judge.calls.length, 1);
     assert.match(timed.html, /today's free try timed out/i);
-    assert.match(timed.html, /href="\/start\/"/);
+    assert.match(timed.html, /href="\/start\/\?ref=try"/);
     assert.doesNotMatch(timed.html, /try again/i);
     assert.doesNotMatch(timed.html, /shorter decision/i);
     assert.equal(timed.html.includes(DECISION), false);
@@ -295,7 +295,7 @@ describe("the /try page", { concurrency: false }, () => {
     const day = await open(dayCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
     assert.equal(day.fake.calls.length, 0);
     assert.match(day.html, /Today's free tries are used up/);
-    assert.match(day.html, /href="\/start\/"/);
+    assert.match(day.html, /href="\/start\/\?ref=try"/);
     assert.equal(Number(await dayCtx.memory.command(["GET", dayKey])), DAY_CAP - RESERVE + 1);
 
     const monthCtx = world();
@@ -304,6 +304,7 @@ describe("the /try page", { concurrency: false }, () => {
     const month = await open(monthCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
     assert.equal(month.fake.calls.length, 0);
     assert.match(month.html, /Today's free tries are used up/);
+    assert.match(month.html, /href="\/start\/\?ref=try"/);
     assert.equal(Number(await monthCtx.memory.command(["GET", monthKey])), MONTH_CAP - RESERVE + 1);
     assert.equal(Number(await monthCtx.memory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
   });
@@ -409,7 +410,7 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
     assert.match(html, /Independence not verified/);
     assert.match(html, /Connect Grill to your AI/);
-    assert.match(html, /href="\/start\/"/);
+    assert.match(html, /href="\/start\/\?ref=try"/);
   });
 
   it("never writes the decision or the verdict into Redis", async () => {
