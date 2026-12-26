@@ -61,7 +61,7 @@ function fakeJudge(extra = {}) {
         verdict: extra.verdict || "weak",
         verdictReason: extra.reason || VERDICT,
         costUsd: extra.costUsd === undefined ? 0.02 : extra.costUsd,
-        challenges: [],
+        challenges: extra.challenges || [],
       },
       report: extra.report || VERDICT,
       stderr: extra.stderr || "",
@@ -135,6 +135,7 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(html, /<form method="post" action="\/try"/);
     assert.match(html, /What are you deciding\?/);
     assert.match(html, /<textarea[^>]*name="decision"/);
+    assert.match(html, /textarea, #try-form input\[type="text"\], input\[type="text"\] \{ font-size: 1rem; \}/);
     assert.match(html, /<input[^>]*name="website"[^>]*>/);
     assert.match(html, />Grill this</);
     assert.match(html, /no sign-in/i);
@@ -158,9 +159,11 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(empty.html, /no decision/i);
     assert.equal(empty.fake.calls.length, 0);
 
-    const long = await open(ctx, "/try", { method: "POST", body: form({ decision: "Z".repeat(2001) }) });
+    const longText = "Z".repeat(2001);
+    const long = await open(ctx, "/try", { method: "POST", body: form({ decision: longText }) });
     assert.equal(long.res.status, 200);
     assert.match(long.html, /2,000/);
+    assert.match(long.html, /<textarea id="decision" name="decision"[^>]*>Z{2001}<\/textarea>/);
     assert.equal(long.fake.calls.length, 0);
 
     const huge = "decision=" + "a".repeat(16 * 1024);
@@ -244,9 +247,15 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(first.fake.calls[0].check, false);
     assert.equal(first.html.includes(VERDICT) || first.html.includes("Shaky"), true);
 
-    const second = await open(ctx, "/try", { method: "POST", body: form({ decision: "Close the maple stand." }) });
+    const secondDecision = "Close the maple stand.";
+    const second = await open(ctx, "/try", { method: "POST", body: form({ decision: secondDecision }) });
     assert.equal(second.fake.calls.length, 0);
     assert.match(second.html, /already|today/i);
+    assert.match(second.html, /<textarea id="kept-decision" readonly>Close the maple stand\.<\/textarea>/);
+    assert.doesNotMatch(second.html, /<form method="post" action="\/try"/);
+    assert.match(second.html, /Add Grill to ChatGPT or Claude/);
+    assert.match(second.html, /href="\/start\/\?ref=try"/);
+    assert.equal((second.html.match(/<details class="try-example"/g) || []).length, 3);
 
     const next = world({ memory: ctx.memory, now: NEXT_DAY });
     const later = await open(next, "/try", { method: "POST", body: form({ decision: DECISION }) });
@@ -306,7 +315,8 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(timed.html, /href="\/start\/\?ref=try"/);
     assert.doesNotMatch(timed.html, /try again/i);
     assert.doesNotMatch(timed.html, /shorter decision/i);
-    assert.equal(timed.html.includes(DECISION), false);
+    assert.match(timed.html, /<textarea id="kept-decision" readonly>Keep the maple stand on Pine Street this winter\.<\/textarea>/);
+    assert.doesNotMatch(timed.html, /<form method="post" action="\/try"/);
 
     const again = await open(ctx, "/try", { method: "POST", body: form({ decision: "Close the maple stand." }) });
     assert.equal(again.fake.calls.length, 0);
@@ -320,7 +330,11 @@ describe("the /try page", { concurrency: false }, () => {
     const day = await open(dayCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
     assert.equal(day.fake.calls.length, 0);
     assert.match(day.html, /Today's free tries are used up/);
+    assert.match(day.html, /Add Grill to ChatGPT or Claude/);
     assert.match(day.html, /href="\/start\/\?ref=try"/);
+    assert.match(day.html, /<textarea id="kept-decision" readonly>Keep the maple stand on Pine Street this winter\.<\/textarea>/);
+    assert.equal((day.html.match(/<details class="try-example"/g) || []).length, 3);
+    assert.doesNotMatch(day.html, /Grill is busy right now/);
     assert.equal(Number(await dayCtx.memory.command(["GET", dayKey])), DAY_CAP - RESERVE + 1);
 
     const monthCtx = world();
@@ -329,7 +343,10 @@ describe("the /try page", { concurrency: false }, () => {
     const month = await open(monthCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
     assert.equal(month.fake.calls.length, 0);
     assert.match(month.html, /Today's free tries are used up/);
+    assert.match(month.html, /Add Grill to ChatGPT or Claude/);
     assert.match(month.html, /href="\/start\/\?ref=try"/);
+    assert.match(month.html, /<textarea id="kept-decision" readonly>Keep the maple stand on Pine Street this winter\.<\/textarea>/);
+    assert.equal((month.html.match(/<details class="try-example"/g) || []).length, 3);
     assert.equal(Number(await monthCtx.memory.command(["GET", monthKey])), MONTH_CAP - RESERVE + 1);
     assert.equal(Number(await monthCtx.memory.command(["GET", `grill:hosted:tryspend:day:${isoDay(NOW)}`])) || 0, 0);
   });
@@ -391,6 +408,7 @@ describe("the /try page", { concurrency: false }, () => {
     const failed = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
     assert.equal(judge.calls.length, 1);
     assert.match(failed.html, /could not|can't|cannot/i);
+    assert.match(failed.html, /<textarea id="kept-decision" readonly>Keep the maple stand on Pine Street this winter\.<\/textarea>/);
     assert.equal(Number(await ctx.memory.command(["GET", serviceSpendKey(isoMonth(NOW))])), RESERVE);
   });
 
@@ -522,9 +540,90 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(fake.calls.length, 1);
     assert.equal(html.includes(`<script>alert("xss")</script>`), false);
     assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
-    assert.match(html, /Independence not verified/);
-    assert.match(html, /Connect Grill to your AI/);
+    assert.match(html, /Verdict: weak/);
+    assert.match(html, /You didn(?:'|&#39;)t say which AI helped with this, so Grill can(?:'|&#39;)t promise the judge comes from a different company\./);
+    assert.doesNotMatch(html, /Independence not verified/);
+    assert.match(html, /Next time, say (?:'|&#39;)grill this(?:'|&#39;) in ChatGPT or Claude instead of pasting here\./);
+    assert.match(html, /Add Grill to ChatGPT or Claude/);
     assert.match(html, /href="\/start\/\?ref=try"/);
+    assert.doesNotMatch(html, /<form method="post" action="\/try"/);
+    assert.equal(html.includes(DECISION), false);
+  });
+
+  it("shows the judge reason and cheap test on the verdict page without another judge call", async () => {
+    const ctx = world();
+    const cheap = `<img src=x onerror=alert(1)> Ask one customer.`;
+    const judge = fakeJudge({
+      verdict: "holds-with-conditions",
+      reason: "The winter plan is not checked.",
+      challenges: [{ challenge: "No demand check.", falsifier: cheap }],
+    });
+    const { html, fake } = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }), judge });
+    assert.equal(fake.calls.length, 1);
+    assert.match(html, /Verdict: solid if/);
+    assert.match(html, /The winter plan is not checked\./);
+    assert.match(html, /Cheap test: &lt;img src=x onerror=alert\(1\)&gt; Ask one customer\./);
+    assert.equal(html.includes(cheap), false);
+    assert.doesNotMatch(html, /<form method="post" action="\/try"/);
+  });
+
+  it("tells a fourth concurrent visitor to wait, and keeps the typed decision", async () => {
+    const ctx = world();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const judge = fakeJudge({
+      impl: async () => {
+        await gate;
+        return {
+          code: 0,
+          parsed: { verdict: "weak", verdictReason: VERDICT, costUsd: 0.02, challenges: [] },
+          report: VERDICT,
+          stderr: "",
+          ms: 12,
+        };
+      },
+    });
+    const pending = [0, 1, 2].map((i) =>
+      open(ctx, "/try", {
+        method: "POST",
+        body: form({ decision: DECISION }),
+        hdrs: { "x-forwarded-for": `203.0.113.${20 + i}` },
+        judge,
+      }),
+    );
+    const started = Date.now();
+    while (judge.calls.length < 3 && Date.now() - started < 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(judge.calls.length, 3);
+    const fourthDecision = "Keep the Tuesday market stall.";
+    const fourth = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: fourthDecision }),
+      hdrs: { "x-forwarded-for": "203.0.113.30" },
+      judge,
+    });
+    assert.equal(fourth.fake.calls.length, 3);
+    assert.match(fourth.html, /Grill is busy right now\. Wait 20 seconds and try again\./);
+    assert.doesNotMatch(fourth.html, /Today's free tries are used up/);
+    assert.match(fourth.html, /<textarea id="decision" name="decision"[^>]*>Keep the Tuesday market stall\.<\/textarea>/);
+    assert.match(fourth.html, /<form method="post" action="\/try"/);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("cap_hit")])) || 0, 0);
+    release();
+    const finished = await Promise.all(pending);
+    for (const row of finished) {
+      assert.equal(row.fake.calls.length, 3);
+      assert.match(row.html, /Verdict: weak/);
+    }
+    const retry = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: fourthDecision }),
+      hdrs: { "x-forwarded-for": "203.0.113.30" },
+    });
+    assert.equal(retry.fake.calls.length, 1);
+    assert.match(retry.html, /Verdict: weak/);
   });
 
   it("counts anonymous /try funnel events and ignores unknown ?from= labels", async () => {

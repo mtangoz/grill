@@ -10,7 +10,6 @@ import { stripSecrets, renderLayers } from "../scripts/judgeCore.mjs";
 import { accountKeyPepper } from "../scripts/accountKeyCore.mjs";
 import {
   CAP_COUNTER_TTL_SECONDS,
-  JUDGE_PAGE_UNVERIFIED_LINE,
   isoDay,
   isoMonth,
   monthlyCapUsd,
@@ -24,6 +23,7 @@ const BURST_LIMIT = 10;
 const BURST_WINDOW_MS = 10 * 60 * 1000;
 const DAY_TTL = 2 * 24 * 60 * 60;
 const BURST_TTL = 20 * 60;
+const HELD_TTL = 5 * 60;
 const RESERVE_MICROS = toMicros(0.15);
 const DAY_CAP_MICROS = toMicros(0.5);
 const MONTH_CAP_MICROS = toMicros(5);
@@ -35,6 +35,10 @@ const TIMING_HINT = "Takes about 15 to 20 seconds.";
 const LOADING_LINE = "Grilling with an independent judge (about 15 to 20 seconds)...";
 const EXAMPLE_NOTE = "Example only. Not a live grill. Nothing was sent to a judge.";
 const EXAMPLE_CTA = "Add Grill to ChatGPT or Claude";
+const UNVERIFIED_LINE =
+  "You didn't say which AI helped with this, so Grill can't promise the judge comes from a different company.";
+const HANDOFF_LINE = "Next time, say 'grill this' in ChatGPT or Claude instead of pasting here.";
+const BUSY_LINE = "Grill is busy right now. Wait 20 seconds and try again.";
 
 /** Cached sample verdicts. Opening one stays on this page and never calls the judge. */
 const TRY_EXAMPLES = Object.freeze([
@@ -63,6 +67,7 @@ const TRY_STYLE = `<style>
   details.try-example summary { cursor: pointer; min-height: 44px; padding: 10px 0; overflow-wrap: anywhere; }
   #try-wait { margin: 0.35rem 0 0; }
   #try-submit:disabled { opacity: 0.55; cursor: default; }
+  textarea, #try-form input[type="text"], input[type="text"] { font-size: 1rem; }
 </style>`;
 
 /** Inline submit script. CSP already allows unsafe-inline, matching other hosted pages. */
@@ -199,6 +204,20 @@ function monthSpendKey(month) {
   return `grill:hosted:tryspend:month:${month}`;
 }
 
+function heldKey(day) {
+  return `grill:hosted:tryspend:held:${day}`;
+}
+
+function startButton() {
+  return `<p><a class="button" href="${START_HREF}">${esc(EXAMPLE_CTA)}</a></p>`;
+}
+
+function keptDecision(decision) {
+  if (!String(decision || "").trim()) return "";
+  return `<label for="kept-decision">What you sent</label>
+    <textarea id="kept-decision" readonly>${esc(decision)}</textarea>`;
+}
+
 function renderExamples() {
   const items = TRY_EXAMPLES.map(
     (example) => `<details class="try-example" name="try-example">
@@ -214,36 +233,58 @@ function renderExamples() {
     ${items}`;
 }
 
-function renderTry({ decision = "", note = "", verdict = "", usedUp = false, timedOut = false } = {}) {
-  const message = note ? `<p>${esc(note)}</p>` : "";
-  const cap = usedUp
-    ? `<p>Today's free tries are used up. <a href="${START_HREF}">Connect Grill to your AI</a></p>`
-    : "";
-  const timeout = timedOut
-    ? `<p>Today's free try timed out. <a href="${START_HREF}">Connect Grill to your AI</a></p>`
-    : "";
-  const result = verdict
-    ? `<h2>Verdict</h2>
-    <pre id="verdict" class="config">${esc(verdict)}</pre>
-    <p class="small">${esc(JUDGE_PAGE_UNVERIFIED_LINE)}</p>
-    <p><a class="button" href="${START_HREF}">Connect Grill to your AI</a></p>`
-    : "";
-  return page(
-    "Try Grill · Grill",
-    `${TRY_STYLE}
-    <h1>Try one grill</h1>
-    <p>No sign-in is needed. The decision is sent to the judge and not stored. <a href="/privacy/">Privacy</a></p>
-    ${message}${cap}${timeout}${result}
-    <form method="post" action="/try" id="try-form">
+function tryForm(decision) {
+  return `<form method="post" action="/try" id="try-form">
       <label for="decision">What are you deciding?</label>
       <textarea id="decision" name="decision" placeholder="${esc(PLACEHOLDER)}">${esc(decision)}</textarea>
       <p hidden><label for="${HONEYPOT}">Website</label><input id="${HONEYPOT}" name="${HONEYPOT}" type="text" tabindex="-1" autocomplete="off"></p>
       <p class="row"><button type="submit" id="try-submit">Grill this</button></p>
       <p class="small" id="try-wait" hidden aria-live="polite">${esc(LOADING_LINE)}</p>
       <p class="small">${esc(TIMING_HINT)}</p>
-    </form>
-    ${renderExamples()}
-    ${TRY_SCRIPT}`,
+    </form>`;
+}
+
+function renderTry({
+  decision = "",
+  note = "",
+  verdict = "",
+  reason = "",
+  cheapTest = "",
+  usedUp = false,
+  alreadyUsed = false,
+  timedOut = false,
+  locked = false,
+} = {}) {
+  const message = note ? `<p>${esc(note)}</p>` : "";
+  const cap = usedUp ? `<p>Today's free tries are used up.</p>` : "";
+  const timeout = timedOut
+    ? `<p>Today's free try timed out. <a href="${START_HREF}">Connect Grill to your AI</a></p>`
+    : "";
+  const showVerdict = Boolean(verdict || reason);
+  const blocked = usedUp || alreadyUsed;
+  const showForm = !showVerdict && !locked && !blocked;
+  const result = showVerdict
+    ? `<h2>Verdict: ${esc(verdict || "none")}</h2>
+    ${reason ? `<p>${esc(reason)}</p>` : ""}
+    ${cheapTest ? `<p>Cheap test: ${esc(cheapTest)}</p>` : ""}
+    <p class="small">${esc(UNVERIFIED_LINE)}</p>
+    <p>${esc(HANDOFF_LINE)}</p>
+    ${startButton()}`
+    : "";
+  const kept = !showForm && !showVerdict ? keptDecision(decision) : "";
+  const help = blocked ? `${startButton()}${renderExamples()}` : "";
+  const form = showForm ? tryForm(decision) : "";
+  const examples = showForm ? renderExamples() : "";
+  const script = showForm ? TRY_SCRIPT : "";
+  return page(
+    "Try Grill · Grill",
+    `${TRY_STYLE}
+    <h1>Try one grill</h1>
+    <p>No sign-in is needed. The decision is sent to the judge and not stored. <a href="/privacy/">Privacy</a></p>
+    ${message}${cap}${timeout}${result}${kept}${help}
+    ${form}
+    ${examples}
+    ${script}`,
   );
 }
 
@@ -265,6 +306,13 @@ async function incrExpire(deps, key, by, ttl) {
   return next;
 }
 
+async function readCount(deps, key) {
+  const raw = await redis(deps, ["GET", key]);
+  if (raw == null || raw === "") return 0;
+  if (!/^-?\d+$/.test(String(raw))) throw new Error("store");
+  return Number(raw);
+}
+
 function verdictText(outcome, subject) {
   const parsed = outcome?.parsed;
   if (parsed && typeof parsed === "object") {
@@ -275,6 +323,35 @@ function verdictText(outcome, subject) {
     if (brief) return brief;
   }
   return String(outcome?.report || "").trim();
+}
+
+function tryVerdictLabel(parsed) {
+  const raw = typeof parsed?.verdict === "string" ? parsed.verdict.trim() : "";
+  if (raw === "holds-with-conditions") return "solid if";
+  if (raw === "holds") return "solid";
+  if (raw === "refuted") return "doesn't hold up";
+  return raw;
+}
+
+function tryCheapTest(parsed) {
+  const rows = Array.isArray(parsed?.challenges) ? parsed.challenges : [];
+  for (const row of rows) {
+    const test = typeof row?.falsifier === "string" ? row.falsifier.trim() : "";
+    if (test) return test;
+  }
+  return "";
+}
+
+function verdictParts(outcome, subject) {
+  const parsed = outcome?.parsed;
+  if (parsed && typeof parsed === "object") {
+    const label = tryVerdictLabel(parsed);
+    const reason = typeof parsed.verdictReason === "string" ? parsed.verdictReason.trim() : "";
+    const cheapTest = tryCheapTest(parsed);
+    if (label || reason) return { verdict: label, reason, cheapTest };
+  }
+  const fallback = verdictText(outcome, subject);
+  return { verdict: "", reason: fallback, cheapTest: "" };
 }
 
 /**
@@ -306,6 +383,11 @@ async function runJudge({ subject, apiKey, deps }) {
   return job.promise;
 }
 
+function postedFrom(raw) {
+  const form = new URLSearchParams(raw);
+  return typeof form.get("decision") === "string" ? form.get("decision") : "";
+}
+
 export async function handleTry(request, deps) {
   const id = requestId();
   deps = { ...deps, requestId: id };
@@ -322,7 +404,8 @@ export async function handleTry(request, deps) {
     return html(200, renderTry());
   }
 
-  const fail = (note, status = 200) => html(status, renderTry({ note }));
+  let posted = "";
+  const fail = (note, status = 200, extra = {}) => html(status, renderTry({ note, decision: posted, ...extra }));
   const closed = () => fail("Grill could not run the judge just now.");
 
   try {
@@ -354,6 +437,12 @@ export async function handleTry(request, deps) {
     if (burst > BURST_LIMIT) {
       logTry(id, "burst");
       await countTry(deps, "cap_hit");
+      const rawBurst = await readBody(request);
+      if (Buffer.byteLength(rawBurst) > BODY_MAX) {
+        logTry(id, "too-big");
+        return text(413, "That request is too big. Nothing was sent.");
+      }
+      posted = postedFrom(rawBurst);
       return fail("Too many tries. Wait a few minutes.");
     }
 
@@ -369,7 +458,7 @@ export async function handleTry(request, deps) {
       return html(200, renderTry());
     }
 
-    const posted = typeof form.get("decision") === "string" ? form.get("decision") : "";
+    posted = typeof form.get("decision") === "string" ? form.get("decision") : "";
     if (!posted.trim()) {
       logTry(id, "empty");
       return fail("There's no decision to grill.");
@@ -381,6 +470,7 @@ export async function handleTry(request, deps) {
     const cleaned = stripSecrets(posted);
     if (cleaned.secrets.length || cleaned.stripped) {
       logTry(id, "secret");
+      posted = "";
       return fail("This write-up seems to contain a password, key or token, so Grill didn't send it.");
     }
 
@@ -399,7 +489,7 @@ export async function handleTry(request, deps) {
     if (claimed !== "OK") {
       logTry(id, "day-used");
       await countTry(deps, "already_used");
-      return fail("This network already used today's try.");
+      return fail("This network already used today's try.", 200, { alreadyUsed: true });
     }
 
     const releaseDay = async () => {
@@ -430,13 +520,15 @@ export async function handleTry(request, deps) {
       await releaseDay();
       logTry(id, "service-cap");
       await countTry(deps, "cap_hit");
-      return html(200, renderTry({ usedUp: true }));
+      return html(200, renderTry({ usedUp: true, decision: posted }));
     }
 
     const dayKey = daySpendKey(day);
     const monthKey = monthSpendKey(month);
+    const holdKey = heldKey(day);
     let dayReserved = false;
     let monthReserved = false;
+    let held = false;
     const undoHeld = async () => {
       if (monthReserved) {
         await redis(deps, ["INCRBY", monthKey, String(-RESERVE_MICROS)]).catch(() => {});
@@ -446,17 +538,47 @@ export async function handleTry(request, deps) {
         await redis(deps, ["INCRBY", dayKey, String(-RESERVE_MICROS)]).catch(() => {});
         dayReserved = false;
       }
+      if (held) {
+        await redis(deps, ["INCRBY", holdKey, "-1"]).catch(() => {});
+        held = false;
+      }
+    };
+    const releaseHold = async () => {
+      if (!held) return;
+      await redis(deps, ["INCRBY", holdKey, "-1"]).catch(() => {});
+      held = false;
+    };
+    const blockedByBudget = async () => {
+      const dayNow = await readCount(deps, dayKey);
+      const monthNow = await readCount(deps, monthKey);
+      const heldNow = await readCount(deps, holdKey);
+      const reserved = Math.max(0, heldNow) * RESERVE_MICROS;
+      const realizedDay = dayNow - reserved;
+      const realizedMonth = monthNow - reserved;
+      return realizedDay + RESERVE_MICROS > DAY_CAP_MICROS || realizedMonth + RESERVE_MICROS > MONTH_CAP_MICROS;
     };
     try {
+      await incrExpire(deps, holdKey, 1, HELD_TTL);
+      held = true;
       const daySpend = await incrBy(deps, dayKey, RESERVE_MICROS);
       dayReserved = true;
       await redis(deps, ["EXPIRE", dayKey, String(DAY_TTL)]);
       if (daySpend > DAY_CAP_MICROS) {
         await undoHeld();
         await releaseDay();
+        let budgetGone = true;
+        try {
+          budgetGone = await blockedByBudget();
+        } catch {
+          budgetGone = true;
+        }
+        if (!budgetGone) {
+          logTry(id, "busy");
+          return fail(BUSY_LINE);
+        }
         logTry(id, "day-cap");
         await countTry(deps, "cap_hit");
-        return html(200, renderTry({ usedUp: true }));
+        return html(200, renderTry({ usedUp: true, decision: posted }));
       }
       const monthSpend = await incrBy(deps, monthKey, RESERVE_MICROS);
       monthReserved = true;
@@ -464,9 +586,19 @@ export async function handleTry(request, deps) {
       if (monthSpend > MONTH_CAP_MICROS) {
         await undoHeld();
         await releaseDay();
+        let budgetGone = true;
+        try {
+          budgetGone = await blockedByBudget();
+        } catch {
+          budgetGone = true;
+        }
+        if (!budgetGone) {
+          logTry(id, "busy");
+          return fail(BUSY_LINE);
+        }
         logTry(id, "month-cap");
         await countTry(deps, "cap_hit");
-        return html(200, renderTry({ usedUp: true }));
+        return html(200, renderTry({ usedUp: true, decision: posted }));
       }
     } catch {
       await undoHeld();
@@ -484,9 +616,10 @@ export async function handleTry(request, deps) {
       } catch {
         logTry(id, "store-adjust");
       }
+      await releaseHold();
       logTry(id, "judge-error");
       await countTry(deps, "error");
-      return fail("Grill could not run the judge just now.");
+      return fail("Grill could not run the judge just now.", 200, { locked: true });
     }
 
     const reported = Number(outcome?.parsed?.costUsd);
@@ -503,21 +636,22 @@ export async function handleTry(request, deps) {
     } catch {
       logTry(id, "store-adjust");
     }
+    await releaseHold();
 
     if (timedOut(outcome)) {
       logTry(id, "timeout");
       await countTry(deps, "timeout");
-      return html(200, renderTry({ timedOut: true }));
+      return html(200, renderTry({ timedOut: true, decision: posted, locked: true }));
     }
-    const verdict = verdictText(outcome, cleaned.text);
-    if (!outcome || outcome.code !== 0 || !verdict) {
+    const parts = verdictParts(outcome, cleaned.text);
+    if (!outcome || outcome.code !== 0 || !verdictText(outcome, cleaned.text)) {
       logTry(id, "judge-exit");
       await countTry(deps, "error");
-      return fail("The judge didn't send back a verdict.");
+      return fail("The judge didn't send back a verdict.", 200, { locked: true });
     }
     logTry(id, "ok");
     await countTry(deps, "verdict");
-    return html(200, renderTry({ decision: posted, verdict }));
+    return html(200, renderTry({ verdict: parts.verdict, reason: parts.reason, cheapTest: parts.cheapTest }));
   } catch (error) {
     logTry(id, "error");
     return closed();
