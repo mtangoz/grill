@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { handleTry } from "../api/_try.mjs";
+import { handleTry, tryFromEvent, tryMetricKey } from "../api/_try.mjs";
 import { createMemoryRedis, isoDay, isoMonth, serviceSpendKey, toMicros } from "./hostedCore.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -142,7 +142,11 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(html.includes("<script"), false);
     assert.doesNotMatch(html, /posthog|va\.track|grillTrack|google-analytics/i);
     assert.equal(fake.calls.length, 0);
-    assert.equal(ctx.writes.length, 0);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 1);
+    assert.deepEqual(
+      ctx.writes.filter((args) => args[0] === "INCR").map((args) => args[1]),
+      [tryMetricKey("view")],
+    );
   });
 
   it("refuses empty input, over 2,000 characters, a body over 16 KB, and a secret, without calling the judge", async () => {
@@ -411,6 +415,153 @@ describe("the /try page", { concurrency: false }, () => {
     assert.match(html, /Independence not verified/);
     assert.match(html, /Connect Grill to your AI/);
     assert.match(html, /href="\/start\/\?ref=try"/);
+  });
+
+  it("counts anonymous /try funnel events and ignores unknown ?from= labels", async () => {
+    assert.equal(tryFromEvent("home"), "from_home");
+    assert.equal(tryFromEvent("START"), "from_start");
+    assert.equal(tryFromEvent(" home "), "from_home");
+    assert.equal(tryFromEvent("other"), "");
+    assert.equal(tryFromEvent("home:extra"), "");
+    assert.equal(tryMetricKey("view"), "grill:metric:try:view");
+    assert.equal(tryMetricKey("from_home"), "grill:metric:try:from_home");
+    assert.equal(tryMetricKey("nope"), "");
+
+    const off = world({ env: { GRILL_TRY: "off" } });
+    await open(off, "/try?from=home");
+    assert.equal(await off.memory.command(["GET", tryMetricKey("view")]), null);
+
+    const ctx = world();
+    const view = await open(ctx, "/try");
+    assert.equal(view.res.status, 200);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 1);
+
+    const head = await open(ctx, "/try", { method: "HEAD" });
+    assert.equal(head.res.status, 200);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 1, "HEAD is not a view");
+
+    await open(ctx, "/try?from=home");
+    await open(ctx, "/try?from=start");
+    await open(ctx, "/try?from=HOME");
+    const unknown = "QUERY-FROM-MUST-NOT-BECOME-A-KEY";
+    await open(ctx, `/try?from=${encodeURIComponent(unknown)}`);
+    await open(ctx, "/try?from=other");
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 6);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("from_home")])), 2);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("from_start")])), 1);
+    const afterViews = redisDump(ctx.writes);
+    assert.equal(afterViews.includes(unknown), false, afterViews);
+    assert.equal(afterViews.includes("grill:metric:try:other"), false, afterViews);
+    assert.equal(afterViews.includes("grill:metric:try:QUERY"), false, afterViews);
+
+    const markerDecision = "UNIQUE-TRY-FUNNEL-DECISION-4c2e";
+    const markerVerdict = "UNIQUE-TRY-FUNNEL-VERDICT-8a1d";
+    const judge = fakeJudge({ reason: markerVerdict });
+    const submitted = await open(ctx, "/try", { method: "POST", body: form({ decision: markerDecision }), judge });
+    assert.equal(submitted.fake.calls.length, 1);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("submit")])), 1);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("verdict")])), 1);
+
+    const empty = await open(ctx, "/try", { method: "POST", body: form({ decision: "   " }) });
+    assert.match(empty.html, /no decision/i);
+    const honey = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: markerDecision, website: "https://spam.example" }),
+    });
+    assert.equal(honey.fake.calls.length, 0);
+    const cross = await open(ctx, "/try", {
+      method: "POST",
+      body: form({ decision: markerDecision }),
+      hdrs: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(cross.fake.calls.length, 0);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("submit")])), 1, "empty, honeypot and cross-site POSTs are not submits");
+
+    const again = await open(ctx, "/try", { method: "POST", body: form({ decision: "Close the maple stand." }) });
+    assert.match(again.html, /already|today/i);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("submit")])), 2);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("already_used")])), 1);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("verdict")])), 1);
+
+    const timeoutCtx = world();
+    const timeoutJudge = fakeJudge({
+      impl: async () => ({
+        code: 1,
+        parsed: null,
+        report: "",
+        stderr: "[hosted] deadline: judge stopped after 60000ms, timed out",
+        ms: 60000,
+      }),
+    });
+    await open(timeoutCtx, "/try", { method: "POST", body: form({ decision: DECISION }), judge: timeoutJudge });
+    assert.equal(Number(await timeoutCtx.memory.command(["GET", tryMetricKey("submit")])), 1);
+    assert.equal(Number(await timeoutCtx.memory.command(["GET", tryMetricKey("timeout")])), 1);
+    assert.equal(await timeoutCtx.memory.command(["GET", tryMetricKey("verdict")]), null);
+
+    const errorCtx = world();
+    const errorJudge = fakeJudge({
+      impl: async () => {
+        throw new Error("judge failed");
+      },
+    });
+    await open(errorCtx, "/try", { method: "POST", body: form({ decision: DECISION }), judge: errorJudge });
+    assert.equal(Number(await errorCtx.memory.command(["GET", tryMetricKey("submit")])), 1);
+    assert.equal(Number(await errorCtx.memory.command(["GET", tryMetricKey("error")])), 1);
+
+    const dayCtx = world();
+    await dayCtx.memory.command(["SET", `grill:hosted:tryspend:day:${isoDay(NOW)}`, String(DAY_CAP - RESERVE + 1)]);
+    await open(dayCtx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(Number(await dayCtx.memory.command(["GET", tryMetricKey("submit")])), 1);
+    assert.equal(Number(await dayCtx.memory.command(["GET", tryMetricKey("cap_hit")])), 1);
+
+    const burstCtx = world();
+    const burstJudge = fakeJudge();
+    for (let i = 0; i < 10; i += 1) {
+      await open(burstCtx, "/try", { method: "POST", body: form({ decision: "" }), judge: burstJudge });
+    }
+    await open(burstCtx, "/try", { method: "POST", body: form({ decision: DECISION }), judge: burstJudge });
+    assert.equal(burstJudge.calls.length, 0);
+    assert.equal(Number(await burstCtx.memory.command(["GET", tryMetricKey("cap_hit")])), 1);
+    assert.equal(await burstCtx.memory.command(["GET", tryMetricKey("submit")]), null);
+
+    const dump = redisDump(ctx.writes);
+    assert.equal(dump.includes(markerDecision), false, dump);
+    assert.equal(dump.includes(markerVerdict), false, dump);
+    assert.equal(dump.includes(ADDRESS), false, dump);
+    for (const args of ctx.writes) {
+      if (String(args[1] || "").startsWith("grill:metric:try:")) {
+        assert.equal(args[0], "INCR");
+        assert.equal(args.length, 2);
+      }
+    }
+  });
+
+  it("still serves GET and POST /try when the metric INCR fails", async () => {
+    const memory = createMemoryRedis();
+    const ctx = world({
+      memory,
+      redis: async (args) => {
+        if (args[0] === "INCR" && String(args[1]).startsWith("grill:metric:try:")) {
+          throw new Error("metric incr failed");
+        }
+        return memory.command(args);
+      },
+    });
+    const get = await open(ctx, "/try?from=home");
+    assert.equal(get.res.status, 200);
+    assert.match(get.html, /What are you deciding\?/);
+    const post = await open(ctx, "/try", { method: "POST", body: form({ decision: DECISION }) });
+    assert.equal(post.fake.calls.length, 1);
+    assert.equal(post.html.includes(VERDICT) || post.html.includes("Shaky"), true);
+
+    const down = world({
+      redis: async () => {
+        throw new Error("redis down");
+      },
+    });
+    const still = await open(down, "/try");
+    assert.equal(still.res.status, 200);
+    assert.match(still.html, /What are you deciding\?/);
   });
 
   it("never writes the decision or the verdict into Redis", async () => {

@@ -1,6 +1,7 @@
 /**
  * Signed-out first grill at /try. Off unless GRILL_TRY=on and GRILL_TRY_OPENROUTER_KEY is set.
  * The decision is read from the form body only, sent to the same judge, and not stored.
+ * Funnel counts are anonymous INCR keys under grill:metric:try:. A missed count never blocks the page.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { esc, page, WELCOME_HEADERS } from "./_pro.mjs";
@@ -29,6 +30,32 @@ const MONTH_CAP_MICROS = toMicros(5);
 const SERVICE_BUFFER_MICROS = toMicros(5);
 const START_HREF = "/start/?ref=try";
 const HONEYPOT = "website";
+
+const TRY_EVENTS = Object.freeze([
+  "view",
+  "from_home",
+  "from_start",
+  "submit",
+  "verdict",
+  "cap_hit",
+  "already_used",
+  "timeout",
+  "error",
+]);
+
+export function tryMetricKey(event) {
+  return TRY_EVENTS.includes(event) ? `grill:metric:try:${event}` : "";
+}
+
+/** home or start, else "". Case and surrounding space do not matter. Unknown values mint no key. */
+export function tryFromEvent(raw) {
+  const label = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  if (label === "home") return "from_home";
+  if (label === "start") return "from_start";
+  return "";
+}
 
 function tryEnabled(env) {
   const key = typeof env?.GRILL_TRY_OPENROUTER_KEY === "string" ? env.GRILL_TRY_OPENROUTER_KEY.trim() : "";
@@ -84,6 +111,17 @@ async function redis(deps, args) {
   const body = await res.json().catch(() => null);
   if (!body || typeof body !== "object" || !("result" in body)) throw new Error("store");
   return body.result;
+}
+
+/** One anonymous count. A missing store or a failed INCR is ignored. */
+async function countTry(deps, event) {
+  const key = tryMetricKey(event);
+  if (!key) return;
+  try {
+    await redis(deps, ["INCR", key]);
+  } catch {
+    // The page still loads, and a POST still runs. A missed counter is not a blocked try.
+  }
 }
 
 function addressHash(request, env) {
@@ -196,6 +234,11 @@ export async function handleTry(request, deps) {
     return text(405, "That request isn't supported.");
   }
   if (request.method === "GET" || request.method === "HEAD") {
+    if (request.method === "GET") {
+      await countTry(deps, "view");
+      const from = tryFromEvent(new URL(request.url).searchParams.get("from"));
+      if (from) await countTry(deps, from);
+    }
     return html(200, renderTry());
   }
 
@@ -230,6 +273,7 @@ export async function handleTry(request, deps) {
     }
     if (burst > BURST_LIMIT) {
       logTry(id, "burst");
+      await countTry(deps, "cap_hit");
       return fail("Too many tries. Wait a few minutes.");
     }
 
@@ -260,6 +304,8 @@ export async function handleTry(request, deps) {
       return fail("This write-up seems to contain a password, key or token, so Grill didn't send it.");
     }
 
+    await countTry(deps, "submit");
+
     const day = isoDay(now);
     const month = isoMonth(now);
     const usedKey = dayCountKey(day, hash);
@@ -272,6 +318,7 @@ export async function handleTry(request, deps) {
     }
     if (claimed !== "OK") {
       logTry(id, "day-used");
+      await countTry(deps, "already_used");
       return fail("This network already used today's try.");
     }
 
@@ -302,6 +349,7 @@ export async function handleTry(request, deps) {
     if (capMicros - serviceMicros <= SERVICE_BUFFER_MICROS) {
       await releaseDay();
       logTry(id, "service-cap");
+      await countTry(deps, "cap_hit");
       return html(200, renderTry({ usedUp: true }));
     }
 
@@ -327,6 +375,7 @@ export async function handleTry(request, deps) {
         await undoHeld();
         await releaseDay();
         logTry(id, "day-cap");
+        await countTry(deps, "cap_hit");
         return html(200, renderTry({ usedUp: true }));
       }
       const monthSpend = await incrBy(deps, monthKey, RESERVE_MICROS);
@@ -336,6 +385,7 @@ export async function handleTry(request, deps) {
         await undoHeld();
         await releaseDay();
         logTry(id, "month-cap");
+        await countTry(deps, "cap_hit");
         return html(200, renderTry({ usedUp: true }));
       }
     } catch {
@@ -355,6 +405,7 @@ export async function handleTry(request, deps) {
         logTry(id, "store-adjust");
       }
       logTry(id, "judge-error");
+      await countTry(deps, "error");
       return fail("Grill could not run the judge just now.");
     }
 
@@ -375,14 +426,17 @@ export async function handleTry(request, deps) {
 
     if (timedOut(outcome)) {
       logTry(id, "timeout");
+      await countTry(deps, "timeout");
       return html(200, renderTry({ timedOut: true }));
     }
     const verdict = verdictText(outcome, cleaned.text);
     if (!outcome || outcome.code !== 0 || !verdict) {
       logTry(id, "judge-exit");
+      await countTry(deps, "error");
       return fail("The judge didn't send back a verdict.");
     }
     logTry(id, "ok");
+    await countTry(deps, "verdict");
     return html(200, renderTry({ decision: posted, verdict }));
   } catch (error) {
     logTry(id, "error");

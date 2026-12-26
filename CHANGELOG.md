@@ -10,6 +10,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### At merge and deploy: the website and public copy
 
+- `/try` now keeps anonymous funnel counts: views, clicks from `/` and `/start/`, submits, verdicts, and a few block reasons. The homepage and `/start/` links are `/try?from=home` and `/try?from=start`. Unknown `?from=` values are ignored. The counts are numbers only, with no decision text, IP address, or cookie.
 - The homepage and `/start/` each have a plain text link to `/try`. Links from `/try` to `/start/` carry `?ref=try`, so a visit is counted as `grill:metric:start_ref:try` and can set the first-touch `grill_ref` cookie.
 - The `/check-your-ai/` guide now has a short look-back step and three plain questions: when an AI draft is worth challenging, why asking the same AI to double-check does not work, and how to tell if an AI-assisted decision held up. `/chatgpt/` links that guide.
 - On `/try`, a timeout keeps that visitor's one try for the UTC day and says today's free try timed out, with a link to `/start/`. It does not tell them to retry today. A cross-site POST is refused before the 10-minute burst count, so another site cannot lock the visitor out of `/try`.

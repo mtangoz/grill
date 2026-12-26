@@ -480,6 +480,7 @@ const FAMILY_ROWS = {
   "grill:hosted:tryday": "Signed-out `/try` daily count",
   "grill:hosted:tryburst": "Signed-out `/try` burst count",
   "grill:hosted:tryspend": "Signed-out `/try` spend counters",
+  "grill:metric:try": "Signed-out `/try` funnel counts",
   "grill:hosted:react": "Latest grill, so a reaction can name it",
   "grill:hosted:feedback": "Reaction to a grill",
   "grill:hosted:feedbackof": "Reaction to a grill",
