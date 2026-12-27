@@ -60,6 +60,7 @@ import {
   wwwAuthenticate,
   MCP_CONNECT_KEY,
   MCP_SIGNED_IN_KEY,
+  mcpDayKey,
   HOSTED_LOOK_BACK_DESCRIPTION,
   HOSTED_LOOK_BACK_RECORDS,
   CHATGPT_MCP_CLIENT_NAME,
@@ -521,8 +522,11 @@ describe("hosted Grill", { concurrency: false }, () => {
     for (const args of signed.writes) {
       const flat = args.join(" ");
       assert.equal(flat.includes(ua), false);
-      assert.equal(flat.includes("user_invitee"), false);
       assert.equal(flat.includes("Cursor"), false);
+      // The no-account split reads the existing ident link. Count keys still hold no sign-in id.
+      if (String(args[1] || "").startsWith("grill:metric:")) {
+        assert.equal(flat.includes("user_invitee"), false);
+      }
     }
     const second = await postMcp(signed, { jsonrpc: "2.0", id: 8, method: "initialize", params: { protocolVersion: "2025-03-26" } }, { token });
     assert.equal(second.json.result.protocolVersion, "2025-03-26");
@@ -555,6 +559,140 @@ describe("hosted Grill", { concurrency: false }, () => {
     assert.match(ledger, /grill:metric:mcp_signed_in/);
     assert.match(ledger, /text\/event-stream/);
     assert.match(ledger, /no cookie/i);
+  });
+
+  it("counts signed-in MCP initialize, tools/list, tools/call and new accounts per UTC day", async () => {
+    const now = Date.parse("2026-12-27T15:04:00Z");
+    const day = "2026-12-27";
+    const nextDay = Date.parse("2026-12-28T00:00:01Z");
+    assert.equal(mcpDayKey(day, "initialize"), "grill:metric:mcp:day:2026-12-27:initialize");
+    assert.equal(mcpDayKey(day, "tools_list"), "grill:metric:mcp:day:2026-12-27:tools_list");
+    assert.equal(mcpDayKey(day, "tools_call"), "grill:metric:mcp:day:2026-12-27:tools_call");
+    assert.equal(mcpDayKey(day, "new_account"), "grill:metric:mcp:day:2026-12-27:new_account");
+    assert.equal(mcpDayKey(day, "initialize_no_account"), "grill:metric:mcp:day:2026-12-27:initialize_no_account");
+    assert.equal(mcpDayKey(day, "tools_list_no_account"), "grill:metric:mcp:day:2026-12-27:tools_list_no_account");
+    assert.equal(mcpDayKey(day, "nope"), "");
+    assert.equal(mcpDayKey("27-12-2026", "initialize"), "");
+
+    const n = (ctx, stage, when = now) => Number(ctx.memory.command(["GET", mcpDayKey(isoDay(when), stage)])) || 0;
+    const token = signJwt(claims());
+    const ua = "DayFunnelProbe/ua-sentinel-2c91";
+    const accept = "application/json, text/event-stream";
+    const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", clientInfo: { name: "Cursor" } } };
+    const list = { jsonrpc: "2.0", id: 2, method: "tools/list" };
+    const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "no_such_tool", arguments: {} } };
+
+    const unsigned = world();
+    const refused = await handleMcp(
+      new Request(RESOURCE, {
+        method: "POST",
+        headers: { accept, "content-type": "application/json", "user-agent": ua },
+        body: JSON.stringify(init),
+      }),
+      { ...unsigned, now },
+    );
+    assert.equal(refused.status, 401);
+    assert.equal(n(unsigned, "initialize"), 0);
+    assert.equal(n(unsigned, "initialize_no_account"), 0);
+
+    const ctx = world();
+    const firstInit = await postMcp(ctx, init, { token, accept, userAgent: ua, deps: { now } });
+    assert.equal(firstInit.res.status, 200);
+    assert.equal(ctx.memory.command(["GET", MCP_SIGNED_IN_KEY]), "1");
+    assert.equal(n(ctx, "initialize"), 1);
+    assert.equal(n(ctx, "initialize_no_account"), 1);
+    assert.equal(n(ctx, "tools_list"), 0);
+    const ttl = Number(ctx.memory.command(["TTL", mcpDayKey(day, "initialize")]));
+    assert.ok(ttl > 119 * 24 * 60 * 60 && ttl <= 120 * 24 * 60 * 60, `ttl ${ttl}`);
+    ctx.memory.command(["EXPIRE", mcpDayKey(day, "initialize"), "30"]);
+    const secondInit = await postMcp(ctx, { ...init, id: 4 }, { token, deps: { now } });
+    assert.equal(secondInit.res.status, 200);
+    assert.equal(n(ctx, "initialize"), 2);
+    assert.equal(n(ctx, "initialize_no_account"), 2);
+    assert.equal(ctx.memory.command(["GET", MCP_SIGNED_IN_KEY]), "2");
+    const ttlAfter = Number(ctx.memory.command(["TTL", mcpDayKey(day, "initialize")]));
+    assert.ok(ttlAfter > 0 && ttlAfter <= 30, `ttl after second write ${ttlAfter}`);
+
+    const listed = await postMcp(ctx, list, { token, accept, deps: { now } });
+    assert.equal(listed.res.status, 200);
+    assert.equal(n(ctx, "tools_list"), 1);
+    assert.equal(n(ctx, "tools_list_no_account"), 1);
+    const pinged = await postMcp(ctx, { jsonrpc: "2.0", id: 5, method: "ping" }, { token, accept, deps: { now } });
+    assert.equal(pinged.res.status, 200);
+    assert.equal(n(ctx, "tools_list"), 1);
+    assert.equal(n(ctx, "tools_call"), 0);
+
+    const called = await postMcp(ctx, call, { token, deps: { now } });
+    assert.equal(called.res.status, 200);
+    assert.equal(n(ctx, "tools_call"), 1);
+    assert.equal(n(ctx, "new_account"), 1);
+    const calledAgain = await postMcp(ctx, { ...call, id: 6 }, { token, deps: { now } });
+    assert.equal(calledAgain.res.status, 200);
+    assert.equal(n(ctx, "tools_call"), 2);
+    assert.equal(n(ctx, "new_account"), 1);
+
+    const afterAccount = await postMcp(ctx, { ...init, id: 7 }, { token, deps: { now } });
+    assert.equal(afterAccount.res.status, 200);
+    assert.equal(n(ctx, "initialize"), 3);
+    assert.equal(n(ctx, "initialize_no_account"), 2);
+    const listedAfter = await postMcp(ctx, { ...list, id: 8 }, { token, deps: { now } });
+    assert.equal(listedAfter.res.status, 200);
+    assert.equal(n(ctx, "tools_list"), 2);
+    assert.equal(n(ctx, "tools_list_no_account"), 1);
+
+    const later = await postMcp(ctx, { ...init, id: 9 }, { token, deps: { now: nextDay } });
+    assert.equal(later.res.status, 200);
+    assert.equal(n(ctx, "initialize", nextDay), 1);
+    assert.equal(n(ctx, "initialize"), 3);
+
+    for (const args of ctx.writes) {
+      const flat = args.join(" ");
+      assert.equal(flat.includes(ua), false);
+      assert.equal(flat.includes("Cursor"), false);
+      if (String(args[1] || "").startsWith("grill:metric:")) {
+        assert.equal(flat.includes("user_invitee"), false);
+        assert.equal(flat.includes("invitee@example.com"), false);
+      }
+      if (String(args[1] || "").startsWith("grill:metric:mcp:day:")) {
+        assert.ok(args[0] === "INCR" || args[0] === "EXPIRE" || args[0] === "GET" || args[0] === "TTL", flat);
+        assert.match(String(args[1]), /^grill:metric:mcp:day:\d{4}-\d{2}-\d{2}:(initialize|tools_list|tools_call|new_account|initialize_no_account|tools_list_no_account)$/);
+      }
+    }
+    const expire = ctx.writes.find((args) => args[0] === "EXPIRE" && String(args[1]) === mcpDayKey(day, "initialize") && args.includes("NX"));
+    assert.ok(expire, "first write sets TTL with EXPIRE NX");
+    assert.equal(expire[2], String(120 * 24 * 60 * 60));
+
+    const pageCtx = world();
+    const session = signJwt({ iss: "https://clerk.example.test", sub: "user_invitee", exp: Math.floor(Date.now() / 1000) + 3600 });
+    const page = await handleAccount(new Request("https://grillyour.ai/account", { headers: { cookie: `__session=${session}` } }), { ...pageCtx, now });
+    assert.equal(page.status, 200);
+    assert.equal(n(pageCtx, "new_account"), 1);
+    const pageAgain = await handleAccount(new Request("https://grillyour.ai/account", { headers: { cookie: `__session=${session}` } }), { ...pageCtx, now });
+    assert.equal(pageAgain.status, 200);
+    assert.equal(n(pageCtx, "new_account"), 1);
+
+    const broken = world();
+    const orig = broken.redis;
+    broken.redis = async (args) => {
+      if (String(args[0]).toUpperCase() === "INCR" && String(args[1] || "").startsWith("grill:metric:mcp:day:")) {
+        throw new Error("store down");
+      }
+      return orig(args);
+    };
+    const countedAnyway = await postMcp(broken, init, { token: signJwt(claims()), deps: { now } });
+    assert.equal(countedAnyway.res.status, 200);
+    assert.equal(countedAnyway.json.result.protocolVersion, "2025-06-18");
+    const listedAnyway = await postMcp(broken, list, { token: signJwt(claims()), deps: { now } });
+    assert.equal(listedAnyway.res.status, 200);
+    const calledAnyway = await postMcp(broken, call, { token: signJwt(claims()), deps: { now } });
+    assert.equal(calledAnyway.res.status, 200);
+
+    const ledger = readFileSync(join(ROOT, "docs/DATA-LEDGER.md"), "utf8");
+    assert.match(ledger, /grill:metric:mcp:day:/);
+    assert.match(ledger, /initialize_no_account/);
+    assert.match(ledger, /tools_list_no_account/);
+    assert.match(ledger, /new_account/);
+    assert.match(ledger, /120 days/);
   });
 
   it("rejects a bad signature, the wrong issuer, an expired token, a missing token, and a query-string token", async () => {

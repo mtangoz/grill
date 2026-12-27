@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FUNNEL_KEYS as HOSTED_FUNNEL_KEYS, MCP_CONNECT_KEY as HOSTED_MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY as HOSTED_MCP_SIGNED_IN_KEY } from "./hostedCore.mjs";
+import { FUNNEL_KEYS as HOSTED_FUNNEL_KEYS, MCP_CONNECT_KEY as HOSTED_MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY as HOSTED_MCP_SIGNED_IN_KEY, mcpDayKey } from "./hostedCore.mjs";
 import { IMPACT_LOOKBACKS_KEY, IMPACT_UNSUB_KEY } from "./impactDigest.mjs";
 import { normalizeRef } from "../api/_start.mjs";
-import { FOUNDING_COUNT_KEY, FREE_TO_PAID_KEY, FUNNEL_KEYS, IMPACT_EMAIL_KEYS, INSTALL_PINGS_KEY, MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY, PAID_INTENT_KEYS, START_REF_LABELS, START_VIEWS_KEY, WAITLIST_SIGNUPS_KEY, readWeeklyMetrics, startRefLine, weeklyMetricLines } from "./weeklyMetricsCore.mjs";
+import { FOUNDING_COUNT_KEY, FREE_TO_PAID_KEY, FUNNEL_KEYS, IMPACT_EMAIL_KEYS, INSTALL_PINGS_KEY, MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY, PAID_INTENT_KEYS, START_REF_LABELS, START_VIEWS_KEY, WAITLIST_SIGNUPS_KEY, mcpSignedInDayTotals, readWeeklyMetrics, startRefLine, weeklyMetricLines } from "./weeklyMetricsCore.mjs";
 import * as weekly from "./weeklyMetricsCore.mjs";
 
 /** The bounds of the label scan. Pinned here, so a change to them is a change to this test. */
@@ -273,6 +273,41 @@ describe("weekly metrics", () => {
     assert.equal(lines[8], "signup refs: none");
     assert.equal(startRefLine({ home: 2 }, "complete"), "start refs: home 2");
     assert.equal(startRefLine({}, "capped"), "start refs: none (label scan capped: some labels not read)");
+  });
+
+  it("sums the last 7 UTC days of signed-in MCP funnel counts", async () => {
+    const now = Date.parse("2026-12-27T15:04:00Z");
+    const values = {
+      [mcpDayKey("2026-12-27", "initialize")]: "3",
+      [mcpDayKey("2026-12-21", "initialize")]: "2",
+      [mcpDayKey("2026-12-20", "initialize")]: "9",
+      [mcpDayKey("2026-12-26", "tools_list")]: "4",
+      [mcpDayKey("2026-12-27", "tools_call")]: "1",
+      [mcpDayKey("2026-12-22", "new_account")]: "1",
+      [mcpDayKey("2026-12-27", "initialize_no_account")]: "2",
+      [mcpDayKey("2026-12-25", "tools_list_no_account")]: "5",
+    };
+    const seen = [];
+    const totals = await mcpSignedInDayTotals(async (args) => {
+      seen.push(args);
+      assert.equal(args[0], "GET");
+      assert.equal(args.length, 2);
+      return values[args[1]] ?? null;
+    }, now);
+    assert.deepEqual(totals, {
+      initialize: 5,
+      tools_list: 4,
+      tools_call: 1,
+      new_account: 1,
+      initialize_no_account: 2,
+      tools_list_no_account: 5,
+    });
+    assert.equal(seen.length, 7 * 6);
+    assert.equal(seen.some((args) => String(args[1]).includes("2026-12-20")), false);
+    assert.equal(mcpDayKey("2026-12-27", "initialize"), "grill:metric:mcp:day:2026-12-27:initialize");
+    const lines = weeklyMetricLines(await readWeeklyMetrics(ENV, fetchFor({})));
+    assert.equal(lines[10], "connect attempts: 0");
+    assert.equal(lines[11], "signed-in connects: 0");
   });
 
   it("snapshot.sh appends the weekly lines after the Pro-interest line", () => {

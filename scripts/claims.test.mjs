@@ -495,6 +495,7 @@ const FAMILY_ROWS = {
   "grill:hosted:refpending": "`/start` source",
   "grill:metric:mcp_connect": "Connect attempt and signed-in connect",
   "grill:metric:mcp_signed_in": "Connect attempt and signed-in connect",
+  "grill:metric:mcp": "Signed-in MCP daily funnel counts",
   "grill:metric:paid_intent_pricing": "Paid-intent counts",
   "grill:metric:paid_intent_checkout": "Paid-intent counts",
   "grill:metric:paid_intent_notify": "Paid-intent counts",
