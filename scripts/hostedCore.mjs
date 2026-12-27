@@ -1409,6 +1409,22 @@ export const FUNNEL_KEYS = Object.freeze({
  */
 export const MCP_CONNECT_KEY = "grill:metric:mcp_connect";
 export const MCP_SIGNED_IN_KEY = "grill:metric:mcp_signed_in";
+/** Per-UTC-day signed-in MCP funnel. Integers only. About 120 days, then they expire. */
+export const MCP_DAY_TTL_SECONDS = 120 * 24 * 60 * 60;
+export const MCP_DAY_STAGES = Object.freeze([
+  "initialize",
+  "tools_list",
+  "tools_call",
+  "new_account",
+  "initialize_no_account",
+  "tools_list_no_account",
+]);
+/** Day and stage only. An unknown stage or a day that is not YYYY-MM-DD mints no key. */
+export function mcpDayKey(day, stage) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
+  if (!MCP_DAY_STAGES.includes(stage)) return "";
+  return `grill:metric:mcp:day:${day}:${stage}`;
+}
 /** An initialize is a short JSON-RPC message. A larger body is not counted, and it is not read. */
 export const MCP_CONNECT_BODY_MAX = 8192;
 
@@ -2645,9 +2661,12 @@ export function createMemoryRedis() {
           for (const [field, value] of hashes.get(key) || []) flat.push(field, value);
           return flat;
         }
-        case "EXPIRE":
+        case "EXPIRE": {
+          const nx = args.slice(3).some((part) => String(part).toUpperCase() === "NX");
+          if (nx && expiry.has(key)) return 0;
           expiry.set(key, Date.now() + Number(args[2]) * 1000);
           return 1;
+        }
         case "TTL": {
           if (!strings.has(key) && !sets.has(key) && !zsets.has(key) && !lists.has(key) && !hashes.has(key)) return -2;
           const exp = expiry.get(key);

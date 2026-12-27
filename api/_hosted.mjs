@@ -145,6 +145,8 @@ import {
   MCP_CONNECT_BODY_MAX,
   MCP_CONNECT_KEY,
   MCP_SIGNED_IN_KEY,
+  MCP_DAY_TTL_SECONDS,
+  mcpDayKey,
   acceptsMcpStream,
   isMcpInitialize,
   hasLookback,
@@ -676,6 +678,41 @@ async function countFunnel(deps, key) {
   } catch {
     // ignored on purpose
   }
+}
+
+/**
+ * A signed-in MCP step for one UTC day. Best effort: a missed count never fails the request.
+ * The first write sets a TTL of about 120 days. Later writes leave that TTL alone.
+ */
+async function countMcpDay(deps, stage) {
+  const key = mcpDayKey(isoDay(nowOf(deps)), stage);
+  if (!key) return;
+  try {
+    await redis(deps, ["INCR", key]);
+    await redis(deps, ["EXPIRE", key, String(MCP_DAY_TTL_SECONDS), "NX"]);
+  } catch {
+    // ignored on purpose
+  }
+}
+
+/**
+ * True when this Clerk sub already maps to a Grill person. One read of the existing
+ * ident link. A failed read returns null, and the no-account count is skipped.
+ */
+async function signedInHasPerson(deps, sub) {
+  try {
+    const known = await redis(deps, ["GET", identKey(deps.env, sub)]);
+    return typeof known === "string" && known.length > 0;
+  } catch {
+    return null;
+  }
+}
+
+async function countSignedInMcpStage(deps, sub, stage) {
+  await countMcpDay(deps, stage);
+  if (stage !== "initialize" && stage !== "tools_list") return;
+  const hasPerson = await signedInHasPerson(deps, sub);
+  if (hasPerson === false) await countMcpDay(deps, `${stage}_no_account`);
 }
 
 // ── Outside counters ─────────────────────────────────────────────────────────
@@ -1604,6 +1641,7 @@ async function ensureAccount(userId, email, deps, human, ref = "", refAt = 0, su
     if (!arrival && pending && sub) arrival = await peekPendingRef(sub, deps);
     if (arrival) account.ref = arrival;
     await saveAccount(account, deps);
+    await countMcpDay(deps, "new_account");
     try {
       await countAccountRef((args) => redis(deps, args), account, deps.env, "signup");
     } catch {
@@ -3539,6 +3577,7 @@ export async function handleMcp(request, deps) {
     if (msg.method === "initialize") {
       rememberClientCompany(who.payload, msg.params, userAgent);
       await countFunnel(deps, MCP_SIGNED_IN_KEY);
+      await countSignedInMcpStage(deps, who.payload.sub, "initialize");
       return rpcResponse(
         rpcId,
         {
@@ -3551,8 +3590,12 @@ export async function handleMcp(request, deps) {
       );
     }
     if (msg.method === "ping") return rpcResponse(rpcId, {}, request);
-    if (msg.method === "tools/list") return rpcResponse(rpcId, { tools: hostedTools() }, request);
+    if (msg.method === "tools/list") {
+      await countSignedInMcpStage(deps, who.payload.sub, "tools_list");
+      return rpcResponse(rpcId, { tools: hostedTools() }, request);
+    }
     if (msg.method === "tools/call") {
+      await countMcpDay(deps, "tools_call");
       const user = await clerkUser(who.payload.sub, deps);
       const gate = await admit(user, deps, who.payload.sub);
       if (!gate.email) return rpcResponse(rpcId, toolText("Grill needs a verified email on this account before it can run.", true), request);

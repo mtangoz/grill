@@ -7,6 +7,7 @@
  * import those writers, so the report can ship on its own.
  */
 import { redisCommand } from "../api/_account.mjs";
+import { isoDay, mcpDayKey } from "./hostedCore.mjs";
 import { readEmailExperiment } from "./impactDigest.mjs";
 
 export const PAID_INTENT_KEYS = Object.freeze({
@@ -31,6 +32,27 @@ export const START_VIEWS_KEY = "grill:metric:start_views";
 /** Same strings as hostedCore. An initialize with no sign-in, then one with a sign-in. */
 export const MCP_CONNECT_KEY = "grill:metric:mcp_connect";
 export const MCP_SIGNED_IN_KEY = "grill:metric:mcp_signed_in";
+/** Same stages as hostedCore.mcpDayKey. Last 7 UTC days, including today. */
+export const MCP_DAY_STAGES = Object.freeze([
+  "initialize",
+  "tools_list",
+  "tools_call",
+  "new_account",
+  "initialize_no_account",
+  "tools_list_no_account",
+]);
+
+/** Sum the last 7 UTC days of signed-in MCP funnel counts. Read-only. Missing keys are 0. */
+export async function mcpSignedInDayTotals(command, now = Date.now()) {
+  const totals = Object.fromEntries(MCP_DAY_STAGES.map((stage) => [stage, 0]));
+  for (let i = 0; i < 7; i += 1) {
+    const day = isoDay(now - i * 24 * 60 * 60 * 1000);
+    for (const stage of MCP_DAY_STAGES) {
+      totals[stage] += Number(await command(["GET", mcpDayKey(day, stage)])) || 0;
+    }
+  }
+  return totals;
+}
 /**
  * Fixed channel labels for /start?ref= and /?ref=, always read and always listed first, in this
  * order. Any other label with a count is found by one bounded SCAN and listed after them.
