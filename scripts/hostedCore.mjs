@@ -2215,6 +2215,21 @@ export const HOSTED_NO_ADDITIONS =
   "Do not add a fact list, a confidence question, or a record. Do not add a disclaimer to Grill's text.";
 
 /**
+ * Hosted chat only. OWN_PLAN_RULE sits far down a long tool description and near the end of
+ * the initialize instructions, so a host can miss it and repeat Grill's closing line as a
+ * menu. This sentence is placed near the top of both hosted surfaces. The installed local
+ * tool does not use it.
+ */
+export const HOSTED_OWN_PLAN_HANDOFF =
+  "If the subject is a plan or recommendation you wrote and the verdict is Shaky or Doesn't hold up: show Grill's text as written, including its closing line once, then after the run note add your own updated recommendation as one clear call (keep it, change it to X, or drop it), labelled as yours, then your What Grill changed section. If you then revise and grill again, still give that updated call first. Revising your own plan is not starting the decision. The closing line is there for the user to use if they want more; do not repeat it back to the user as a menu.";
+
+// The installed grill description forbids adding a required question. Hosted chat keeps that
+// ban, and names the one exception the handoff above requires after the run note.
+export const LOCAL_ONLY_REQUIRED_QUESTION = "Do not add a required question.";
+export const HOSTED_REQUIRED_QUESTION =
+  "Do not add a required question, except your own updated recommendation and What Grill changed section after the run note when the rule above applies.";
+
+/**
  * The quality check is a second place the write-up goes, and it is on unless the call turns
  * it off. The assistant is told here, in the tool description a reviewer reads.
  */
@@ -2287,8 +2302,10 @@ export function hostedTools() {
       ...grill,
       description: `${grill.description
         .replace(LOCAL_ONLY_OPENING, HOSTED_OPENING)
+        .replace(`${HOSTED_OPENING} `, `${HOSTED_OPENING} ${HOSTED_OWN_PLAN_HANDOFF} `)
         .replace(localDisclosure, hostedDisclosure)
         .replace(LOCAL_ONLY_NO_ADDITIONS, HOSTED_NO_ADDITIONS)
+        .replace(LOCAL_ONLY_REQUIRED_QUESTION, HOSTED_REQUIRED_QUESTION)
         .replace(LOCAL_ONLY_JUDGE_SETTING, "")} ${HOSTED_GRILL_TAIL}`,
       annotations: { title: "Grill a decision", readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       inputSchema: {
@@ -2427,6 +2444,7 @@ export function withYourGrillsFooter(text, records) {
 
 export const HOSTED_INSTRUCTIONS = [
   "Grill sends the decision as the person stated it to an outside judge picked by openrouter/auto.",
+  HOSTED_OWN_PLAN_HANDOFF,
   "Exclude only the company that wrote the write-up. Never use this chat's own model as the judge, and never pin a model, including for speed or cost.",
   "Do not rewrite the decision, do not add your own case against, and do not wait for an OK.",
   "Ask at most one short question, and only if the decision is truly unclear, such as what the goal is.",
@@ -2434,7 +2452,7 @@ export const HOSTED_INSTRUCTIONS = [
   `If the result starts with the outside-judge sentence, show that one line once, and do not repeat it later. ${OWN_DISCLOSURE_RULE} Every result ends with a two-line run note (models and time, then privacy), after the closing line. Show it as written. Never drop the run note. Never put it before the verdict. ${INDEPENDENCE_RELAY}`,
   "If grill returns a job id, call grill_result right now with that job id, before you reply to the person, and keep calling until the note arrives. Do not ask the person to check, and do not ask them for a job id.",
   "If three grills are still running, wait about 2 minutes and call grill again yourself. Do not ask the person for a job id.",
-  "Relay layer 1 as written. It is at most 50 words, plus one line of at most 25 words after the verdict: The question that would change this. Never put that line before the verdict. Do not add a required question, a fact list, a confidence question, or a line of your own. It already ends with the next-step line.",
+  "Relay layer 1 as written. It is at most 50 words, plus one line of at most 25 words after the verdict: The question that would change this. Never put that line before the verdict. Do not add a required question, a fact list, a confidence question, or a line of your own, except your own updated recommendation and What Grill changed section after the run note when the rule above applies. It already ends with the next-step line.",
   "When the note has a line that starts with Look back on, show that one line after the verdict. It is optional. Do not add one when it is not there. Never on a quick or bulk grill.",
   "When they say more, why, or what else, call grill_result with detail more. When they say options, help me decide, or they are stuck, call grill_result with detail options. When they say full report, call grill_result with detail full. Call grill_result with detail deepen only when the person asks to deepen or go bigger. Do not call it on a quick or bulk grill, and do not ask them to. Pass job_id if you have one. A follow: line is a job id for you. Never show it. Do not write a layer yourself.",
   "Never present an answer as Grill's, or label it a Grill verdict, unless grill or grill_result returned it in this conversation; if the tool isn't available or fails, say Grill didn't run instead of imitating it.",

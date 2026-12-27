@@ -462,7 +462,7 @@ describe("the hosted grill tool reads true on every host", () => {
       hostedCore.HOSTED_OPENING,
       "Send a decision, plan or forecast to an outside AI judge. The judge is from a different company than the one whose model wrote it, when Grill can tell which that is. When it cannot, the verdict says so.",
     );
-    assert.ok(grill.description.startsWith(`${hostedCore.HOSTED_OPENING} The judge is picked by openrouter/auto.`), grill.description.slice(0, 260));
+    assert.ok(grill.description.startsWith(`${hostedCore.HOSTED_OPENING} ${hostedCore.HOSTED_OWN_PLAN_HANDOFF} The judge is picked by openrouter/auto.`), grill.description.slice(0, 260));
     // One "different company" in the whole description, and it is the conditional one.
     assert.equal(grill.description.split("different company").length, 2);
     assert.match(grill.description, /openrouter\/auto/);
