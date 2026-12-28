@@ -75,13 +75,13 @@ const PAGE_TEXT = [
   "15 minutes, records on or off. Every grill that gets a verdict, records on or off, leaves an encrypted copy of the full decision and the short verdict for 15 minutes, so that a reaction can include it. Grill's operators hold the key. For the same 15 minutes Grill keeps a salted one-way fingerprint of the decision, so that a retry of the same grill is counted once. When records are off, or the judge takes longer than 45 seconds, the result also waits 15 minutes, encrypted with a key that is in the job ID your assistant gets back.",
   "The records question. The first grill on a new account asks once whether to keep records, with one paragraph on where the decision goes. Grill tells your assistant to ask you once before keeping records. Grill's server does not check that it asked. It acts on the yes or no the assistant sends. If the assistant sends a yes or no with its first call, you do not see the question or the paragraph. Until there is an answer, the decision is not sent on and not kept.",
   "If you keep records. Grill saves a draft when the verdict comes back, before you say what you chose. The draft holds the saved title: a labeled decision line, or a one-line question, or the first line (up to 2,000 characters), the verdict, the cheap test, the first two challenges, uncut, any numbered points written in the decision, any prediction, goal or guardrail in your words, the app it came from, and the longer versions of the verdict. It is deleted after 14 days if you never state a choice, or when you turn records off or press Delete all. When you state a choice, it becomes your decision record, which stays until you delete it. Records and drafts are encrypted, and Grill's operators could open them.",
-  "The Monday email. It is on unless you turn it off. It goes on a Monday when your account saved a decision that week or a look-back came due. It is sent through Resend. It carries your email address, how many of that week's grills changed your call, counts of unclear or flagged verdicts, and for each look-back that came due, the first sentence of that decision with three links to say how it went. To write it, a job opens kept records each Monday. One account in four, fixed by its account ID, is held out and gets no email, to test whether the email helps. Lists of account IDs, of who was sent the email, who was held out and who came back within a week, are kept 180 days. Sending is set to stop after 25 January 2027.",
-  "The address that starts the Monday job. The web address that starts the Monday job is public and needs no sign-in. Anyone can call it, and it returns three counts: emails sent, held out and skipped. A second call on the same Monday does not send anyone a second email.",
+  "The Friday email. It is on unless you turn it off. It goes on a Friday at 18:00 UTC when your account saved a decision that week or has an eligible look-back. It is sent through Resend. It carries your email address, how many of that week's grills changed your call, counts of unclear or flagged verdicts, and the first sentence of up to 3 un-reviewed look-backs, with three links to say how each one went: due and overdue high-stakes look-backs first, then newly due normal or low ones. To write it, a job opens kept records each Friday. One account in four, fixed by its account ID, is held out and gets no email, to test whether the email helps. Lists of account IDs, of who was sent the email, who was held out and who came back within a week, are kept 180 days. Sending is set to stop after 19 March 2027.",
+  "The address that starts the Friday job. The web address that starts the Friday job is public and needs no sign-in. Anyone can call it, and it returns three counts: emails sent, held out and skipped. A second call on the same Friday does not send anyone a second email.",
   "The quality check. Unless you say skip the check, the decision also goes to one fixed model at TypeSafe, called Jev, through OpenRouter, to check the judge's work. It gets the masked decision (the first 60,000 characters), your question, the verdict and the top five challenges. That request asks OpenRouter to use only TypeSafe's zero-retention endpoint for that model. If it cannot, the check is unavailable and nothing is scored. A weekly check also flags it if that endpoint is no longer served or leaves OpenRouter's zero-retention list, and Grill reads an answer only if TypeSafe served it. In chat there is no account setting that turns it off. You say skip the check, one grill at a time.",
   "A reaction. If you tell your assistant a grill helped or did not, Grill keeps the rating, your one-line reason, the verdict label, the judge model, the time and a one-way hash of your account ID, for 180 days, encrypted with a key Grill's operators hold. The decision is added only if you say yes to sending that grill.",
   "The counters. When a grill on your account first gets a verdict, when you grill again 20 hours or more later, when you first answer the records question, and when you save a choice or a look-back, Grill adds one to a counter. The counters hold whole numbers, each filed under a day (your first grill, your answer, your choice, or the day a look-back falls due) or under the name of the app. They hold no title, text, verdict or account ID. Accounts on Grill's own list of maintainer, test and reviewer addresses are not counted. With few accounts these numbers describe a handful of people, and Grill's operators can tell who.",
   "What goes with the counters. Nobody is counted while that list is not set. No job opens a kept record to make these counts, and deleting a record or the account does not lower one. A counted account has a few marks under its account ID: the time of its first grill with a verdict, a mark once it has been counted as coming back, and the day its first look-back is counted under. They are deleted with the account. A saved decision also holds the time of its first look-back answer and the day its look-back is counted under. The export shows them as lookback_first_at and lookback_counted_day. Two more keys each hold one day: the day counting began, and the last day Grill's server handled one of these events, from any account, while that list was set.",
-  "Kept either way. Your account holds your email address and the label of the link you first arrived from (for example askgrill), used only to count which outreach brings users. The time, cost and judge model of your last 400 grills. Daily and monthly counts of your use, counts of active people made from one-way hashes, and Grill-wide counts of grills, choices and look-backs. Deleting your account removes your records, drafts, reactions, account and that list of grills. It does not lower any count, and your account ID stays in the Monday email lists until they expire.",
+  "Kept either way. Your account holds your email address and the label of the link you first arrived from (for example askgrill), used only to count which outreach brings users. The time, cost and judge model of your last 400 grills. Daily and monthly counts of your use, counts of active people made from one-way hashes, and Grill-wide counts of grills, choices and look-backs. Deleting your account removes your records, drafts, reactions, account and that list of grills. It does not lower any count, and your account ID stays in the Friday email lists until they expire.",
   "Cookies. A link with a source tag sets one cookie the first time, holding that label (for example askgrill) and the time it was set, for about 90 days. A later tag does not replace it. Grill stores that label on the account, used only to count which outreach brings users. If a signed-in visit holds that cookie, or just received it, Grill may keep the same label for up to 7 days under a hash of the sign-in, until the account stores it or the 7 days end. Signing in sets sign-in cookies.",
   "Which company judges. The judge is from a different company than the one that wrote the plan, when Grill can tell which that is. Grill can tell when it recognises the app you connected from, or when your assistant names its company on the call. A company your assistant names replaces the one Grill recognised. In Cursor, or in an app Grill does not recognise, nobody is ruled out, and the verdict ends with a line that starts \"Independence not verified:\", such as \"Independence not verified: Grill couldn't tell which company's model wrote this, so no company was ruled out.\"",
   "The installed tool",
@@ -115,7 +115,7 @@ const PAGE_TEXT = [
   "TypeSafe. The quality check. It sees the masked decision, your question, the verdict and the top five challenges, with no zero-retention flag on that request.",
   "Clerk. It runs sign-in with an email code or with Google, and keeps your email and the sign-in events. If you use Google, Google shares with Grill your name, email address and profile picture. Grill uses the verified email to identify your account. Chat apps you connect may receive your name and picture. On the /judge link it can get the address with your decision in it.",
   "Upstash. It stores what Grill keeps. Records, drafts, the 15-minute copy and reactions are encrypted before they reach it. Your account, with your email address, and the counts are not.",
-  "Resend. It sends the Monday email, so it sees your address, the week's counts and the first sentence of each decision that came due. It also sends the launch list emails.",
+  "Resend. It sends the Friday email, so it sees your address, the week's counts and the first sentence of up to 3 look-backs listed in that email. It also sends the launch list emails.",
   "Vercel. It hosts this site and Grill's server. Its request log sees each address asked for, including a /judge link with a decision in it. It counts website visits without cookies.",
   "Only in some setups. AgentID, when an agent signs in for a person, tells Grill that person's verified email. PostHog counts website visits too, only if Grill's operators switch it on.",
   "Connect Grill",
@@ -290,7 +290,7 @@ const unconditional = (text) =>
     .filter((sentence) => /\b(different|another) company\b/i.test(sentence))
     .filter((sentence) => !STANDS_ALONE.some((shape) => shape.test(sentence)));
 
-/** "2027-01-25" as the page writes it. */
+/** "2027-03-19" as the page writes it. */
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const dayWords = (iso) => {
   const [year, month, date] = iso.split("-").map(Number);
@@ -438,19 +438,19 @@ describe("the statements /data-flow/ must make", () => {
     assert.ok(RECORDS_NOTE.endsWith(CANONICAL), "the paragraph under the question links this page");
   });
 
-  it("6: the Monday email, on unless turned off, through Resend, what it carries, the job that opens records, the holdout, the 180-day lists and the stop date", () => {
+  it("6: the Friday email, on unless turned off, through Resend, what it carries, the job that opens records, the holdout, the 180-day lists and the stop date", () => {
     says(
       built,
       SECTIONS.chat,
       "It is on unless you turn it off.",
       "It is sent through Resend.",
-      "It carries your email address, how many of that week's grills changed your call, counts of unclear or flagged verdicts, and for each look-back that came due, the first sentence of that decision with three links to say how it went.",
-      "To write it, a job opens kept records each Monday.",
+      "It carries your email address, how many of that week's grills changed your call, counts of unclear or flagged verdicts, and the first sentence of up to 3 un-reviewed look-backs, with three links to say how each one went: due and overdue high-stakes look-backs first, then newly due normal or low ones.",
+      "To write it, a job opens kept records each Friday.",
       "One account in four, fixed by its account ID, is held out and gets no email, to test whether the email helps.",
       "Lists of account IDs, of who was sent the email, who was held out and who came back within a week, are kept 180 days.",
       `Sending is set to stop after ${dayWords(IMPACT_PILOT_LAST)}.`,
     );
-    assert.equal(dayWords(IMPACT_PILOT_LAST), "25 January 2027");
+    assert.equal(dayWords(IMPACT_PILOT_LAST), "19 March 2027");
     // One in four, from the code: the split is the account ID's hash, modulo 4.
     const digest = read("scripts/impactDigest.mjs");
     assert.match(digest, /return byte % 4 === 0 \? "holdout" : "send";/);
@@ -485,8 +485,8 @@ describe("the statements /data-flow/ must make", () => {
     assert.match(read("api/_hosted.mjs"), /check: args\.quality_check !== false,/);
   });
 
-  it("8: the address that starts the Monday job is public and returns three counts", () => {
-    says(built, SECTIONS.chat, "The web address that starts the Monday job is public and needs no sign-in. Anyone can call it, and it returns three counts: emails sent, held out and skipped.");
+  it("8: the address that starts the Friday job is public and returns three counts", () => {
+    says(built, SECTIONS.chat, "The web address that starts the Friday job is public and needs no sign-in. Anyone can call it, and it returns three counts: emails sent, held out and skipped.");
     assert.match(read("api/_hosted.mjs"), /return \{ sent, held, skipped, week: week\.key \};/);
     assert.match(read("api/hosted.js"), /if \(r === "digest"\) return \["digest", handleImpactDigest\];/);
   });

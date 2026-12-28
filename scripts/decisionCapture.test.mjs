@@ -460,12 +460,12 @@ describe("stakes and ranked look-backs on /decisions", () => {
   });
 });
 
-describe("Monday impact digest stays untouched", () => {
-  it("does not change scripts/impactDigest.mjs", () => {
+describe("Friday impact digest ranks high-stakes look-backs", () => {
+  it("keeps waiting-draft copy out of the digest and ranks by stakes", () => {
     const source = readFileSync(join(ROOT, "scripts/impactDigest.mjs"), "utf8");
     assert.match(source, /export function digestForAccount/);
     assert.match(source, /export function newlyDueLookbacks/);
-    assert.equal(source.includes("stakes"), false);
+    assert.match(source, /stakesOf/);
     assert.equal(source.includes("waiting draft"), false);
     assert.equal(source.includes("Not yet, ask me later"), false);
   });

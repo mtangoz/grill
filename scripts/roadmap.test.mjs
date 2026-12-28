@@ -93,7 +93,7 @@ describe("later ideas and competitor notes", () => {
     assert.ok(section.includes(`The next ${COHORT_SIZE} are the first ${COHORT_SIZE} that fall due after the read day`));
     assert.ok(section.includes(`If the second read has ${KILL_BELOW} to ${KEEP_FROM - 1} done within ${DONE_DAYS} days, rules 2 and 3 do not decide it: it goes to the owner.`));
     assert.ok(section.includes("Only look-back dates set after the counters went live are counted"));
-    assert.ok(section.includes(`after the last Monday email (${LAST_EMAIL_DAY})`));
+    assert.ok(section.includes(`after the last Friday email (${LAST_EMAIL_DAY})`));
     assert.ok(section.includes("Where to read it: `node scripts/outside-loop.mjs`."));
     assert.match(strategy, /\*\*Grill of the rewrite\.\*\* Run on 2026-11-13 .*Verdict: \*\*Shaky\*\*\./);
   });

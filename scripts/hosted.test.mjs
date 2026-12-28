@@ -5442,7 +5442,7 @@ describe("outside counters, written when the event happens", { concurrency: fals
     assert.doesNotMatch(digest, /outside|HINCRBY|HGETALL/i);
     const entry = readFileSync(join(ROOT, "api/hosted.js"), "utf8");
     assert.doesNotMatch(entry, /outside|HINCRBY/i);
-    assert.deepEqual(JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8")).crons, [{ path: "/api/hosted?__route=digest", schedule: "0 14 * * *" }]);
+    assert.deepEqual(JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8")).crons, [{ path: "/api/hosted?__route=digest", schedule: "0 18 * * *" }]);
     // The counting helpers never load or decrypt a record. They use what the person's request already holds.
     const helpers = hosted.slice(hosted.indexOf("// ── Outside counters"), hosted.indexOf("/** A pilot count."));
     assert.ok(helpers.length > 1000, "found the outside counter helpers");

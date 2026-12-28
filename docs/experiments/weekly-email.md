@@ -4,12 +4,12 @@ Set on 8 Nov 2026, before the first send. Changing a number here after a send ne
 
 ## Question
 
-Does the Monday note make people come back and log what happened? The goal is curiosity about impact (did a grill change the call) and retention through look-backs and Yes or No taps.
+Does the Friday note make people come back and log what happened? The goal is curiosity about impact (did a grill change the call) and retention through look-backs and Yes or No taps.
 
 ## When it ends: people reached, not weeks
 
-- Read out once **30 different people have received at least one note and there have been 60 sends**, then wait **7 more days** so the last Monday's returns are in.
-- Backstop: the last send is **25 Jan 2027** (12 Mondays). Read out 7 days later even if the numbers fall short.
+- Read out once **30 different people have received at least one note and there have been 60 sends**, then wait **7 more days** so the last Friday's returns are in.
+- Backstop: the last send is **19 Mar 2027** (12 Fridays). Read out 7 days later even if the numbers fall short.
 - Too little data is not a reason to stop. It is cheap and reversible, so we decide on what we have, say how sure we are, and keep measuring.
 
 ## Holdout
@@ -20,7 +20,7 @@ Does the Monday note make people come back and log what happened? The goal is cu
 
 ## Primary measure
 
-Share of eligible person-weeks with a **return within 7 days of the Monday**: a grill, a look-back, or a Yes or No tap. Sent vs held out.
+Share of eligible person-weeks with a **return within 7 days of the Friday**: a grill, a look-back, or a Yes or No tap. Sent vs held out.
 
 Split into two, because a tap alone could rise while real use falls (from the grill):
 - **Activity**: a grill or a look-back.
@@ -35,7 +35,7 @@ Split into two, because a tap alone could rise while real use falls (from the gr
 ## Guardrails
 
 - Unsubscribes over **10% of people reached**: pause.
-- Any spam complaint or a bounce spike in Resend's dashboard (checked by hand each Monday; no webhook): pause.
+- Any spam complaint or a bounce spike in Resend's dashboard (checked by hand each Friday; no webhook): pause.
 
 ## Also watched
 
@@ -45,7 +45,7 @@ Split into two, because a tap alone could rise while real use falls (from the gr
 
 ## How it touches the kill threshold
 
-The kill threshold for the record bet ([STRATEGY.md](../STRATEGY.md)) counts look-backs from both groups. The outside counters do not record which group an account is in, so the threshold cannot be read by group today. Splitting them is an owner choice. Look-backs due after the last send (25 Jan 2027) are reported apart, because no Monday note can reach them. What follows 25 Jan 2027, and whether the email becomes opt-in, is an owner choice too.
+The kill threshold for the record bet ([STRATEGY.md](../STRATEGY.md)) counts look-backs from both groups. The outside counters do not record which group an account is in, so the threshold cannot be read by group today. Splitting them is an owner choice. Look-backs due after the last send (19 Mar 2027) are reported apart, because no Friday note can reach them. What follows 19 Mar 2027, and whether the email becomes opt-in, is an owner choice too.
 
 ## Where to read it
 
@@ -60,3 +60,4 @@ Verdict: **Solid if**. Defensible as a directional decision, not proof of a rete
 ## Changes
 
 - 2026-11-13: no number changed. A proposed paragraph under the first-grill records question would tell people that Grill may email them on a Monday while this test runs. Both groups would see it, so the comparison stays like for like. It is not live until the branch that carries it is merged and deployed.
+- 2026-12-27: zero emails had been sent under the Nov 9 Monday schedule, so before enabling Resend the send slot was moved to Friday 18:00 UTC with the 12-week backstop reset to 2027-01-01 through 2027-03-19, and due high-stakes look-backs (up to 3 total) are now included even if overdue from an earlier week.

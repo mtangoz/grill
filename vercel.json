@@ -123,7 +123,7 @@
     }
   ],
   "crons": [
-    { "path": "/api/hosted?__route=digest", "schedule": "0 14 * * *" }
+    { "path": "/api/hosted?__route=digest", "schedule": "0 18 * * *" }
   ],
   "functions": {
     "api/hosted.js": {

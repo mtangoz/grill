@@ -86,7 +86,7 @@ export const KEEP_FROM = 15;
 export const DONE_DAYS = 14;
 export const DONE_SHORT_DAYS = 7;
 export const BACKSTOP_DAY = "2027-02-28";
-export const LAST_EMAIL_DAY = "2027-01-25";
+export const LAST_EMAIL_DAY = "2027-03-19";
 export const CAME_BACK_AGE_DAYS = 14;
 /** A first saved choice counts when it comes this many days or fewer after the first grill. */
 export const FIRST_CHOICE_WITHIN_DAYS = 14;
@@ -703,7 +703,7 @@ export function outsideLines(reading) {
     `Had a full ${DONE_DAYS} days: ${t.matured} of ${t.cohort.size}`,
     `Done within ${DONE_DAYS} days: ${t.done14} of ${t.cohort.size}`,
     `Done within ${DONE_SHORT_DAYS} days: ${t.done7} of ${t.cohort.size}`,
-    `Due after ${LAST_EMAIL_DAY}, the last Monday email: ${t.afterEmail} of ${t.cohort.size}. Of those, done within ${DONE_DAYS} days: ${t.afterEmailDone14} of ${t.afterEmail}`,
+    `Due after ${LAST_EMAIL_DAY}, the last Friday email: ${t.afterEmail} of ${t.cohort.size}. Of those, done within ${DONE_DAYS} days: ${t.afterEmailDone14} of ${t.afterEmail}`,
     "Email arms: both count. These counters do not record which arm an account is in, so the arms are not shown apart.",
     `Read day: ${t.readDay}`,
     ruleLine(t),

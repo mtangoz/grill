@@ -12,13 +12,16 @@ import {
 } from "./impactDigest.mjs";
 
 describe("weekly email test design", () => {
-  it("sends every Monday from the start until the backstop, not a fixed four", () => {
-    assert.equal(IMPACT_PILOT_START, "2026-11-09");
-    assert.equal(IMPACT_PILOT_LAST, "2027-01-25");
-    assert.equal(impactDigestWeek(Date.parse("2026-12-07T15:00:00Z")).key, "2026-12-07");
-    assert.equal(impactDigestWeek(Date.parse("2027-01-25T15:00:00Z")).key, "2027-01-25");
-    assert.equal(impactDigestWeek(Date.parse("2027-02-01T15:00:00Z")), null);
-    assert.equal(impactDigestWeek(Date.parse("2026-11-02T15:00:00Z")), null);
+  it("sends every Friday from the start until the backstop, not a fixed four", () => {
+    assert.equal(IMPACT_PILOT_START, "2027-01-01");
+    assert.equal(IMPACT_PILOT_LAST, "2027-03-19");
+    assert.equal(new Date("2027-01-01T18:00:00Z").getUTCDay(), 5);
+    assert.equal(new Date("2027-03-19T18:00:00Z").getUTCDay(), 5);
+    assert.equal(impactDigestWeek(Date.parse("2027-01-29T19:00:00Z")).key, "2027-01-29");
+    assert.equal(impactDigestWeek(Date.parse("2027-03-19T18:00:00Z")).key, "2027-03-19");
+    assert.equal(impactDigestWeek(Date.parse("2027-03-26T19:00:00Z")), null);
+    assert.equal(impactDigestWeek(Date.parse("2026-12-25T19:00:00Z")), null);
+    assert.equal(impactDigestWeek(Date.parse("2027-01-04T19:00:00Z")), null);
   });
 
   it("holds out about a quarter of accounts, the same way every week", () => {
@@ -29,11 +32,11 @@ describe("weekly email test design", () => {
     assert.ok(["send", "holdout"].includes(impactArm("x")));
   });
 
-  it("credits a return to the Monday within the last seven days", () => {
-    assert.equal(emailReturnWeek(Date.parse("2026-11-12T10:00:00Z")), "2026-11-09");
-    assert.equal(emailReturnWeek(Date.parse("2026-11-09T15:00:00Z")), "2026-11-09");
-    assert.equal(emailReturnWeek(Date.parse("2026-11-09T13:00:00Z")), null);
-    assert.equal(emailReturnWeek(Date.parse("2027-02-03T10:00:00Z")), null);
+  it("credits a return to the Friday within the last seven days", () => {
+    assert.equal(emailReturnWeek(Date.parse("2027-01-04T10:00:00Z")), "2027-01-01");
+    assert.equal(emailReturnWeek(Date.parse("2027-01-01T19:00:00Z")), "2027-01-01");
+    assert.equal(emailReturnWeek(Date.parse("2027-01-01T17:00:00Z")), null);
+    assert.equal(emailReturnWeek(Date.parse("2027-03-27T10:00:00Z")), null);
   });
 
   it("reads out only after the thresholds plus a full week, and splits taps from activity", () => {
