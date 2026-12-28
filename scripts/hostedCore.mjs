@@ -2880,8 +2880,9 @@ export function dueForNudge(rows, now = Date.now()) {
 export function rankDueLookbacks(rows, now = Date.now()) {
   const due = dueForLookBack(rows, now);
   const high = due.filter((row) => stakesOf(row, now) === "high");
-  const rest = due.filter((row) => stakesOf(row, now) !== "high");
-  const lead = [...high, ...rest].slice(0, DUE_LEAD_MAX);
+  const normal = due.filter((row) => stakesOf(row, now) === "normal");
+  const low = due.filter((row) => stakesOf(row, now) === "low");
+  const lead = [...high, ...normal, ...low].slice(0, DUE_LEAD_MAX);
   const leadIds = new Set(lead.map((row) => row.id));
   return {
     lead,

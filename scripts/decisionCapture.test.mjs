@@ -199,6 +199,17 @@ describe("waiting-draft footer and stakes helpers", () => {
     );
     assert.deepEqual(ordinary.lead.map((row) => row.id), ["n1", "n2"]);
     assert.deepEqual(ordinary.overflow.map((row) => row.id), []);
+    const mixed = rankDueLookbacks(
+      [
+        dueRecord("low-old", "Rename a folder", "2026-01-10", { stakes: "low" }),
+        dueRecord("high", "Hire a contractor", "2026-01-12", { stakes: "high" }),
+        dueRecord("n1", "Move office", "2026-01-13", { stakes: "normal" }),
+        dueRecord("n2", "Paint the hall", "2026-01-14", { stakes: "normal" }),
+      ],
+      now,
+    );
+    assert.deepEqual(mixed.lead.map((row) => row.id), ["high", "n1", "n2"]);
+    assert.deepEqual(mixed.overflow.map((row) => row.id), ["low-old"]);
   });
 });
 
