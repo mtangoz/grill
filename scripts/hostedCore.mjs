@@ -3064,8 +3064,9 @@ export const PERSONA_SIM_PROMPT = [
   "",
   "1. Build 8 to 12 personas of the people this decision affects. Give each a role, situation, current workaround and main objection. Use what the decision says, and label anything you assume.",
   "2. For each option, ask each persona what they would do next and why, in 1 to 3 sentences, and what, if anything, put them off. Ask for their own words. Do not ask for a score.",
-  "3. Group the reasons into themes. Give each theme a short quote and say how many personas raised it.",
+  "3. Group the reasons into themes. Give each theme a short quote and name which kinds of persona raised it.",
   "4. Say which option the reactions favor, where the personas disagree, and what is worth checking with real people before deciding.",
+  "Personas tend to raise more objections than people do, and many personas act like one or two answers. Treat a theme as a lead to check with 2 or 3 real people, not as a vote count.",
   "",
   "Decision:",
 ].join("\n");

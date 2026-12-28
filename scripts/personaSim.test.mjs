@@ -96,4 +96,16 @@ describe("persona sim recommendation", () => {
     assert.match(PERSONA_SIM_PROMPT, /Do not ask for a score/);
     assert.match(PERSONA_SIM_PROMPT, /directional, not a substitute for real people/);
   });
+
+  it("asks for themes without counting personas as votes", () => {
+    assert.match(
+      PERSONA_SIM_PROMPT,
+      /^Persona sim prompt\. Paste the text below into your own AI, then add your decision under it\./,
+    );
+    assert.match(PERSONA_SIM_PROMPT, /\nDecision:$/);
+    assert.doesNotMatch(PERSONA_SIM_PROMPT, /how many personas/i);
+    assert.match(PERSONA_SIM_PROMPT, /name which kinds of persona raised it/);
+    assert.match(PERSONA_SIM_PROMPT, /not as a vote count/);
+    assert.match(PERSONA_SIM_PROMPT, /2 or 3 real people/);
+  });
 });
