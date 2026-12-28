@@ -190,6 +190,15 @@ describe("waiting-draft footer and stakes helpers", () => {
     assert.deepEqual(ranked.lead.map((row) => row.id), ["h1", "h2", "h3"]);
     assert.deepEqual(ranked.overflow.map((row) => row.id), ["h4", "n1", "l1"]);
     assert.deepEqual(dueForNudge(rows, now).map((row) => row.id), ["h1", "h2", "h3", "h4", "n1"]);
+    const ordinary = rankDueLookbacks(
+      [
+        dueRecord("n1", "Move office", "2026-01-14", { stakes: "normal" }),
+        dueRecord("n2", "Rename a folder", "2026-01-15", { stakes: "normal" }),
+      ],
+      now,
+    );
+    assert.deepEqual(ordinary.lead.map((row) => row.id), ["n1", "n2"]);
+    assert.deepEqual(ordinary.overflow.map((row) => row.id), []);
   });
 });
 
@@ -405,7 +414,11 @@ describe("stakes and ranked look-backs on /decisions", () => {
       assert.equal(dueAfter.includes("Hire a contractor"), false);
 
       const beforeClose = await exportedRows(ctx, FEB);
-      await postForm(ctx, "action=close-rest", FEB);
+      const closePage = await getPage(ctx, "/decisions", { now: FEB });
+      const overflowIds = [...closePage.html.matchAll(/name="action" value="close-rest">([\s\S]*?)<button/g)][0]?.[1] || "";
+      const closeIds = [...overflowIds.matchAll(/name="id" value="([^"]+)"/g)].map((match) => match[1]);
+      assert.ok(closeIds.length >= 1, closePage.html);
+      await postForm(ctx, `action=close-rest&${closeIds.map((id) => `id=${encodeURIComponent(id)}`).join("&")}`, FEB);
       const afterClose = await exportedRows(ctx, FEB);
       assert.equal(afterClose.length, beforeClose.length, "close-rest keeps the records saved");
       const closedLow = afterClose.find((row) => row.id === low.id);

@@ -2261,8 +2261,8 @@ async function loadPendings(account, deps) {
   for (const id of ids) {
     const cipher = await redis(deps, ["GET", pendingRedisKey(account.id, id)]);
     if (typeof cipher !== "string" || !cipher) {
-      await redis(deps, ["ZREM", pendingIndex(account.id), id]);
-      await countFunnel(deps, WAITING_METRIC_KEYS.expired);
+      const removed = Number(await redis(deps, ["ZREM", pendingIndex(account.id), id])) || 0;
+      if (removed > 0) await countFunnel(deps, WAITING_METRIC_KEYS.expired);
       continue;
     }
     try {
@@ -2279,7 +2279,8 @@ async function writePending(account, deps, row) {
   const cipher = encryptString(JSON.stringify(row), dataKey);
   await redis(deps, ["SET", pendingRedisKey(account.id, row.id), cipher, "EX", PENDING_TTL_SECONDS]);
   await redis(deps, ["ZADD", pendingIndex(account.id), Date.parse(row.createdAt) || Date.now(), row.id]);
-  await redis(deps, ["EXPIRE", pendingIndex(account.id), PENDING_TTL_SECONDS]);
+  // Keep the index longer than a draft so an expired cipher can still be counted.
+  await redis(deps, ["EXPIRE", pendingIndex(account.id), PENDING_TTL_SECONDS * 2]);
   await countFunnel(deps, WAITING_METRIC_KEYS.created);
 }
 
@@ -4123,6 +4124,7 @@ function renderDueAction(rows, byId, now, query) {
     <ul class="decisions">${overflow}</ul>
     <form method="post" action="/decisions">
       <input type="hidden" name="action" value="close-rest">
+      ${ranked.overflow.map((row) => `<input type="hidden" name="id" value="${esc(row.id)}">`).join("")}
       <button type="submit">Close the rest as not worth a look-back</button>
     </form>
   </details>`
@@ -5560,7 +5562,10 @@ export async function handleDecisions(request, deps) {
       } else if (action === "close-rest") {
         const rows = await loadRecords(session.account, deps);
         const now = typeof deps.now === "number" ? deps.now : Date.now();
-        const overflow = rankDueLookbacks(rows, now).overflow;
+        const ranked = rankDueLookbacks(rows, now);
+        const posted = new Set(form.getAll("id").map((id) => String(id || "")).filter(Boolean));
+        const leadIds = new Set(ranked.lead.map((row) => row.id));
+        const overflow = ranked.overflow.filter((row) => posted.has(row.id) && !leadIds.has(row.id));
         for (const row of overflow) {
           const parsed = parseRecords(row.block || "")[0];
           if (!parsed) continue;

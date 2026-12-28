@@ -2873,16 +2873,19 @@ export function dueForNudge(rows, now = Date.now()) {
 }
 
 /**
- * Lead with at most three high-stakes due decisions. Everything else due stays reachable
- * under the overflow list, including extra high-stakes rows and every low-stakes row.
+ * Lead with at most three due decisions, high-stakes first. If fewer than three
+ * high-stakes rows are due, fill the lead from the remaining due rows so the page
+ * still shows work instead of collapsing every normal-stakes look-back.
  */
 export function rankDueLookbacks(rows, now = Date.now()) {
   const due = dueForLookBack(rows, now);
   const high = due.filter((row) => stakesOf(row, now) === "high");
   const rest = due.filter((row) => stakesOf(row, now) !== "high");
+  const lead = [...high, ...rest].slice(0, DUE_LEAD_MAX);
+  const leadIds = new Set(lead.map((row) => row.id));
   return {
-    lead: high.slice(0, DUE_LEAD_MAX),
-    overflow: [...high.slice(DUE_LEAD_MAX), ...rest],
+    lead,
+    overflow: due.filter((row) => !leadIds.has(row.id)),
     due,
   };
 }
