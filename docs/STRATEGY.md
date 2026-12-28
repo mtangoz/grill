@@ -4,6 +4,8 @@ Written 16 October 2026. Rewritten in place on 13 November 2026 to follow the st
 
 [PRINCIPLES.md](PRINCIPLES.md) says what Grill will and won't do. This file says where Grill is going, and why. If the two ever disagree, PRINCIPLES.md wins.
 
+Defensibility, network effects, and the gated path from a copyable verdict to shared decision spaces: [DEFENSIBILITY-AND-NETWORK-EFFECTS.md](DEFENSIBILITY-AND-NETWORK-EFFECTS.md).
+
 ## Where this came from
 
 Three inputs to the first version:
