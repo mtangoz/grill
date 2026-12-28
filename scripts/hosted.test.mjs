@@ -66,6 +66,7 @@ import {
   CHATGPT_MCP_CLIENT_NAME,
   PICK_UNSURE_TEXT,
   YOUR_GRILLS_FOOTER,
+  yourGrillsFooter,
 } from "./hostedCore.mjs";
 import { RUN_PRIVACY_LINE, countWords } from "./judgeCore.mjs";
 import {
@@ -1953,10 +1954,13 @@ describe("hosted Grill", { concurrency: false }, () => {
       const kept = await postMcp(keepCtx, grill(true), { token, deps: depsFor(fake) });
       const keptText = textOf(kept.json);
       assert.equal(kept.json.result.isError, false, keptText);
-      assert.ok(keptText.includes(YOUR_GRILLS_FOOTER), keptText);
-      assert.ok(keptText.indexOf(YOUR_GRILLS_FOOTER) > keptText.indexOf(RUN_PRIVACY_LINE), keptText);
-      assert.equal(keptText.split(YOUR_GRILLS_FOOTER).length, 2, keptText);
-      assert.equal(YOUR_GRILLS_FOOTER.includes("?"), false);
+      const waitingFooter = yourGrillsFooter(1);
+      assert.equal(waitingFooter, "Your saved grills: 1 waiting for your call · https://grillyour.ai/decisions");
+      assert.ok(keptText.includes(waitingFooter), keptText);
+      assert.ok(keptText.indexOf(waitingFooter) > keptText.indexOf(RUN_PRIVACY_LINE), keptText);
+      assert.equal(keptText.split(waitingFooter).length, 2, keptText);
+      assert.equal(waitingFooter.includes("?"), false);
+      assert.equal(keptText.includes(YOUR_GRILLS_FOOTER), false, keptText);
 
       const offCtx = world();
       const off = await postMcp(offCtx, grill(false), { token, deps: depsFor(fake) });

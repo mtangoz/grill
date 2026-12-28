@@ -1233,7 +1233,7 @@ describe("the decisions page layout", () => {
 });
 
 describe("a grill that is waiting for a choice", () => {
-  it("is shown on Your grills as a count, with what to do, and nothing from the grill itself", async () => {
+  it("is shown on Your grills as a count, with what to do, and the draft the owner can confirm", async () => {
     const fake = await startFakeOpenRouter();
     try {
       resetHostedCaches();
@@ -1247,8 +1247,12 @@ describe("a grill that is waiting for a choice", () => {
         "In a chat where Grill is connected, tell your AI what you chose, for example “I’m going ahead”. It is saved here with a look-back date. A waiting grill is deleted after 14 days.",
       );
       assert.equal(one.html.includes("No decisions saved yet."), false, "an empty list is not the whole story when a grill waits");
-      assert.equal(one.html.includes("Hire contractor"), false, "a draft's title is not shown");
-      assert.doesNotMatch(one.html, /shaky|Shaky/, "nor its verdict");
+      assert.equal(one.html.includes("Hire contractor"), true, "the signed-in owner sees the waiting draft title");
+      assert.match(one.html, /Shaky/);
+      assert.match(one.html, /Going ahead/);
+      assert.match(one.html, /Changed it/);
+      assert.match(one.html, /Dropped it/);
+      assert.match(one.html, /Not a decision/);
       assert.equal(one.html.includes("<script"), false);
       assert.match(one.html, /A look-back is due 14 days after you choose/);
 
@@ -1416,7 +1420,7 @@ describe("a grill that is waiting for a choice", () => {
     assert.ok(row, "the ledger has a draft row");
     assert.match(row, /14 days, or until you say what you chose, turn records off or press Delete all, whichever comes first/);
     assert.match(row, /You, by turning records off \(in chat, on `\/decisions` or on `\/account`\) or with Delete all on `\/decisions`\./);
-    assert.match(row, /`\/decisions` shows how many are waiting, and nothing from the draft itself\./);
+    assert.match(row, /`\/decisions` shows the waiting draft's title, verdict, date, and days left to the signed-in owner so they can confirm or delete it\./);
   });
 });
 

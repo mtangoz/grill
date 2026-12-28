@@ -75,6 +75,7 @@ import {
   parseDecided,
   goalFromSubject,
   guardrailsFromSubject,
+  addDays,
   isoDate,
   lookBack,
   reviewDateFor,
@@ -140,6 +141,19 @@ import {
   calendarTokenShape,
   formatDay,
   dueForLookBack,
+  dueForNudge,
+  rankDueLookbacks,
+  stakesOf,
+  classifyStakes,
+  stakesTextFor,
+  STAKES_TIERS,
+  SNOOZE_DAYS,
+  waitingDaysLeft,
+  waitingDaysLeftLine,
+  lookbackPromptFor,
+  CHOICE_OPEN_PROMPT,
+  WAITING_METRIC_KEYS,
+  yourGrillsFooter,
   earlyRead,
   FUNNEL_KEYS,
   MCP_CONNECT_BODY_MAX,
@@ -223,6 +237,7 @@ import {
   recordsForLookBack,
   lookBackTargets,
   lookbackAskText,
+  lookbackLabel,
   lookbackSavedOneText,
   lookbackSavedText,
   lookbackSaves,
@@ -2203,7 +2218,7 @@ function oneLine(value) {
   return String(value ?? "").replace(/\s+/g, " ").trim();
 }
 
-function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, layers }) {
+function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, layers, big = false }) {
   const when = now instanceof Date ? now : new Date(now);
   const challenges = Array.isArray(parsed?.challenges) ? parsed.challenges : [];
   const falsifier = oneLine(challenges[0]?.falsifier) || "none named";
@@ -2228,6 +2243,7 @@ function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, 
     }),
     challengeKinds: challengeKindList(challenges),
     layers: layers || null,
+    big: big === true,
   };
 }
 
@@ -2244,7 +2260,11 @@ async function loadPendings(account, deps) {
   const rows = [];
   for (const id of ids) {
     const cipher = await redis(deps, ["GET", pendingRedisKey(account.id, id)]);
-    if (typeof cipher !== "string" || !cipher) continue;
+    if (typeof cipher !== "string" || !cipher) {
+      await redis(deps, ["ZREM", pendingIndex(account.id), id]);
+      await countFunnel(deps, WAITING_METRIC_KEYS.expired);
+      continue;
+    }
     try {
       rows.push(JSON.parse(decryptString(cipher, dataKey)));
     } catch {
@@ -2260,6 +2280,7 @@ async function writePending(account, deps, row) {
   await redis(deps, ["SET", pendingRedisKey(account.id, row.id), cipher, "EX", PENDING_TTL_SECONDS]);
   await redis(deps, ["ZADD", pendingIndex(account.id), Date.parse(row.createdAt) || Date.now(), row.id]);
   await redis(deps, ["EXPIRE", pendingIndex(account.id), PENDING_TTL_SECONDS]);
+  await countFunnel(deps, WAITING_METRIC_KEYS.created);
 }
 
 async function deletePending(account, deps, id) {
@@ -2384,7 +2405,7 @@ async function firstDisclosure(account, deps) {
   return won === "OK";
 }
 
-async function composeReport({ outcome, subject, sourceApp, author = "none", account, credit, supersedes, changed, deps, depthJob, big, runId }) {
+async function composeReport({ outcome, subject, sourceApp, author = "none", account, credit, supersedes, changed, deps, depthJob, big, markedBig = false, runId }) {
   const stderr = String(outcome?.stderr || "");
   const parsed = outcome?.parsed || null;
   if (!outcome || outcome.code !== 0 || (!parsed && !String(outcome.report || "").trim())) {
@@ -2436,6 +2457,7 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
       changed: typeof changed === "string" ? changed : "",
       now,
       layers,
+      big: markedBig === true,
     });
     pendingId = draft.id;
     title = draft.title;
@@ -2470,7 +2492,8 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
     await countFunnel(deps, PERSONA_SIM_SHOWN_KEY);
   }
   // Accounts that already keep records get one footer to Your grills. Off stays quiet.
-  text = withYourGrillsFooter(text, keep ? "keep" : "off");
+  const waitingCount = keep ? (await loadPendings(account, deps)).length : 0;
+  text = withYourGrillsFooter(text, keep ? "keep" : "off", waitingCount);
   creditCache.delete(account.id);
   return {
     text: `${text.trim()}\n`,
@@ -2664,6 +2687,7 @@ async function callGrill(args, account, payload, params, deps) {
       deps,
       depthJob,
       big: wantDeepen,
+      markedBig: args.big === true,
       runId,
     });
     if (!result.isError && account.records !== "keep") {
@@ -2691,6 +2715,7 @@ async function callGrill(args, account, payload, params, deps) {
           deps,
           depthJob,
           big: wantDeepen,
+          markedBig: args.big === true,
           runId,
         });
       } catch {
@@ -2853,6 +2878,9 @@ async function callLookBack(args, account, deps) {
   }
   const several = targets.length > 1;
   // Several saved decisions and one prompt: name each, so the person can say which one they mean.
+  if (!several && !pasted && !happened.trim() && targets[0]?.choiceOpen) {
+    return toolText(`${lookbackLabel(targets[0])}: ${CHOICE_OPEN_PROMPT}`);
+  }
   if (several && !pasted && !happened.trim()) return toolText(lookbackAskText(targets));
   const plan = account.records === "keep" ? lookbackSaves(targets, happened) : { saves: [], unmatched: [] };
   // An answer that names none of several decisions is not scored against all of them either.
@@ -2912,6 +2940,77 @@ function matchesRef(item, ref) {
   return item.id === ref || stamp === needle || (title && (title === needle || needle.includes(title)));
 }
 
+/**
+ * Turn one waiting draft into a saved record. Chat (`grill_decided`) and the
+ * `/decisions` taps share this path so the look-back date and counters stay the same.
+ */
+async function savePendingAsRecord(account, deps, pending, {
+  decided = "",
+  decidedText = "",
+  confidence = "",
+  prediction = "",
+  proposedBy = "",
+  captureSource = "chat",
+  choiceOpen = false,
+  pick = "",
+} = {}) {
+  const rows = await loadRecords(account, deps);
+  const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
+  const review = reviewDateFor([pending.title, pending.prediction, pending.goal, pending.falsifier, decided].filter(Boolean).join("\n"), now);
+  const fields = {
+    date: pending.date || isoDate(now),
+    title: pending.title,
+    prediction: prediction || pending.prediction || "",
+    verdict: pending.verdict || "unknown",
+    falsifier: pending.falsifier || "none named",
+    confidence,
+    review,
+    goal: pending.goal || "",
+    guardrails: pending.guardrails || "",
+    source_app: pending.sourceApp || "",
+    proposed_by: proposedBy,
+    decided: choiceOpen ? "" : decidedText,
+    supersedes: pending.supersedes || "",
+    changed: pending.changed || "",
+  };
+  const block = recordBlock(fields);
+  const stakes = classifyStakes({
+    big: pending.big === true,
+    text: stakesTextFor({ title: pending.title, block, decided }, decided),
+    now,
+  });
+  const row = {
+    id: pending.id,
+    createdAt: pending.createdAt || now.toISOString(),
+    block,
+    sourceApp: pending.sourceApp || "unknown",
+    challenges: pending.challenges || [],
+    challengeKinds: pending.challengeKinds || [],
+    options: pending.options || [],
+    lookback: null,
+    date: fields.date,
+    title: fields.title,
+    verdict: fields.verdict,
+    review,
+    supersedes: fields.supersedes,
+    decided: choiceOpen ? "" : decided,
+    captureSource: captureSource === "page" ? "page" : "chat",
+    stakes,
+    big: pending.big === true,
+    choiceOpen: choiceOpen === true,
+  };
+  const countLookbackDate = await outsideLookbackDate(account, deps, row, review, [...rows, row]);
+  await writeRecord(account, deps, row);
+  await deletePending(account, deps, pending.id);
+  await countFunnel(deps, FUNNEL_KEYS.choices);
+  if (review) await countFunnel(deps, FUNNEL_KEYS.lookbacksSet);
+  await countOutsideChoice(account, deps);
+  if (pick) await countOutsidePick(account, deps, pick);
+  await countLookbackDate();
+  await countFunnel(deps, captureSource === "page" ? WAITING_METRIC_KEYS.confirmed_page : WAITING_METRIC_KEYS.confirmed_chat);
+  return { row, review, rows };
+}
+
 async function callDecided(args, account, deps) {
   const pick = choicePick(args.pick);
   // "not sure yet" is the choice. It saves nothing, so an empty decided line is still a real pick.
@@ -2958,51 +3057,17 @@ async function callDecided(args, account, deps) {
   const pendings = await loadPendings(account, deps);
   const pending = ref ? pendings.find((item) => matchesRef(item, ref)) : pendings[pendings.length - 1];
   if (!pending) return toolText("No grill is waiting for a choice. A record is saved only after the person states one.", true);
-  const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
-  const review = reviewDateFor([pending.title, pending.prediction, pending.goal, pending.falsifier, decided].filter(Boolean).join("\n"), now);
-  const fields = {
-    date: pending.date || isoDate(now),
-    title: pending.title,
-    prediction: prediction || pending.prediction || "",
-    verdict: pending.verdict || "unknown",
-    falsifier: pending.falsifier || "none named",
-    confidence,
-    review,
-    goal: pending.goal || "",
-    guardrails: pending.guardrails || "",
-    source_app: pending.sourceApp || "",
-    proposed_by: proposedBy,
-    decided: decidedText,
-    supersedes: pending.supersedes || "",
-    changed: pending.changed || "",
-  };
-  const block = recordBlock(fields);
-  const row = {
-    id: pending.id,
-    createdAt: pending.createdAt || now.toISOString(),
-    block,
-    sourceApp: pending.sourceApp || "unknown",
-    challenges: pending.challenges || [],
-    challengeKinds: pending.challengeKinds || [],
-    options: pending.options || [],
-    lookback: null,
-    date: fields.date,
-    title: fields.title,
-    verdict: fields.verdict,
-    review,
-    supersedes: fields.supersedes,
+  const savedPending = await savePendingAsRecord(account, deps, pending, {
     decided,
-  };
-  const countLookbackDate = await outsideLookbackDate(account, deps, row, review, [...rows, row]);
-  await writeRecord(account, deps, row);
-  await deletePending(account, deps, pending.id);
-  await countFunnel(deps, FUNNEL_KEYS.choices);
-  if (review) await countFunnel(deps, FUNNEL_KEYS.lookbacksSet);
-  await countOutsideChoice(account, deps);
-  if (pick) await countOutsidePick(account, deps, pick);
-  await countLookbackDate();
+    decidedText,
+    confidence,
+    prediction,
+    proposedBy,
+    captureSource: "chat",
+    pick,
+  });
   const pointsNote = numberedPointsNote(decided, pending.options);
-  return toolText(withReminder(`${savedConfirmation(review)}${pointsNote}`, await reminderLine(account, deps, rows, pending.id)));
+  return toolText(withReminder(`${savedConfirmation(savedPending.review)}${pointsNote}`, await reminderLine(account, deps, savedPending.rows, pending.id)));
 }
 
 function numberedPointsNote(decided, options) {
@@ -3022,7 +3087,7 @@ function withReminder(confirmation, line) {
  */
 async function reminderLine(account, deps, rows, exceptId) {
   const now = typeof deps.now === "number" ? deps.now : Date.now();
-  const due = dueForLookBack(rows, now).filter((row) => row.id !== exceptId);
+  const due = dueForNudge(rows, now).filter((row) => row.id !== exceptId);
   if (!due.length) return "";
   try {
     const won = await redis(deps, ["SET", remindedKey(account.id, isoDay(now)), "1", "NX", "EX", String(2 * 24 * 60 * 60)]);
@@ -4029,24 +4094,94 @@ function composeNote(previous, note) {
   return lines.map((line) => line.trim()).filter(Boolean).join("\n");
 }
 
+function stakesTaps(id, current) {
+  const buttons = STAKES_TIERS.map((tier) => {
+    const pressed = current === tier ? ' aria-pressed="true"' : "";
+    const label = tier === "high" ? "High stakes" : tier === "low" ? "Low stakes" : "Normal stakes";
+    return `<button type="submit" name="value" value="${tier}"${pressed}>${label}</button>`;
+  }).join(" ");
+  return `<form method="post" action="/decisions" class="outcomes"><input type="hidden" name="action" value="stakes"><input type="hidden" name="id" value="${esc(id)}">${buttons}</form>`;
+}
+
+function snoozeTap(id) {
+  return `<form method="post" action="/decisions" class="outcomes"><input type="hidden" name="action" value="snooze"><input type="hidden" name="id" value="${esc(id)}"><button type="submit">Not yet, ask me later</button></form>`;
+}
+
+function renderDueRow(row, byId, now, query) {
+  return `${renderListRow(row, byId, now, query).replace("</li>", `${outcomeTaps(row.id)}${snoozeTap(row.id)}${stakesTaps(row.id, stakesOf(row, now))}</li>`)}`;
+}
+
 function renderDueAction(rows, byId, now, query) {
-  const due = dueForLookBack(rows, now);
-  if (!due.length) return "";
-  const noun = due.length === 1 ? "decision" : "decisions";
-  const items = due.map((row) => renderListRow(row, byId, now, query)).join("");
+  const ranked = rankDueLookbacks(rows, now);
+  if (!ranked.due.length) return "";
+  const noun = ranked.due.length === 1 ? "decision" : "decisions";
+  const lead = ranked.lead.map((row) => renderDueRow(row, byId, now, query)).join("");
+  const overflow = ranked.overflow.map((row) => renderDueRow(row, byId, now, query)).join("");
+  const rest = overflow
+    ? `<details id="other-due">
+    <summary>Other due look-backs</summary>
+    <ul class="decisions">${overflow}</ul>
+    <form method="post" action="/decisions">
+      <input type="hidden" name="action" value="close-rest">
+      <button type="submit">Close the rest as not worth a look-back</button>
+    </form>
+  </details>`
+    : "";
+  const leadBlock = lead ? `<ul class="decisions">${lead}</ul>` : "";
   return `<section id="due">
-    <p class="action"><strong>${due.length} ${noun} due for a look-back</strong></p>
-    <ul class="decisions">${items}</ul>
+    <p class="action"><strong>${ranked.due.length} ${noun} due for a look-back</strong></p>
+    ${leadBlock}
+    ${rest}
   </section>`;
 }
 
-/** A grill with a verdict and no stated choice. A count and what to do; nothing from the draft itself. */
-function renderWaiting(count) {
+function saidDraftVerdict(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "No verdict";
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Waiting drafts the signed-in owner can confirm or delete. */
+function renderWaiting(drafts, now = Date.now()) {
+  const list = Array.isArray(drafts) ? drafts : [];
+  const count = Array.isArray(drafts) ? list.length : Math.floor(Number(drafts) || 0);
   const line = waitingGrillLine(count);
   if (!line) return "";
+  const items = list
+    .map((draft) => {
+      const id = esc(draft.id);
+      const title = esc(String(draft.title || "Untitled").replace(/\s+/g, " ").trim() || "Untitled");
+      const verdict = esc(saidDraftVerdict(draft.verdict));
+      const day = esc(formatDayYear(draft.date) || draft.date || "");
+      const left = esc(waitingDaysLeftLine(waitingDaysLeft(draft.createdAt, now)));
+      return `<li class="decision">
+      <p class="record-title">${title}</p>
+      <p class="meta">${verdict}${day ? ` · ${day}` : ""} · ${left}</p>
+      <form method="post" action="/decisions" class="outcomes">
+        <input type="hidden" name="action" value="waiting">
+        <input type="hidden" name="id" value="${id}">
+        <button type="submit" name="value" value="going-ahead">Going ahead</button>
+        <button type="submit" name="value" value="dropped">Dropped it</button>
+        <button type="submit" name="value" value="not-decision">Not a decision</button>
+      </form>
+      <details>
+        <summary>Changed it</summary>
+        <form method="post" action="/decisions">
+          <input type="hidden" name="action" value="waiting">
+          <input type="hidden" name="id" value="${id}">
+          <input type="hidden" name="value" value="changed">
+          <label for="changed-${id}">What did you decide instead?</label>
+          <input id="changed-${id}" type="text" name="decided" maxlength="280" aria-label="What did you decide instead?">
+          <p class="row"><button type="submit">Save this call</button></p>
+        </form>
+      </details>
+    </li>`;
+    })
+    .join("");
   return `<section id="waiting">
     <p class="action"><strong>${esc(line)}</strong></p>
     <p>${esc(WAITING_GRILL_HOW)}</p>
+    <ul class="decisions">${items}</ul>
   </section>`;
 }
 
@@ -4165,6 +4300,8 @@ function renderDecision(row, byId, extra = {}) {
       <p>${esc(stateLine)}</p>
       ${note ? `<p>Note: ${esc(note)}</p>` : ""}
       ${answered ? "" : outcomeTaps(row.id)}
+      ${answered ? "" : snoozeTap(row.id)}
+      ${stakesTaps(row.id, stakesOf(row, extra.now))}
       ${
         answered
           ? `<form method="post" action="/decisions">
@@ -4336,7 +4473,8 @@ function renderDecisions(account, rows, _credit, habits, extra = {}) {
   const narrowed = Boolean(type || source);
   const keeping = account.records === "keep";
   // A grill can wait for a choice only while records are on, and it belongs to no filter.
-  const waiting = keeping && !narrowed ? renderWaiting(habits?.waiting || 0) : "";
+  const waitingDrafts = Array.isArray(extra.waitingDrafts) ? extra.waitingDrafts : [];
+  const waiting = keeping && !narrowed ? renderWaiting(waitingDrafts.length ? waitingDrafts : habits?.waiting || 0, now) : "";
   const empty = shown.length ? "" : narrowed ? `<p>${esc(emptyInView(type, source))}</p>` : waiting ? "" : EMPTY_DECISIONS;
   const how = shown.length < 3 && !(narrowed && !shown.length) ? `<p class="small">${LOOKBACK_HOW}</p>` : "";
   const dueRows = shown.filter((row) => decisionGroup(row, now) === "due");
@@ -4806,6 +4944,9 @@ async function exportRecords(account, deps, kind) {
         lookback: row.lookback || null,
         lookback_first_at: row.lookbackFirstAt || "",
         lookback_counted_day: row.lookbackDueDay || "",
+        capture_source: row.captureSource === "page" || row.captureSource === "chat" ? row.captureSource : "",
+        stakes: stakesOf(row),
+        choice_open: row.choiceOpen === true,
         block: row.block,
       })),
       null,
@@ -5360,6 +5501,73 @@ export async function handleDecisions(request, deps) {
           }
         }
         if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
+      } else if (action === "waiting") {
+        if (session.account.records === "keep") {
+          const pendingId = form.get("id") || "";
+          const value = form.get("value") || "";
+          const pendings = await loadPendings(session.account, deps);
+          const pending = pendings.find((item) => item.id === pendingId);
+          if (pending && value === "not-decision") {
+            await deletePending(session.account, deps, pending.id);
+            await countFunnel(deps, WAITING_METRIC_KEYS.deleted_not_decision);
+          } else if (pending && (value === "going-ahead" || value === "dropped" || value === "changed")) {
+            const typed = String(form.get("decided") || "").replace(/\s+/g, " ").trim();
+            const choiceOpen = value === "changed" && !typed;
+            const decided = value === "going-ahead" ? "Going ahead." : value === "dropped" ? "Dropped it." : typed;
+            await savePendingAsRecord(session.account, deps, pending, {
+              decided,
+              decidedText: decided,
+              captureSource: "page",
+              choiceOpen,
+            });
+          }
+        }
+      } else if (action === "stakes") {
+        const recordId = form.get("id") || "";
+        const value = String(form.get("value") || "").trim().toLowerCase();
+        if (STAKES_TIERS.includes(value) && recordId) {
+          const rows = await loadRecords(session.account, deps);
+          const row = rows.find((item) => item.id === recordId);
+          if (row && stakesOf(row) !== value) {
+            row.stakes = value;
+            await writeRecord(session.account, deps, row);
+            await countFunnel(deps, WAITING_METRIC_KEYS.stakes_override);
+          } else if (row) {
+            row.stakes = value;
+            await writeRecord(session.account, deps, row);
+          }
+        }
+        if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
+      } else if (action === "snooze") {
+        const recordId = form.get("id") || "";
+        const rows = await loadRecords(session.account, deps);
+        const row = rows.find((item) => item.id === recordId);
+        if (row) {
+          const parsed = parseRecords(row.block || "")[0];
+          if (parsed) {
+            const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
+            const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+            const review = isoDate(addDays(today, SNOOZE_DAYS));
+            const dateChanged = review !== String(row.review || "");
+            row.block = recordBlock({ ...parsed, review });
+            row.review = review;
+            const countLookbackDate = dateChanged ? await outsideLookbackDate(session.account, deps, row, review, rows) : null;
+            await writeRecord(session.account, deps, row);
+            if (countLookbackDate) await countLookbackDate();
+          }
+        }
+        if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
+      } else if (action === "close-rest") {
+        const rows = await loadRecords(session.account, deps);
+        const now = typeof deps.now === "number" ? deps.now : Date.now();
+        const overflow = rankDueLookbacks(rows, now).overflow;
+        for (const row of overflow) {
+          const parsed = parseRecords(row.block || "")[0];
+          if (!parsed) continue;
+          row.block = recordBlock({ ...parsed, review: "" });
+          row.review = "";
+          await writeRecord(session.account, deps, row);
+        }
       } else if (action === "calendar") {
         const result = await calendarAction(session.account, deps, form.get("value") || "");
         if (result.ok) fresh = result.fresh;
@@ -5387,8 +5595,10 @@ export async function handleDecisions(request, deps) {
     const rows = await loadRecords(session.account, deps);
     // Reading credit also moves an old one-off key onto the monthly safety cap.
     if (session.account.keyHash) await creditOf(session.account, deps);
-    const waiting = (await loadPendings(session.account, deps)).length;
+    const waitingDrafts = await loadPendings(session.account, deps);
+    const waiting = waitingDrafts.length;
     const now = typeof deps.now === "number" ? deps.now : Date.now();
+    if (request.method === "GET" && waiting > 0) await countFunnel(deps, WAITING_METRIC_KEYS.page);
     const habits = decisionHabits({ records: rows, waiting, now });
     const calendar = await calendarState(session.account, deps);
     const origin = publicOrigin(request);
@@ -5403,7 +5613,7 @@ export async function handleDecisions(request, deps) {
     const topupOn = topupsEnabled(deps.env);
     const prepaid = topupOn ? (await readTopup(session.account, deps)).checks : 0;
     const low = checksNotice({ topups: topupOn, freeRemaining: await freeChecksRemaining(session.account, deps), prepaid });
-    return htmlPage(renderDecisions(session.account, rows, null, habits, { now, calendar, freshUrl: flashed, env: deps.env, shares, type, source, low }), { clearFlash: Boolean(flashed) });
+    return htmlPage(renderDecisions(session.account, rows, null, habits, { now, calendar, freshUrl: flashed, env: deps.env, shares, type, source, low, waitingDrafts }), { clearFlash: Boolean(flashed) });
   } catch (error) {
     const code = error instanceof Coded ? error.code : "";
     if (code) logHosted(id, code);
@@ -6316,7 +6526,8 @@ export async function handleShare(request, deps) {
 
 /** Test hook: the list page with no session or store. */
 export function renderDecisionsForTest(account, rows, extra = {}) {
-  return renderDecisions(account, rows, null, { waiting: extra.waiting || 0 }, extra);
+  const waitingDrafts = Array.isArray(extra.waitingDrafts) ? extra.waitingDrafts : [];
+  return renderDecisions(account, rows, null, { waiting: extra.waiting || waitingDrafts.length || 0 }, { ...extra, waitingDrafts });
 }
 
 /** Test hook: one record page with no session or store. */

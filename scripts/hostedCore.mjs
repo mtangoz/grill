@@ -1803,14 +1803,78 @@ export const LOOKBACK_HOW =
 /** How long a grill waits for a stated choice before its draft is deleted. */
 export const PENDING_KEEP_DAYS = 14;
 
+/** Counts only. No title, verdict, or account id. */
+export const WAITING_METRIC_KEYS = Object.freeze({
+  created: "grill:metric:waiting:created",
+  page: "grill:metric:waiting:page",
+  confirmed_page: "grill:metric:waiting:confirmed_page",
+  confirmed_chat: "grill:metric:waiting:confirmed_chat",
+  deleted_not_decision: "grill:metric:waiting:deleted_not_decision",
+  expired: "grill:metric:waiting:expired",
+  stakes_override: "grill:metric:waiting:stakes_override",
+});
+
+export const STAKES_TIERS = Object.freeze(["high", "normal", "low"]);
+export const DUE_LEAD_MAX = 3;
+export const SNOOZE_DAYS = 14;
+export const CHOICE_OPEN_PROMPT = "What did you decide, and what happened?";
+
 /**
- * /decisions, when a grill has a verdict and no stated choice yet. A count only: the page
- * shows no title, verdict or text from a draft.
+ * /decisions, when a grill has a verdict and no stated choice yet.
  */
 export function waitingGrillLine(count) {
   const n = Math.floor(Number(count) || 0);
   if (n < 1) return "";
   return n === 1 ? "1 grill is waiting for your call." : `${n} grills are waiting for your call.`;
+}
+
+/** Days left before a waiting draft hits PENDING_KEEP_DAYS. */
+export function waitingDaysLeft(createdAt, now = Date.now()) {
+  const created = Date.parse(createdAt);
+  const at = typeof now === "number" ? now : Date.parse(now);
+  if (!Number.isFinite(created) || !Number.isFinite(at)) return PENDING_KEEP_DAYS;
+  const elapsed = Math.floor((at - created) / (24 * 60 * 60 * 1000));
+  return Math.max(0, PENDING_KEEP_DAYS - elapsed);
+}
+
+export function waitingDaysLeftLine(days) {
+  const n = Math.max(0, Math.floor(Number(days) || 0));
+  if (n <= 0) return "expires today";
+  return n === 1 ? "1 day left" : `${n} days left`;
+}
+
+/**
+ * Stakes for a saved decision. `row.impact` is ignored: that tap is whether the grill
+ * changed the call, not how much the decision itself matters.
+ * Uncertain records stay "normal". "low" needs a clear cue or an owner tap.
+ */
+export function classifyStakes({ big = false, text = "", impact: _impact, now = new Date() } = {}) {
+  if (big === true) return "high";
+  const source = String(text || "");
+  if (/\b(low[- ]stakes|not a big deal|trivial|minor tweak)\b/i.test(source)) return "low";
+  const money = /\b(price|prices|pricing|spend|budget|invoice|money)\b/i.test(source) || /\$\d/.test(source);
+  const launch = /\b(ship|shipping|launch|deploy|beta)\b/i.test(source);
+  const hire = /\b(hire|hiring|fire|firing|fired|vendor|contractor|payroll)\b/i.test(source);
+  const forecast = /\bforecast\b|\bpredict\b/i.test(source);
+  const anchor = now instanceof Date ? now : new Date(now);
+  const today = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), anchor.getUTCDate()));
+  const named = reviewDateFor(source, anchor);
+  const fallback = isoDate(addDays(today, REVIEW_DAYS));
+  if (money || launch || hire || (forecast && named !== fallback)) return "high";
+  return "normal";
+}
+
+export function stakesOf(row, now = new Date()) {
+  const stored = String(row?.stakes || "").trim().toLowerCase();
+  if (STAKES_TIERS.includes(stored)) return stored;
+  const parsed = parseRecords(row?.block || "")[0] || {};
+  const text = [row?.title, parsed.title, parsed.decided, parsed.prediction, parsed.goal, row?.decided].filter(Boolean).join("\n");
+  return classifyStakes({ big: row?.big === true, text, now });
+}
+
+export function stakesTextFor(row, extra = "") {
+  const parsed = parseRecords(row?.block || "")[0] || {};
+  return [row?.title, parsed.title, parsed.decided, parsed.prediction, parsed.goal, extra].filter(Boolean).join("\n");
 }
 export const WAITING_GRILL_HOW = `In a chat where Grill is connected, tell your AI what you chose, for example “I’m going ahead”. It is saved here with a look-back date. A waiting grill is deleted after ${PENDING_KEEP_DAYS} days.`;
 
@@ -2123,11 +2187,12 @@ export function setLookback(row, happened, now = Date.now(), { keepAt = false } 
 }
 
 function lookbackLine(row) {
-  return `${lookbackLabel(row)}: ${lookBackPrompt(parseRecords(row?.block || "")[0] || {})}`;
+  return `${lookbackLabel(row)}: ${lookbackPromptFor(row)}`;
 }
 
-function lookbackLines(rows) {
-  const list = rows || [];
+function lookbackLines(rows, { rank = false } = {}) {
+  const ranked = rank ? rankDueLookbacks(rows) : null;
+  const list = ranked && ranked.due.length ? [...ranked.lead, ...ranked.overflow] : [...(rows || [])];
   const lines = list.slice(0, LOOKBACK_LIST_MAX).map(lookbackLine);
   const more = list.length - lines.length;
   if (more > 0) lines.push(`${more} more ${more === 1 ? "is" : "are"} on ${PUBLIC_SITE_ORIGIN}/decisions`);
@@ -2141,7 +2206,7 @@ export const LOOKBACK_SAVED = "Saved with your decision record.";
 
 /** Several saved decisions are in view and nothing was said yet: one line each, by name. */
 export function lookbackAskText(rows) {
-  return [...lookbackLines(rows), LOOKBACK_ASK_WHICH].join("\n");
+  return [...lookbackLines(rows, { rank: true }), LOOKBACK_ASK_WHICH].join("\n");
 }
 
 /** An answer came in for several decisions and named none of them. Nothing is saved on a guess. */
@@ -2431,15 +2496,24 @@ export const PICK_UNSURE_TEXT = "Nothing saved. We can leave it there.";
 /** One short footer for an account that already keeps records. Not a question. */
 export const YOUR_GRILLS_FOOTER = `Your saved grills: ${PUBLIC_SITE_ORIGIN}/decisions`;
 
+/** Footer after a verdict. Waiting drafts add a count; zero waiting keeps the plain link. */
+export function yourGrillsFooter(waiting = 0) {
+  const n = Math.floor(Number(waiting) || 0);
+  if (n < 1) return YOUR_GRILLS_FOOTER;
+  const count = n === 1 ? "1 waiting for your call" : `${n} waiting for your call`;
+  return `Your saved grills: ${count} · ${PUBLIC_SITE_ORIGIN}/decisions`;
+}
+
 /**
  * After the run note, only when this account already keeps records. Off, unset,
  * or any other value leaves the text unchanged. The line is not stored on the
  * decision and it does not ask the person to save a choice.
  */
-export function withYourGrillsFooter(text, records) {
+export function withYourGrillsFooter(text, records, waiting = 0) {
   const body = String(text ?? "");
-  if (records !== "keep" || !body.trim() || body.includes(YOUR_GRILLS_FOOTER)) return body;
-  return `${body.replace(/\s+$/, "")}\n\n${YOUR_GRILLS_FOOTER}\n`;
+  const footer = yourGrillsFooter(waiting);
+  if (records !== "keep" || !body.trim() || body.includes(footer) || body.includes(YOUR_GRILLS_FOOTER)) return body;
+  return `${body.replace(/\s+$/, "")}\n\n${footer}\n`;
 }
 
 export const HOSTED_INSTRUCTIONS = [
@@ -2793,6 +2867,31 @@ export function dueForLookBack(rows, now = Date.now()) {
     .sort((a, b) => (a.review < b.review ? -1 : a.review > b.review ? 1 : 0));
 }
 
+/** Due look-backs that a reminder may push. Low-stakes records stay on /decisions and stay out of the push. */
+export function dueForNudge(rows, now = Date.now()) {
+  return dueForLookBack(rows, now).filter((row) => stakesOf(row) !== "low");
+}
+
+/**
+ * Lead with at most three high-stakes due decisions. Everything else due stays reachable
+ * under the overflow list, including extra high-stakes rows and every low-stakes row.
+ */
+export function rankDueLookbacks(rows, now = Date.now()) {
+  const due = dueForLookBack(rows, now);
+  const high = due.filter((row) => stakesOf(row) === "high");
+  const rest = due.filter((row) => stakesOf(row) !== "high");
+  return {
+    lead: high.slice(0, DUE_LEAD_MAX),
+    overflow: [...high.slice(DUE_LEAD_MAX), ...rest],
+    due,
+  };
+}
+
+export function lookbackPromptFor(row) {
+  if (row?.choiceOpen) return CHOICE_OPEN_PROMPT;
+  return lookBackPrompt(parseRecords(row?.block || "")[0] || {});
+}
+
 /** The one reminder line grill_decided can add. A count only: no titles in the chat line. */
 export function dueReminderLine(count) {
   const n = Math.floor(Number(count) || 0);
@@ -2873,7 +2972,7 @@ export function calendarFeed({ rows = [], origin = "https://grillyour.ai", title
     "REFRESH-INTERVAL;VALUE=DURATION:PT6H",
   ];
   const waiting = (rows || []).filter(
-    (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && !hasLookback(row) && row.id,
+    (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && !hasLookback(row) && row.id && stakesOf(row) !== "low",
   );
   for (const row of waiting) {
     const end = new Date(Date.parse(`${row.review}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
