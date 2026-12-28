@@ -508,6 +508,7 @@ const FAMILY_ROWS = {
   "grill:metric:funnel_choices": "The look-back funnel",
   "grill:metric:funnel_lookbacks_set": "The look-back funnel",
   "grill:metric:funnel_lookbacks_done": "The look-back funnel",
+  "grill:metric:waiting": "Waiting-draft counts",
   "grill:metric:impact_email_lookbacks": "The impact-email pilot",
   "grill:metric:impact_email_unsubscribes": "The impact-email pilot",
   "grill:exp:weekly-email": "The weekly email test",
