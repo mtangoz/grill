@@ -86,7 +86,7 @@ export const KEEP_FROM = 15;
 export const DONE_DAYS = 14;
 export const DONE_SHORT_DAYS = 7;
 export const BACKSTOP_DAY = "2027-02-28";
-export const LAST_EMAIL_DAY = "2027-01-25";
+export const LAST_EMAIL_DAY = "2027-03-19";
 export const CAME_BACK_AGE_DAYS = 14;
 /** A first saved choice counts when it comes this many days or fewer after the first grill. */
 export const FIRST_CHOICE_WITHIN_DAYS = 14;

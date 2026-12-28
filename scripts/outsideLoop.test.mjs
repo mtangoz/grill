@@ -432,7 +432,7 @@ describe("outside loop readout: the kill threshold", () => {
     assert.equal(core.DONE_DAYS, 14);
     assert.equal(core.DONE_SHORT_DAYS, 7);
     assert.equal(BACKSTOP_DAY, "2027-02-28");
-    assert.equal(LAST_EMAIL_DAY, "2027-01-25");
+    assert.equal(LAST_EMAIL_DAY, "2027-03-19");
     assert.equal(LAST_EMAIL_DAY, IMPACT_PILOT_LAST, "the last Monday email is the day the email test ends");
     assert.equal(core.THRESHOLD_SET_DAY, "2026-11-13");
     assert.equal(NOT_TESTED, "not tested: the constraint is reach");
@@ -545,14 +545,14 @@ describe("outside loop readout: the kill threshold", () => {
 
   it("reports look-backs due after the last Monday email apart", () => {
     const due = dueOn([
-      ["2027-01-20", 18],
-      ["2027-01-25", 2],
-      ["2027-01-26", 6],
-      ["2027-02-01", 4],
+      ["2027-03-15", 18],
+      ["2027-03-19", 2],
+      ["2027-03-20", 6],
+      ["2027-03-26", 4],
     ]);
-    const t = read({ lookbacksDue: due, lookbackPeople: people(7, "2027-01-20"), lookbacksDone14d: { "2027-01-20": 9, "2027-01-26": 3, "2027-02-01": 1 } }, "2027-02-15");
+    const t = read({ lookbacksDue: due, lookbackPeople: people(7, "2027-03-15"), lookbacksDone14d: { "2027-03-15": 9, "2027-03-20": 3, "2027-03-26": 1 } }, "2027-04-10");
     assert.equal(t.cohort.size, 30);
-    assert.equal(t.afterEmail, 10, "due on 25 January is not after it");
+    assert.equal(t.afterEmail, 10, "due on 19 March is not after it");
     assert.equal(t.afterEmailDone14, 4);
     assert.equal(t.done14, 13);
   });
@@ -706,7 +706,7 @@ describe("outside loop readout: what it prints", () => {
       "Had a full 14 days: 3 of 12",
       "Done within 14 days: 2 of 12",
       "Done within 7 days: 1 of 12",
-      "Due after 2027-01-25, the last Monday email: 0 of 12. Of those, done within 14 days: 0 of 0",
+      "Due after 2027-03-19, the last Monday email: 0 of 12. Of those, done within 14 days: 0 of 0",
       "Email arms: both count. These counters do not record which arm an account is in, so the arms are not shown apart.",
       "Read day: 2027-02-28",
       'Rule that applies today: 1. Read today, this would be "not tested: the constraint is reach". Only 3 of the 30 look-backs needed have had a full 14 days. The look-backs come from 3 people, and 5 are needed. This is never a kill.',

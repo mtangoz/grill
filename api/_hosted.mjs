@@ -4863,12 +4863,12 @@ function renderImpactEmail(account, field = "") {
     ? `<button type="submit" name="value" value="off">Turn off weekly email</button>`
     : `<button type="submit" name="value" value="on">Turn on weekly email</button>`;
   const detail = on
-    ? `<p>A Monday note when a grill changed your call, or a look-back comes due. A quiet week sends nothing.</p>`
-    : `<p>The Monday note stays off until you turn it on.</p>`;
+    ? `<p>A Friday note when a grill changed your call, or a look-back comes due. A quiet week sends nothing.</p>`
+    : `<p>The Friday note stays off until you turn it on.</p>`;
   return `<section class="setting" id="weekly-email">
     <form method="post" action="/account">${field}<input type="hidden" name="action" value="impact-email">${settingRow("Weekly email", on ? "On" : "Off", on ? "on" : "off", button)}</form>
     <details>
-      <summary>About the Monday note</summary>
+      <summary>About the Friday note</summary>
       ${detail}
     </details>
   </section>`;
@@ -4878,7 +4878,7 @@ function renderUnsubscribed() {
   return page(
     "Weekly email is off · Grill",
     `<h1>Weekly email is off.</h1>
-    <p>You won't get the Monday note. You can turn it back on from your account.</p>
+    <p>You won't get the Friday note. You can turn it back on from your account.</p>
     <p><a href="/account">Email settings</a></p>`,
   );
 }
@@ -4887,7 +4887,7 @@ function renderUnsubscribeBad() {
   return page(
     "Unsubscribe link · Grill",
     `<h1>That unsubscribe link doesn't work.</h1>
-    <p>Turn the Monday note off from your account.</p>
+    <p>Turn the Friday note off from your account.</p>
     <p><a href="/account">Email settings</a></p>`,
   );
 }

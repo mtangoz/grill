@@ -1,15 +1,16 @@
 /**
- * The Monday impact note. A separate template from the launch list and from sign-in.
+ * The Friday impact note. A separate template from the launch list and from sign-in.
  * Counting matches grillImpact: a Yes, an after mark, or a supersedes line. A verdict is not a change.
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { grillImpact, hasLookback, impactDetailLine, isoDay } from "./hostedCore.mjs";
+import { grillImpact, hasLookback, impactDetailLine, isoDay, stakesOf } from "./hostedCore.mjs";
 import { shortDecision } from "./reflection.mjs";
 
 export const IMPACT_EMAIL_SUBJECT = "Did Grill change your call?";
 // The test ends on people reached, not weeks. See docs/experiments/weekly-email.md.
-export const IMPACT_PILOT_START = "2026-11-09";
-export const IMPACT_PILOT_LAST = "2027-01-25";
+export const IMPACT_PILOT_START = "2027-01-01";
+export const IMPACT_PILOT_LAST = "2027-03-19";
+export const IMPACT_LOOKBACK_CAP = 3;
 export const IMPACT_DECISION = Object.freeze({ recipients: 30, sends: 60, unsubscribeShare: 0.1 });
 export const IMPACT_EXP_PREFIX = "grill:exp:weekly-email";
 export const IMPACT_RETURN_KINDS = Object.freeze(["grill", "lookback", "tap"]);
@@ -30,10 +31,10 @@ export function impactSentKey(email, weekKey) {
   return `grill:hosted:impact-sent:${hash}:${weekKey}`;
 }
 
-/** A pilot Monday at or after 14:00 UTC, from the start through the backstop. */
+/** A pilot Friday at or after 18:00 UTC, from the start through the backstop. */
 export function impactDigestWeek(now = Date.now()) {
   const date = new Date(now);
-  if (date.getUTCDay() !== 1 || date.getUTCHours() < 14) return null;
+  if (date.getUTCDay() !== 5 || date.getUTCHours() < 18) return null;
   const key = isoDay(now);
   if (key < IMPACT_PILOT_START || key > IMPACT_PILOT_LAST) return null;
   const index = Math.round((Date.parse(`${key}T00:00:00Z`) - Date.parse(`${IMPACT_PILOT_START}T00:00:00Z`)) / (7 * DAY_MS));
@@ -56,16 +57,38 @@ export function weekGrills(rows, startMs, endMs) {
   });
 }
 
-/** Review day inside this week, and not looked back yet. An older overdue date stays out. */
+function reviewDay(row) {
+  const review = String(row?.review || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(review) ? review : "";
+}
+
+function byReviewThenId(a, b) {
+  const left = reviewDay(a);
+  const right = reviewDay(b);
+  return left < right ? -1 : left > right ? 1 : String(a.id).localeCompare(String(b.id));
+}
+
+function openLookback(row) {
+  return Boolean(reviewDay(row)) && !hasLookback(row);
+}
+
+/**
+ * Up to three un-reviewed look-backs for the digest.
+ * High-stakes rows due on or before the send day come first, including older overdue ones.
+ * Newly due normal or low rows from this week follow. Each group is sorted by review day, then id.
+ */
 export function newlyDueLookbacks(rows, startMs, endMs) {
   const startDay = isoDay(startMs);
   const endDay = isoDay(endMs);
-  return (Array.isArray(rows) ? rows : [])
+  const open = (Array.isArray(rows) ? rows : []).filter(openLookback);
+  const high = open.filter((row) => reviewDay(row) <= endDay && stakesOf(row) === "high").sort(byReviewThenId);
+  const newlyDue = open
     .filter((row) => {
-      const review = String(row?.review || "");
-      return /^\d{4}-\d{2}-\d{2}$/.test(review) && review >= startDay && review < endDay && !hasLookback(row);
+      const review = reviewDay(row);
+      return review >= startDay && review < endDay && stakesOf(row) !== "high";
     })
-    .sort((a, b) => (a.review < b.review ? -1 : a.review > b.review ? 1 : String(a.id).localeCompare(String(b.id))));
+    .sort(byReviewThenId);
+  return [...high, ...newlyDue].slice(0, IMPACT_LOOKBACK_CAP);
 }
 
 export function outcomeConfirmUrl(origin, id, value) {
@@ -167,14 +190,14 @@ export function impactExpKey(weekKey, part) {
   return `${IMPACT_EXP_PREFIX}:${weekKey}:${part}`;
 }
 
-/** The pilot Monday (after the 14:00 UTC send) in the last seven days, or null. */
+/** The pilot Friday (after the 18:00 UTC send) in the last seven days, or null. */
 export function emailReturnWeek(now = Date.now()) {
   for (let back = 0; back < 8; back += 1) {
     const at = now - back * DAY_MS;
     const day = new Date(at);
-    if (day.getUTCDay() !== 1) continue;
+    if (day.getUTCDay() !== 5) continue;
     const key = isoDay(at);
-    const sendAt = Date.parse(`${key}T14:00:00Z`);
+    const sendAt = Date.parse(`${key}T18:00:00Z`);
     if (now < sendAt || now - sendAt >= 7 * DAY_MS) continue;
     if (key < IMPACT_PILOT_START || key > IMPACT_PILOT_LAST) return null;
     return key;
@@ -201,8 +224,8 @@ function add(a, b) {
 
 /**
  * The pre-set readout. Ready once 30 people and 60 sends are reached and a full week has passed
- * after that Monday, or a week after the backstop. A return is a grill, a look-back or a Yes/No tap
- * within 7 days of a Monday; activity (grill or look-back) is kept apart from a tap alone.
+ * after that Friday, or a week after the backstop. A return is a grill, a look-back or a Yes/No tap
+ * within 7 days of a Friday; activity (grill or look-back) is kept apart from a tap alone.
  */
 export function experimentReadout(weeks, totals, now = Date.now()) {
   let send = { weeks: 0, returned: 0, activity: 0, tapOnly: 0 };
@@ -219,15 +242,15 @@ export function experimentReadout(weeks, totals, now = Date.now()) {
   const unsubscribes = Number(totals?.unsubscribes) || 0;
   const reached = recipients >= IMPACT_DECISION.recipients && sends >= IMPACT_DECISION.sends;
   const settleFrom = reached && totals?.lastSendWeek ? totals.lastSendWeek : reached ? null : IMPACT_PILOT_LAST;
-  const ready = Boolean(settleFrom) && now >= Date.parse(`${settleFrom}T14:00:00Z`) + 7 * DAY_MS;
+  const ready = Boolean(settleFrom) && now >= Date.parse(`${settleFrom}T18:00:00Z`) + 7 * DAY_MS;
   const guardrail = recipients > 0 && unsubscribes / recipients > IMPACT_DECISION.unsubscribeShare ? "pause" : "ok";
   return { ready, reached, recipients, sends, unsubscribes, clicks, send, holdout, guardrail };
 }
 
-/** Every pilot Monday key up to now. */
+/** Every pilot Friday key up to now. */
 export function pilotWeeksSoFar(now = Date.now()) {
   const keys = [];
-  for (let at = Date.parse(`${IMPACT_PILOT_START}T14:00:00Z`); at <= now && isoDay(at) <= IMPACT_PILOT_LAST; at += 7 * DAY_MS) keys.push(isoDay(at));
+  for (let at = Date.parse(`${IMPACT_PILOT_START}T18:00:00Z`); at <= now && isoDay(at) <= IMPACT_PILOT_LAST; at += 7 * DAY_MS) keys.push(isoDay(at));
   return keys;
 }
 

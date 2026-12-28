@@ -74,7 +74,7 @@ Each answer below is quoted word for word from [grillyour.ai/data-flow](https://
 
 > To write it, a job opens kept records each Monday.
 
-> Sending is set to stop after 25 January 2027.
+> Sending is set to stop after 19 March 2027.
 
 **Who else sees the decision?**
 > The model router. It gets the masked decision and your question, on a key Grill holds for your account in chat, on your own key for the installed tool, or on Grill's signed-out try key while /try is switched on. On every judge request Grill asks it to use only zero-retention endpoints and not to collect the data.
