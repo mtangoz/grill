@@ -1851,7 +1851,6 @@ export function waitingDaysLeftLine(days) {
 export function classifyStakes({ big = false, text = "", impact: _impact, now = new Date() } = {}) {
   if (big === true) return "high";
   const source = String(text || "");
-  if (/\b(low[- ]stakes|not a big deal|trivial|minor tweak)\b/i.test(source)) return "low";
   const money = /\b(price|prices|pricing|spend|budget|invoice|money)\b/i.test(source) || /\$\d/.test(source);
   const launch = /\b(ship|shipping|launch|deploy|beta)\b/i.test(source);
   const hire = /\b(hire|hiring|fire|firing|fired|vendor|contractor|payroll)\b/i.test(source);
@@ -1861,6 +1860,7 @@ export function classifyStakes({ big = false, text = "", impact: _impact, now = 
   const named = reviewDateFor(source, anchor);
   const fallback = isoDate(addDays(today, REVIEW_DAYS));
   if (money || launch || hire || (forecast && named !== fallback)) return "high";
+  if (/\b(low[- ]stakes|not a big deal|trivial|minor tweak)\b/i.test(source)) return "low";
   return "normal";
 }
 
@@ -2190,8 +2190,8 @@ function lookbackLine(row) {
   return `${lookbackLabel(row)}: ${lookbackPromptFor(row)}`;
 }
 
-function lookbackLines(rows, { rank = false } = {}) {
-  const ranked = rank ? rankDueLookbacks(rows) : null;
+function lookbackLines(rows, { rank = false, now = Date.now() } = {}) {
+  const ranked = rank ? rankDueLookbacks(rows, now) : null;
   const list = ranked && ranked.due.length ? [...ranked.lead, ...ranked.overflow] : [...(rows || [])];
   const lines = list.slice(0, LOOKBACK_LIST_MAX).map(lookbackLine);
   const more = list.length - lines.length;
@@ -2205,8 +2205,8 @@ export const LOOKBACK_NOT_NAMED = "Nothing was saved. That answer did not name o
 export const LOOKBACK_SAVED = "Saved with your decision record.";
 
 /** Several saved decisions are in view and nothing was said yet: one line each, by name. */
-export function lookbackAskText(rows) {
-  return [...lookbackLines(rows, { rank: true }), LOOKBACK_ASK_WHICH].join("\n");
+export function lookbackAskText(rows, now = Date.now()) {
+  return [...lookbackLines(rows, { rank: true, now }), LOOKBACK_ASK_WHICH].join("\n");
 }
 
 /** An answer came in for several decisions and named none of them. Nothing is saved on a guess. */
@@ -2869,7 +2869,7 @@ export function dueForLookBack(rows, now = Date.now()) {
 
 /** Due look-backs that a reminder may push. Low-stakes records stay on /decisions and stay out of the push. */
 export function dueForNudge(rows, now = Date.now()) {
-  return dueForLookBack(rows, now).filter((row) => stakesOf(row) !== "low");
+  return dueForLookBack(rows, now).filter((row) => stakesOf(row, now) !== "low");
 }
 
 /**
@@ -2878,8 +2878,8 @@ export function dueForNudge(rows, now = Date.now()) {
  */
 export function rankDueLookbacks(rows, now = Date.now()) {
   const due = dueForLookBack(rows, now);
-  const high = due.filter((row) => stakesOf(row) === "high");
-  const rest = due.filter((row) => stakesOf(row) !== "high");
+  const high = due.filter((row) => stakesOf(row, now) === "high");
+  const rest = due.filter((row) => stakesOf(row, now) !== "high");
   return {
     lead: high.slice(0, DUE_LEAD_MAX),
     overflow: [...high.slice(DUE_LEAD_MAX), ...rest],
@@ -2972,7 +2972,7 @@ export function calendarFeed({ rows = [], origin = "https://grillyour.ai", title
     "REFRESH-INTERVAL;VALUE=DURATION:PT6H",
   ];
   const waiting = (rows || []).filter(
-    (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && !hasLookback(row) && row.id && stakesOf(row) !== "low",
+    (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && !hasLookback(row) && row.id && stakesOf(row, now) !== "low",
   );
   for (const row of waiting) {
     const end = new Date(Date.parse(`${row.review}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

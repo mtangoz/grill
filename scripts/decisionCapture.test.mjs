@@ -167,6 +167,7 @@ describe("waiting-draft footer and stakes helpers", () => {
     assert.equal(classifyStakes({ text: "Forecast 400 signups in March", now: sun }), "normal");
     assert.equal(classifyStakes({ text: "Rename the folder", now: sun }), "normal");
     assert.equal(classifyStakes({ text: "This is a trivial minor tweak, low stakes", now: sun }), "low");
+    assert.equal(classifyStakes({ text: "minor tweak to pricing page before launch", now: sun }), "high");
     assert.equal(classifyStakes({ text: "Rename the folder", impact: "changed", now: sun }), "normal");
     assert.equal(stakesOf({ title: "Rename the folder", impact: "changed", block: "" }), "normal");
     assert.equal(stakesOf({ title: "Hire a contractor", impact: "kept", stakes: "low" }), "low");
@@ -257,6 +258,35 @@ describe("waiting drafts on /decisions", () => {
       assert.equal(metric(ctx, WAITING_METRIC_KEYS.deleted_not_decision), "1");
       rows = await exportedRows(ctx, JAN);
       assert.equal(rows.some((row) => row.block.includes("Try a new logo")), false);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("confirming or deleting one waiting draft leaves the other draft in place", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world();
+      await grillOnly(ctx, fake, "Hire contractor", JAN);
+      await grillOnly(ctx, fake, "Move office", JAN);
+      const listed = await getPage(ctx, "/decisions", { now: JAN });
+      const ids = [...listed.html.matchAll(/name="action" value="waiting">\s*<input type="hidden" name="id" value="([^"]+)"/g)].map((match) => match[1]);
+      assert.equal(new Set(ids).size, 2, listed.html);
+      await postForm(ctx, `action=waiting&id=${encodeURIComponent(ids[0])}&value=going-ahead`, JAN);
+      const afterOne = await getPage(ctx, "/decisions", { now: JAN });
+      assert.match(afterOne.html, /1 grill is waiting for your call/);
+      const left = draftIdFrom(afterOne.html);
+      assert.ok(left);
+      assert.notEqual(left, ids[0]);
+      await postForm(ctx, `action=waiting&id=${encodeURIComponent("missing-draft")}&value=not-decision`, JAN);
+      const still = await getPage(ctx, "/decisions", { now: JAN });
+      assert.match(still.html, /1 grill is waiting for your call/);
+      await postForm(ctx, `action=waiting&id=${encodeURIComponent(left)}&value=not-decision`, JAN);
+      const none = await getPage(ctx, "/decisions", { now: JAN });
+      assert.equal(none.html.includes('id="waiting"'), false);
+      const rows = await exportedRows(ctx, JAN);
+      assert.equal(rows.length, 1);
     } finally {
       await fake.close();
     }
@@ -379,11 +409,18 @@ describe("stakes and ranked look-backs on /decisions", () => {
       const afterClose = await exportedRows(ctx, FEB);
       assert.equal(afterClose.length, beforeClose.length, "close-rest keeps the records saved");
       const closedLow = afterClose.find((row) => row.id === low.id);
+      const closedOffice = afterClose.find((row) => row.block.includes("Move office"));
+      const keptHire = afterClose.find((row) => row.id === hire.id);
       assert.match(closedLow.block, /review: \n/);
+      assert.match(closedOffice.block, /review: \n/);
+      assert.equal(keptHire.block.includes("review: 2026-02-15"), true, keptHire.block);
       const stillDue = await getPage(ctx, "/decisions", { now: FEB });
       assert.match(stillDue.html, /Rename a folder/);
-      const dueSection = stillDue.html.includes('id="due"') ? stillDue.html.slice(stillDue.html.indexOf('id="due"'), stillDue.html.indexOf('id="open"') === -1 ? stillDue.html.length : stillDue.html.indexOf('id="open"')) : "";
+      assert.match(stillDue.html, /id="due"/);
+      const dueSection = stillDue.html.slice(stillDue.html.indexOf('id="due"'), stillDue.html.indexOf('id="open"') === -1 ? stillDue.html.length : stillDue.html.indexOf('id="open"'));
       assert.equal(dueSection.includes("Rename a folder"), false);
+      assert.equal(dueSection.includes("Move office"), false);
+      assert.match(dueSection, /Launch the beta|Price the plan|Cut the budget/);
     } finally {
       await fake.close();
     }

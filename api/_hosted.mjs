@@ -2881,7 +2881,7 @@ async function callLookBack(args, account, deps) {
   if (!several && !pasted && !happened.trim() && targets[0]?.choiceOpen) {
     return toolText(`${lookbackLabel(targets[0])}: ${CHOICE_OPEN_PROMPT}`);
   }
-  if (several && !pasted && !happened.trim()) return toolText(lookbackAskText(targets));
+  if (several && !pasted && !happened.trim()) return toolText(lookbackAskText(targets, now));
   const plan = account.records === "keep" ? lookbackSaves(targets, happened) : { saves: [], unmatched: [] };
   // An answer that names none of several decisions is not scored against all of them either.
   if (several && !pasted && !plan.saves.length) return toolText(lookbackWhichText(targets));
@@ -4945,7 +4945,7 @@ async function exportRecords(account, deps, kind) {
         lookback_first_at: row.lookbackFirstAt || "",
         lookback_counted_day: row.lookbackDueDay || "",
         capture_source: row.captureSource === "page" || row.captureSource === "chat" ? row.captureSource : "",
-        stakes: stakesOf(row),
+        stakes: stakesOf(row, typeof deps.now === "number" ? deps.now : Date.now()),
         choice_open: row.choiceOpen === true,
         block: row.block,
       })),
@@ -5528,7 +5528,7 @@ export async function handleDecisions(request, deps) {
         if (STAKES_TIERS.includes(value) && recordId) {
           const rows = await loadRecords(session.account, deps);
           const row = rows.find((item) => item.id === recordId);
-          if (row && stakesOf(row) !== value) {
+          if (row && stakesOf(row, typeof deps.now === "number" ? deps.now : Date.now()) !== value) {
             row.stakes = value;
             await writeRecord(session.account, deps, row);
             await countFunnel(deps, WAITING_METRIC_KEYS.stakes_override);
