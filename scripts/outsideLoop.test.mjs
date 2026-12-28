@@ -433,7 +433,7 @@ describe("outside loop readout: the kill threshold", () => {
     assert.equal(core.DONE_SHORT_DAYS, 7);
     assert.equal(BACKSTOP_DAY, "2027-02-28");
     assert.equal(LAST_EMAIL_DAY, "2027-03-19");
-    assert.equal(LAST_EMAIL_DAY, IMPACT_PILOT_LAST, "the last Monday email is the day the email test ends");
+    assert.equal(LAST_EMAIL_DAY, IMPACT_PILOT_LAST, "the last Friday email is the day the email test ends");
     assert.equal(core.THRESHOLD_SET_DAY, "2026-11-13");
     assert.equal(NOT_TESTED, "not tested: the constraint is reach");
     assert.equal(NOT_COUNTED_LINE, "not counted: internal list not set");
@@ -543,7 +543,7 @@ describe("outside loop readout: the kill threshold", () => {
     assert.equal(addDays("2027-02-14", 14), "2027-02-28");
   });
 
-  it("reports look-backs due after the last Monday email apart", () => {
+  it("reports look-backs due after the last Friday email apart", () => {
     const due = dueOn([
       ["2027-03-15", 18],
       ["2027-03-19", 2],
@@ -706,7 +706,7 @@ describe("outside loop readout: what it prints", () => {
       "Had a full 14 days: 3 of 12",
       "Done within 14 days: 2 of 12",
       "Done within 7 days: 1 of 12",
-      "Due after 2027-03-19, the last Monday email: 0 of 12. Of those, done within 14 days: 0 of 0",
+      "Due after 2027-03-19, the last Friday email: 0 of 12. Of those, done within 14 days: 0 of 0",
       "Email arms: both count. These counters do not record which arm an account is in, so the arms are not shown apart.",
       "Read day: 2027-02-28",
       'Rule that applies today: 1. Read today, this would be "not tested: the constraint is reach". Only 3 of the 30 look-backs needed have had a full 14 days. The look-backs come from 3 people, and 5 are needed. This is never a kill.',
