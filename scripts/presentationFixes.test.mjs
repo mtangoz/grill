@@ -10,8 +10,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(join(ROOT, path), "utf8");
 
 describe("presentation fixes", () => {
-  it("the records paragraph says the Monday email covers saved choices and due look-backs", () => {
-    assert.match(RECORDS_NOTE, /may email you on a Monday about choices you saved and look-backs that are due, unless you turn that off\./);
+  it("the records paragraph says the Friday email covers saved choices and due look-backs", () => {
+    assert.match(RECORDS_NOTE, /may email you on a Friday about choices you saved and look-backs that are due, unless you turn that off\./);
     assert.doesNotMatch(RECORDS_NOTE, /when a look-back is due/);
   });
 

@@ -70,9 +70,9 @@ Each answer below is quoted word for word from [grillyour.ai/data-flow](https://
 > Your account holds your email address and the label of the link you first arrived from (for example askgrill), used only to count which outreach brings users. The time, cost and judge model of your last 400 grills.
 
 **Does Grill send email?**
-> It is on unless you turn it off. It goes on a Monday when your account saved a decision that week or a look-back came due. It is sent through Resend.
+> It is on unless you turn it off. It goes on a Friday at 18:00 UTC when your account saved a decision that week or has an eligible look-back. It is sent through Resend.
 
-> To write it, a job opens kept records each Monday.
+> To write it, a job opens kept records each Friday.
 
 > Sending is set to stop after 19 March 2027.
 
@@ -95,7 +95,7 @@ Each answer below is quoted word for word from [grillyour.ai/data-flow](https://
 > In Cursor, or in an app Grill does not recognise, nobody is ruled out, and the verdict ends with a line that starts "Independence not verified:"
 
 **Can a person delete what is kept?**
-> Deleting your account removes your records, drafts, reactions, account and that list of grills. It does not lower any count, and your account ID stays in the Monday email lists until they expire.
+> Deleting your account removes your records, drafts, reactions, account and that list of grills. It does not lower any count, and your account ID stays in the Friday email lists until they expire.
 
 ## Reviewer sign-in
 
