@@ -860,7 +860,7 @@ describe("hosted Grill", { concurrency: false }, () => {
     assert.equal(unknown.json.result.protocolVersion, "2025-11-25");
     const listed = await postMcp(ctx, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { token });
     const tools = listed.json.result.tools;
-    assert.deepEqual(tools.map((tool) => tool.name), ["grill", "grill_result", "grill_look_back", "grill_decided", "grill_feedback"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["grill", "grill_result", "grill_look_back", "grill_decided", "grill_feedback", "grill_usage"]);
     // OpenAI's review reads title, readOnlyHint, destructiveHint and openWorldHint.
     // The MCP defaults are readOnlyHint false, destructiveHint true and openWorldHint true,
     // so a tool that only reads has to say so. destructiveHint is true only when the tool
@@ -874,6 +874,7 @@ describe("hosted Grill", { concurrency: false }, () => {
       grill_look_back: { title: "Look back", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       grill_decided: { title: "Add what you decided", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       grill_feedback: { title: "Tell Grill how this grill was", readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      grill_usage: { title: "See your Grill usage", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     };
     for (const tool of tools) {
       const want = annotations[tool.name];

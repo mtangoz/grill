@@ -342,9 +342,9 @@ function sourceRows() {
 describe("Grill in chat shows no plan, price, upgrade or credit", () => {
   it("in any tool description, field description or server instruction", () => {
     const rows = modelFacingRows();
-    // Five tools, each with a description, and the instructions: the walk found the copy it is meant to check.
+    // Six tools, each with a description, and the instructions: the walk found the copy it is meant to check.
     assert.ok(rows.length > 40, `only ${rows.length} strings found`);
-    assert.equal(rows.filter((row) => /^tool \w+\.description$/.test(row.where)).length, 5);
+    assert.equal(rows.filter((row) => /^tool \w+\.description$/.test(row.where)).length, 6);
     assert.ok(rows.some((row) => row.where === "tool grill.inputSchema.properties.subject.description"));
     assert.deepEqual(breaches(rows), []);
   });

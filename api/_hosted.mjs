@@ -218,6 +218,10 @@ import {
   hostedTools,
   isoDay,
   isoMonth,
+  previousIsoMonth,
+  projectMonthEndMicros,
+  usageReportText,
+  USAGE_NO_ACCOUNT_TEXT,
   judgeFailureText,
   keyFromEnv,
   linkChains,
@@ -1426,6 +1430,28 @@ function openSecret(cipher, env, name) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Read-only lookup of an existing Grill person. Unlike resolvePerson, this never
+ * mints an ID, never writes a link, and never creates an account.
+ */
+async function findExistingPersonId(sub, email, deps) {
+  const ident = identKey(deps.env, sub);
+  const known = await redis(deps, ["GET", ident]);
+  if (typeof known === "string" && known) return known;
+  const own = cleanEmail(email);
+  if (own) {
+    const id = await redis(deps, ["GET", personIndex(own)]);
+    if (typeof id === "string" && id) return id;
+  }
+  if (await redis(deps, ["GET", acctKey(sub)])) return sub;
+  if (own) {
+    const claim = await redis(deps, ["GET", emailIndex(own)]);
+    const held = claim ? await loadAccount(claim, deps) : null;
+    if (held && held.email === own) return claim;
+  }
+  return "";
 }
 
 /**
@@ -2855,6 +2881,41 @@ async function callFeedback(args, account, deps) {
   return toolText(hostedFeedbackReply(share, built.record));
 }
 
+/**
+ * Own-account usage only. Reads the same counters the stops and caps already use.
+ * Does not create an account, mint a key, or call the router.
+ */
+async function callUsage(sub, email, deps) {
+  const personId = await findExistingPersonId(sub, email, deps);
+  if (!personId) return toolText(USAGE_NO_ACCOUNT_TEXT);
+  const account = await loadAccount(personId, deps);
+  if (!account) return toolText(USAGE_NO_ACCOUNT_TEXT);
+  const now = nowOf(deps);
+  const month = isoMonth(now);
+  const lastMonth = previousIsoMonth(now);
+  const today = Number(await redis(deps, ["GET", dailyCheckKey(account.id, isoDay(now))])) || 0;
+  const thisMonth = Number(await redis(deps, ["GET", monthlyCheckKey(account.id, month)])) || 0;
+  const lastMonthCount = Number(await redis(deps, ["GET", monthlyCheckKey(account.id, lastMonth)])) || 0;
+  const spentMicros = Number(await redis(deps, ["GET", personSpendKey(capPerson(account), month)])) || 0;
+  const capMicros = toMicros(personCapUsd(deps.env, account));
+  const freeUsed = Number(await redis(deps, ["GET", freeChecksCounterKey(deps.env, account, capPerson(account), month)])) || 0;
+  const topup = await readTopup(account, deps);
+  return toolText(
+    usageReportText({
+      today,
+      thisMonth,
+      lastMonth: lastMonthCount,
+      spentMicros,
+      capMicros,
+      projectedMicros: projectMonthEndMicros(spentMicros, now),
+      freeUsed,
+      freeAllowance: freeChecksFor(deps.env, account),
+      lifetime: usesLifetimeFreeChecks(deps.env, account),
+      prepaidChecks: topupsEnabled(deps.env) ? topup.checks : 0,
+    }),
+  );
+}
+
 async function callLookBack(args, account, deps) {
   const records = typeof args.records === "string" ? args.records : "";
   const happened = typeof args.happened === "string" ? args.happened : "";
@@ -3666,18 +3727,23 @@ export async function handleMcp(request, deps) {
       const gate = await admit(user, deps, who.payload.sub);
       if (!gate.email) return rpcResponse(rpcId, toolText("Grill needs a verified email on this account before it can run.", true), request);
       if (!gate.allowed) return rpcResponse(rpcId, toolText(inviteOnlyText(publicOrigin(request)), true), request);
+      const name = msg.params?.name;
+      const args = msg.params?.arguments ?? {};
+      // Usage is a read of an existing account. Creating one here would mint a key
+      // for a caller who only asked how many grills they have run.
+      if (name === "grill_usage") {
+        return rpcResponse(rpcId, await callUsage(who.payload.sub, gate.email, deps), request);
+      }
       const personId = await resolvePerson(who.payload.sub, gate.email, deps);
       const account = await ensureAccount(personId, gate.email, deps, gate.human, refFromCookie(request.headers.get("cookie")), 0, who.payload.sub, true);
       await countActive(account, deps);
-      const name = msg.params?.name;
-      const args = msg.params?.arguments ?? {};
       let result;
       if (name === "grill") result = await callGrill(args, account, who.payload, msg.params, deps);
       else if (name === "grill_result") result = await callResult(args, account, deps);
       else if (name === "grill_look_back") result = await callLookBack(args, account, deps);
       else if (name === "grill_decided") result = await callDecided(args, account, deps);
       else if (name === "grill_feedback") result = await callFeedback(args, account, deps);
-      else result = toolText(`Grill has no tool called ${JSON.stringify(String(name ?? ""))}. The tools are grill, grill_result, grill_look_back, grill_decided and grill_feedback.`, true);
+      else result = toolText(`Grill has no tool called ${JSON.stringify(String(name ?? ""))}. The tools are grill, grill_result, grill_look_back, grill_decided, grill_feedback and grill_usage.`, true);
       return rpcResponse(rpcId, result, request);
     }
     return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: `Method not found: ${msg.method}` } }), {

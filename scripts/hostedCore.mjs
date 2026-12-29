@@ -1029,6 +1029,83 @@ export function isoMonth(ms = Date.now()) {
   return new Date(ms).toISOString().slice(0, 7);
 }
 
+/** The UTC calendar month before `ms`, as "2026-09". */
+export function previousIsoMonth(ms = Date.now()) {
+  const date = new Date(ms);
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+}
+
+/** Day of the UTC month, 1–31. */
+export function utcDayOfMonth(ms = Date.now()) {
+  return new Date(ms).getUTCDate();
+}
+
+/** How many days that UTC month has. */
+export function utcDaysInMonth(ms = Date.now()) {
+  const date = new Date(ms);
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+}
+
+/**
+ * Month-end cost at the pace so far: spend to date, times days in the month,
+ * divided by the UTC day of the month. Day 1 uses that day's spend as the pace.
+ */
+export function projectMonthEndMicros(spentMicros, nowMs = Date.now()) {
+  const spent = Math.max(0, Math.floor(Number(spentMicros) || 0));
+  const day = utcDayOfMonth(nowMs);
+  const days = utcDaysInMonth(nowMs);
+  if (day < 1 || days < 1) return spent;
+  return Math.round((spent * days) / day);
+}
+
+/** Cost as a plain number with two decimals. Chat copy does not use a currency mark. */
+export function formatCostAmount(micros) {
+  const n = Math.max(0, Number(micros) || 0) / 1_000_000;
+  return (Math.round(n * 100) / 100).toFixed(2);
+}
+
+export const USAGE_NO_ACCOUNT_TEXT =
+  'No Grill usage yet. Say "grill this" and the decision to run a first grill.';
+
+export const USAGE_SCOPE_LINE =
+  "This is Grill's own usage and AI cost, not anything else on your model-provider bill.";
+
+/**
+ * Short usage reply for the signed-in caller. Counts and cost come from the same
+ * counters the daily stops and the monthly caps already read.
+ */
+export function usageReportText({
+  today = 0,
+  thisMonth = 0,
+  lastMonth = 0,
+  spentMicros = 0,
+  capMicros = 0,
+  projectedMicros = 0,
+  freeUsed = 0,
+  freeAllowance = 0,
+  lifetime = false,
+  prepaidChecks = 0,
+} = {}) {
+  const spent = Math.max(0, Math.floor(Number(spentMicros) || 0));
+  const cap = Math.max(0, Math.floor(Number(capMicros) || 0));
+  const left = Math.max(0, cap - spent);
+  const allowance = Math.max(0, Math.floor(Number(freeAllowance) || 0));
+  const used = Math.max(0, Math.floor(Number(freeUsed) || 0));
+  const freeLeft = Math.max(0, allowance - used);
+  const prepaid = Math.max(0, Math.floor(Number(prepaidChecks) || 0));
+  const lines = [
+    "Your Grill usage (UTC):",
+    `Grills today: ${Math.max(0, Math.floor(Number(today) || 0))}. This month: ${Math.max(0, Math.floor(Number(thisMonth) || 0))}. Last month: ${Math.max(0, Math.floor(Number(lastMonth) || 0))}.`,
+    `Grill AI cost this month: ${formatCostAmount(spent)} of your ${formatCostAmount(cap)} monthly limit. ${formatCostAmount(left)} left.`,
+    `At this pace, month-end cost is about ${formatCostAmount(projectedMicros)}.`,
+  ];
+  if (lifetime) lines.push(`Free checks left: ${freeLeft} of ${allowance}. They do not reset.`);
+  else lines.push(`Free checks left this month: ${freeLeft} of ${allowance}.`);
+  if (prepaid > 0) lines.push(`Prepaid checks left: ${prepaid}.`);
+  lines.push(USAGE_SCOPE_LINE);
+  return lines.join("\n");
+}
+
 export function toMicros(usd) {
   const n = Number(usd);
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -2480,6 +2557,18 @@ export function hostedTools() {
       ...feedback,
       annotations: { title: "Tell Grill how this grill was", readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
+    {
+      name: "grill_usage",
+      title: "See your Grill usage",
+      description:
+        "Read this account's own Grill usage: grills today, this calendar month and last calendar month, Grill AI cost this month against the monthly limit, what remains, and a month-end figure from the pace so far. Call this when they ask how many grills they have run, what they are spending on Grill, how close they are to their limit, or what a month is likely to cost. No inputs. This is Grill's own usage and AI cost, not anything else on their model-provider bill. Read-only. Does not start a grill.",
+      inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+      annotations: { title: "See your Grill usage", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
   ];
 }
 
@@ -2539,6 +2628,7 @@ export const HOSTED_INSTRUCTIONS = [
   "Add supersedes and changed only when they say the choice changed, in their words. A re-run with nothing changed leaves those off.",
   "When they say look back, call grill_look_back and relay what it returns. With a Grill account it can read saved records, so they do not have to paste. When it lists several decisions, ask which one they mean, then call it again with that title in records and what happened in happened.",
   "When they ask what Grill has done for them, call grill_look_back with view changes and relay it as written.",
+  "When they ask how many grills they have run, what they are spending on Grill, how close they are to their limit, or what a month is likely to cost, call grill_usage and relay what it returns.",
   FEEDBACK_POINTER,
   SCOPE_GUARD,
   OWN_PLAN_RULE,

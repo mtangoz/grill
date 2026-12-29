@@ -142,7 +142,7 @@ describe("grill_feedback on the tool list", () => {
     );
     assert.deepEqual(
       hosted.map((tool) => tool.name),
-      ["grill", "grill_result", "grill_look_back", "grill_decided", "grill_feedback"],
+      ["grill", "grill_result", "grill_look_back", "grill_decided", "grill_feedback", "grill_usage"],
     );
     for (const tools of [local, hosted]) {
       const feedback = tools.find((tool) => tool.name === "grill_feedback");
