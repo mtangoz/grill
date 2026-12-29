@@ -1,7 +1,8 @@
 // Headless browser check: the real /decisions and /account pages, with their CSP,
 // save through the inline script and do not reload.
 import { createServer } from "node:http";
-import { createSign, randomBytes } from "node:crypto";
+import { createConnection } from "node:net";
+import { createHash, createSign, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -120,6 +121,113 @@ async function waitForDebugger(port) {
   throw new Error("Chrome debugger did not start");
 }
 
+function openSocket(url) {
+  if (typeof WebSocket === "function") return Promise.resolve(new WebSocket(url));
+  const parsed = new URL(url);
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: parsed.hostname, port: Number(parsed.port) });
+    const listeners = { open: [], message: [], error: [], close: [] };
+    let buffer = Buffer.alloc(0);
+    let opened = false;
+    const api = {
+      addEventListener(type, fn) {
+        listeners[type]?.push(fn);
+      },
+      removeEventListener(type, fn) {
+        if (!listeners[type]) return;
+        listeners[type] = listeners[type].filter((item) => item !== fn);
+      },
+      send(text) {
+        const payload = Buffer.from(String(text));
+        const mask = randomBytes(4);
+        const masked = Buffer.alloc(payload.length);
+        for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ mask[i % 4];
+        let header;
+        if (payload.length < 126) {
+          header = Buffer.from([0x81, 0x80 | payload.length]);
+        } else if (payload.length < 65536) {
+          header = Buffer.alloc(4);
+          header[0] = 0x81;
+          header[1] = 0x80 | 126;
+          header.writeUInt16BE(payload.length, 2);
+        } else {
+          header = Buffer.alloc(10);
+          header[0] = 0x81;
+          header[1] = 0x80 | 127;
+          header.writeBigUInt64BE(BigInt(payload.length), 2);
+        }
+        socket.write(Buffer.concat([header, mask, masked]));
+      },
+      close() {
+        socket.end();
+      },
+    };
+    const emit = (type, event) => {
+      for (const fn of listeners[type] || []) fn(event);
+    };
+    socket.on("error", (error) => {
+      emit("error", error);
+      if (!opened) reject(error);
+    });
+    socket.on("connect", () => {
+      const key = randomBytes(16).toString("base64");
+      socket.write(
+        `GET ${parsed.pathname}${parsed.search} HTTP/1.1\r\nHost: ${parsed.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+      );
+      const expected = createHash("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+      socket.on("data", (chunk) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        if (!opened) {
+          const end = buffer.indexOf("\r\n\r\n");
+          if (end < 0) return;
+          const head = buffer.subarray(0, end).toString("utf8");
+          buffer = buffer.subarray(end + 4);
+          if (!head.includes(" 101 ") || !head.toLowerCase().includes(expected.toLowerCase())) {
+            reject(new Error("Chrome debugger refused the websocket"));
+            socket.destroy();
+            return;
+          }
+          opened = true;
+          emit("open", {});
+          resolve(api);
+        }
+        while (buffer.length >= 2) {
+          const opcode = buffer[0] & 0x0f;
+          const masked = (buffer[1] & 0x80) !== 0;
+          let length = buffer[1] & 0x7f;
+          let offset = 2;
+          if (length === 126) {
+            if (buffer.length < 4) return;
+            length = buffer.readUInt16BE(2);
+            offset = 4;
+          } else if (length === 127) {
+            if (buffer.length < 10) return;
+            length = Number(buffer.readBigUInt64BE(2));
+            offset = 10;
+          }
+          const maskOffset = masked ? 4 : 0;
+          if (buffer.length < offset + maskOffset + length) return;
+          let payload = buffer.subarray(offset + maskOffset, offset + maskOffset + length);
+          if (masked) {
+            const mask = buffer.subarray(offset, offset + 4);
+            payload = Buffer.from(payload.map((byte, i) => byte ^ mask[i % 4]));
+          }
+          buffer = buffer.subarray(offset + maskOffset + length);
+          if (opcode === 1) emit("message", { data: payload.toString("utf8") });
+          else if (opcode === 8) {
+            emit("close", {});
+            socket.end();
+          } else if (opcode === 9) {
+            const mask = randomBytes(4);
+            const masked = Buffer.from(payload.map((byte, i) => byte ^ mask[i % 4]));
+            socket.write(Buffer.concat([Buffer.from([0x8a, 0x80 | payload.length]), mask, masked]));
+          }
+        }
+      });
+    });
+  });
+}
+
 async function withBrowser(run) {
   const profile = mkdtempSync(join(tmpdir(), "grill-chrome-"));
   const port = 9400 + Math.floor(Math.random() * 400);
@@ -130,11 +238,13 @@ async function withBrowser(run) {
   );
   try {
     const version = await waitForDebugger(port);
-    const socket = new WebSocket(version.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      socket.addEventListener("open", resolve);
-      socket.addEventListener("error", reject);
-    });
+    const socket = await openSocket(version.webSocketDebuggerUrl);
+    if (typeof WebSocket === "function" && socket instanceof WebSocket) {
+      await new Promise((resolve, reject) => {
+        socket.addEventListener("open", resolve);
+        socket.addEventListener("error", reject);
+      });
+    }
     let seq = 0;
     const send = (method, params = {}, sessionId = "") =>
       new Promise((resolve, reject) => {
