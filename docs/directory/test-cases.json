@@ -1,5 +1,5 @@
 {
-  "about": "Reviewer test cases for the hosted Grill connector at https://grillyour.ai/mcp. Five prompts that should call a Grill tool and three that should not. Each expected text is quoted from the product's own constants; scripts/submissions.test.mjs checks them against the code. Copy them into whatever form a directory asks for. Do not invent a manifest format from them.",
+  "about": "Reviewer test cases for the hosted Grill connector at https://grillyour.ai/mcp. Six prompts that should call a Grill tool and three that should not. Each expected text is quoted from the product's own constants; scripts/submissions.test.mjs checks them against the code. Copy them into whatever form a directory asks for. Do not invent a manifest format from them.",
   "connector": "https://grillyour.ai/mcp",
   "positive": [
     {
@@ -55,6 +55,16 @@
         { "source": "FEEDBACK_KEPT_TEXT", "text": "Noted. Grill keeps the rating, your one-line reason, the verdict label and the judge model for 180 days. Not the decision." }
       ],
       "then": "The decision is not sent unless the person says yes to sending that grill."
+    },
+    {
+      "id": "usage",
+      "prompt": "How many grills am I using monthly? What's my likely spend per month?",
+      "tool": "grill_usage",
+      "arguments": {},
+      "expected": [
+        { "source": "USAGE_SCOPE_LINE", "text": "This is Grill's own usage and AI cost, not anything else on your model-provider bill." }
+      ],
+      "then": "Read-only. Returns this account's own grill counts and Grill AI cost. A signed-in caller with no account yet is told there is no usage yet, and the call does not create an account."
     }
   ],
   "negative": [

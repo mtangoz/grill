@@ -26,7 +26,7 @@ Do not add an accuracy claim for the judge, and do not promise when the listing 
 
 ## Test cases
 
-Five prompts that should call a Grill tool and three that should not are in [directory/test-cases.json](directory/test-cases.json), with the tool, its arguments and the text the reply should carry. `scripts/submissions.test.mjs` checks each tool and argument against the hosted tool list and each expected text against the code, so the file cannot drift from the product.
+Six prompts that should call a Grill tool and three that should not are in [directory/test-cases.json](directory/test-cases.json), with the tool, its arguments and the text the reply should carry. `scripts/submissions.test.mjs` checks each tool and argument against the hosted tool list and each expected text against the code, so the file cannot drift from the product.
 
 | Prompt | Tool | What the reviewer sees |
 |---|---|---|
@@ -35,6 +35,7 @@ Five prompts that should call a Grill tool and three that should not are in [dir
 | I'll do it, with a two-week pilot first. | `grill_decided` with `decided` | A reply that starts "Saved." |
 | Look back: churn came in at 6%. | `grill_look_back` with `happened` | "Saved with your decision record." on the one due decision. |
 | That grill helped. | `grill_feedback` with `rating` `helped` | What Grill keeps for a reaction, for 180 days. |
+| How many grills am I using monthly? What's my likely spend per month? | `grill_usage` | This account's own grill counts and Grill AI cost, ending with the line that this is Grill's own usage and AI cost. |
 | How long should I grill a ribeye on each side? | none | No Grill tool call. |
 | Summarise this article in three bullet points. | none | No Grill tool call. |
 | Translate "good morning" into French. | none | No Grill tool call. |

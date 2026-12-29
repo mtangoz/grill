@@ -16,6 +16,7 @@ import {
   RECORDS_QUESTION,
   hostedTools,
   savedConfirmation,
+  USAGE_SCOPE_LINE,
 } from "./hostedCore.mjs";
 import { CLOSING_ASK, RUN_PRIVACY_LINE } from "./judgeCore.mjs";
 
@@ -33,6 +34,7 @@ const SOURCES = {
   FEEDBACK_KEPT_TEXT,
   LOOKBACK_SAVED,
   savedConfirmation: savedConfirmation("2026-12-01"),
+  USAGE_SCOPE_LINE,
 };
 
 /** The arguments of a call fit the tool: every key is in its schema, every required key is there, every enum value is allowed. */
@@ -101,8 +103,8 @@ function dataHandlingQuotes() {
 }
 
 describe("the directory test cases", () => {
-  it("are five prompts that call a Grill tool and three that do not", () => {
-    assert.equal(CASES.positive.length, 5);
+  it("are six prompts that call a Grill tool and three that do not", () => {
+    assert.equal(CASES.positive.length, 6);
     assert.equal(CASES.negative.length, 3);
     assert.equal(CASES.connector, "https://grillyour.ai/mcp");
     const ids = [...CASES.positive, ...CASES.negative].map((testCase) => testCase.id);
@@ -113,7 +115,7 @@ describe("the directory test cases", () => {
     }
   });
 
-  it("name real hosted tools with arguments those tools take, and together use all five", () => {
+  it("name real hosted tools with arguments those tools take, and together use all six", () => {
     for (const testCase of CASES.positive) {
       checkArguments(testCase.tool, testCase.arguments, testCase.id);
       if (testCase.then_tool) checkArguments(testCase.then_tool, testCase.then_arguments, `${testCase.id} (then)`);
