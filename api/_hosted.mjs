@@ -4432,7 +4432,7 @@ function calendarUrl(origin, token) {
 /** The calendar switch. A fresh link is shown once, right after it is made. */
 function renderCalendar(action, calendar, freshUrl, field = "") {
   const form = (value, label) =>
-    `<form method="post" action="${action}">${field}<input type="hidden" name="action" value="calendar"><button type="submit" name="value" value="${value}">${label}</button></form>`;
+    `<form method="post" action="${action}" data-full="1">${field}<input type="hidden" name="action" value="calendar"><button type="submit" name="value" value="${value}">${label}</button></form>`;
   if (!calendar?.on) {
     return `<section class="banner">
     <h2>Look-back reminders in your calendar</h2>
@@ -4929,7 +4929,7 @@ function renderCiKeys(keys, field, newKey) {
     : "";
   const create = rows.length >= ACCOUNT_KEY_LIMIT
     ? `<p class="small">Revoke a key to make another.</p>`
-    : `<form method="post" action="/account">${field}<input type="hidden" name="action" value="create-key"><button type="submit">Create a key</button></form>`;
+    : `<form method="post" action="/account" data-full="1">${field}<input type="hidden" name="action" value="create-key"><button type="submit">Create a key</button></form>`;
   const list = rows.length ? `<ul>${rows.join("")}</ul>` : `<p class="small">No keys yet.</p>`;
   return `<section class="setting" id="ci-keys">
     <h2>CI key</h2>
@@ -4985,7 +4985,7 @@ function renderAccountCalendar(calendar, freshUrl, field) {
     ? `<button type="submit" name="value" value="off">Turn calendar off</button>`
     : `<button type="submit" name="value" value="on">Turn calendar on</button>`;
   const form = (value, label) =>
-    `<form method="post" action="/account">${field}<input type="hidden" name="action" value="calendar"><button type="submit" name="value" value="${value}">${label}</button></form>`;
+    `<form method="post" action="/account" data-full="1">${field}<input type="hidden" name="action" value="calendar"><button type="submit" name="value" value="${value}">${label}</button></form>`;
   let detail;
   if (!on) {
     detail = `<p>Switch it on to get a private link your calendar app can subscribe to. Each saved decision shows up on its look-back date as "Grill look-back due", with no title unless you add titles. Your calendar company fetches the link to show it.</p>`;
@@ -5003,7 +5003,7 @@ function renderAccountCalendar(calendar, freshUrl, field) {
       <div class="row">${titles} ${form("reset", "Get a new link")}</div>`;
   }
   return `<section class="setting" id="calendar">
-    <form method="post" action="/account">${field}<input type="hidden" name="action" value="calendar">${settingRow("Calendar look-back reminders", on ? "On" : "Off", on ? "on" : "off", flip)}</form>
+    <form method="post" action="/account" data-full="1">${field}<input type="hidden" name="action" value="calendar">${settingRow("Calendar look-back reminders", on ? "On" : "Off", on ? "on" : "off", flip)}</form>
     <details${freshUrl ? " open" : ""}>
       <summary>About calendar reminders</summary>
       ${detail}
@@ -5596,9 +5596,18 @@ export async function handleJudge(request, deps) {
   }
 }
 
+function withInPlaceConnect(response) {
+  if (!response?.headers?.get) return response;
+  const type = response.headers.get("Content-Type") || "";
+  const csp = response.headers.get("Content-Security-Policy") || "";
+  if (!type.includes("text/html") || !csp || csp.includes("connect-src")) return response;
+  response.headers.set("Content-Security-Policy", `${csp}; connect-src 'self'`);
+  return response;
+}
+
 export async function handleDecisions(request, deps) {
   const response = await decisionsPage(request, deps);
-  return followInPlace(request, deps, response, decisionsPage);
+  return withInPlaceConnect(await followInPlace(request, deps, response, decisionsPage));
 }
 
 async function decisionsPage(request, deps) {
@@ -6473,10 +6482,10 @@ export async function handleAccount(request, deps) {
   }
   if (response?.headers?.get?.("x-grill-keep-newkey") === "1") {
     response.headers.delete("x-grill-keep-newkey");
-    return response;
+    return withInPlaceConnect(response);
   }
   if (response?.headers?.append) response.headers.append("Set-Cookie", newKeyCookieHeader("", 0));
-  return response;
+  return withInPlaceConnect(response);
 }
 
 async function accountPage(request, deps) {

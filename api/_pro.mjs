@@ -514,30 +514,36 @@ const INPLACE_SCRIPT = `<script>
     if (!(form instanceof HTMLFormElement) || form.getAttribute("data-full") === "1") return;
     if ((form.getAttribute("method") || "get").toLowerCase() !== "post") return;
     event.preventDefault();
-    var button = event.submitter || form.querySelector("button");
+    var submitter = event.submitter;
+    var submitName = submitter && submitter.name ? submitter.name : "";
+    var submitValue = submitter && submitter.name ? String(submitter.value || "") : "";
+    var button = submitter || form.querySelector("button");
     var y = window.scrollY;
     var label = button ? button.textContent : "";
+    var params = new URLSearchParams();
+    var fields = new FormData(form);
+    fields.forEach(function (value, key) {
+      if (typeof value === "string") params.append(key, value);
+    });
+    if (submitName) params.set(submitName, submitValue);
     if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
     say(form, "Saving…");
-    var body = new FormData(form);
-    if (event.submitter && event.submitter.name) body.set(event.submitter.name, event.submitter.value);
-    fetch(form.action, {
+    fetch(form.getAttribute("action") || window.location.pathname, {
       method: "POST",
-      body: body,
+      body: params.toString(),
       credentials: "same-origin",
-      headers: { "X-Grill-InPlace": "1" },
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "X-Grill-InPlace": "1" },
       redirect: "manual"
     }).then(function (res) {
-      var type = res.headers.get("content-type") || "";
-      if (type.indexOf("application/json") === 0) return res.json().then(function (data) {
-        if (data && data.navigate) { window.location.href = data.navigate; return; }
-        throw new Error("bad");
-      });
       if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-        form.removeAttribute("data-busy");
-        HTMLFormElement.prototype.submit.call(form);
+        window.location.assign(window.location.pathname + window.location.search);
         return;
       }
+      var type = res.headers.get("content-type") || "";
+      if (type.indexOf("application/json") === 0) return res.json().then(function (data) {
+        if (data && data.navigate) { window.location.assign(data.navigate); return; }
+        throw new Error("bad");
+      });
       if (!res.ok) throw new Error("bad");
       return res.text().then(function (html) {
         var doc = new DOMParser().parseFromString(html, "text/html");
@@ -553,11 +559,13 @@ const INPLACE_SCRIPT = `<script>
         }
         again.textContent = "Saved.";
         again.setAttribute("tabindex", "-1");
-        again.focus();
+        again.focus({ preventScroll: true });
+        window.scrollTo(0, y);
       });
     }).catch(function () {
-      if (button) { button.disabled = false; button.removeAttribute("aria-busy"); button.textContent = label; }
-      say(form, "That did not save. Try again.");
+      var current = button && document.contains(button) ? button : null;
+      if (current) { current.disabled = false; current.removeAttribute("aria-busy"); current.textContent = label; }
+      if (document.contains(form)) say(form, "That did not save. Try again.");
     });
   });
 })();

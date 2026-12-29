@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleAccount, handleCalendar, handleDecisions, handleMcp, resetHostedCaches } from "../api/_hosted.mjs";
+import { WELCOME_HEADERS } from "../api/_pro.mjs";
 import { refCookieValue } from "../api/_start.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
 import { CLAUDE_WEB_REDIRECT, createMemoryRedis, DELETE_ALL_ALSO_WAITING, FUNNEL_KEYS, RECORDS_OFF_DELETES_WAITING, RECORDS_OFF_NOTE, WAITING_GRILL_HOW } from "./hostedCore.mjs";
@@ -327,13 +328,17 @@ describe("pages a person sees", () => {
   it("renders the decisions page with no script", async () => {
     resetHostedCaches();
     const ctx = world();
-    const { html } = await getPage(ctx, "/decisions", { now: FEB });
+    const page = await getPage(ctx, "/decisions", { now: FEB });
+    const html = page.html;
     assert.equal(html.includes("<script"), true);
     assert.equal(html.includes("X-Grill-InPlace"), true);
+    assert.match(page.res.headers.get("Content-Security-Policy") || "", /connect-src 'self'/);
+    assert.equal(WELCOME_HEADERS["Content-Security-Policy"].includes("connect-src"), false);
     const account = await handleAccount(new Request("https://grillyour.ai/account", { headers: { cookie: cookieHeader() } }), { ...ctx, now: FEB });
     const accountHtml = await account.text();
     assert.equal(accountHtml.includes("<script"), true);
     assert.equal(accountHtml.includes("X-Grill-InPlace"), true);
+    assert.match(account.headers.get("Content-Security-Policy") || "", /connect-src 'self'/);
   });
 
   it("wraps a long title inside the card style", async () => {
@@ -608,10 +613,18 @@ describe("the decisions page layout", () => {
       const work = await getPage(ctx, "/decisions?type=work", { now: FEB });
       assert.match(work.html, /Hire a contractor/);
       assert.equal(work.html.includes("Price the workshop"), false);
-      const junk = await getPage(ctx, "/decisions?type=%3Cscript%3E", { now: FEB });
+      const junk = await getPage(ctx, "/decisions?type=%3Cscript%3Ealert(1)%3C%2Fscript%3E", { now: FEB });
       assert.match(junk.html, /Hire a contractor/);
       assert.match(junk.html, /Price the workshop at \$180/);
-      assert.equal(junk.html.includes("<script>alert"), false);
+      assert.match(junk.html, /aria-current="page">All</);
+      assert.equal(junk.html.includes("<script>alert(1)</script>"), false);
+      assert.equal(junk.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), false);
+      assert.equal(junk.html.includes("alert(1)"), false);
+      assert.equal(junk.html.includes("type=<script"), false);
+      const breakout = await getPage(ctx, `/decisions?type=${encodeURIComponent('"><img src=x onerror=alert(1)>')}`, { now: FEB });
+      assert.equal(breakout.html.includes("<img src=x"), false);
+      assert.equal(breakout.html.includes("onerror=alert(1)"), false);
+      assert.match(breakout.html, /aria-current="page">All</);
       const none = await getPage(ctx, "/decisions?type=personal", { now: FEB });
       assert.match(none.html, /No personal decisions yet\./);
       assert.match(none.html, /href="\/decisions\?type=work">Work</);
