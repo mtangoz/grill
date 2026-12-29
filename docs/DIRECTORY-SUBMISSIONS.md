@@ -35,7 +35,7 @@ Six prompts that should call a Grill tool and three that should not are in [dire
 | I'll do it, with a two-week pilot first. | `grill_decided` with `decided` | A reply that starts "Saved." |
 | Look back: churn came in at 6%. | `grill_look_back` with `happened` | "Saved with your decision record." on the one due decision. |
 | That grill helped. | `grill_feedback` with `rating` `helped` | What Grill keeps for a reaction, for 180 days. |
-| How many grills am I using monthly? What's my likely spend per month? | `grill_usage` | This account's own grill counts and Grill AI cost, ending with the line that this is Grill's own usage and AI cost. |
+| How many grills am I using monthly? What's my likely spend per month? | `grill_usage` | This account's own grill counts, Grill AI cost, and free checks left, ending with the line that this is Grill's own usage and AI cost. |
 | How long should I grill a ribeye on each side? | none | No Grill tool call. |
 | Summarise this article in three bullet points. | none | No Grill tool call. |
 | Translate "good morning" into French. | none | No Grill tool call. |
@@ -43,6 +43,7 @@ Six prompts that should call a Grill tool and three that should not are in [dire
 Notes for the reviewer:
 - A reviewer on an app Grill does not recognise sees a line that starts "Independence not verified:" at the end of every verdict, and the first-use line leaves out "from a different company". That is the product saying it could not tell which company's model wrote the decision.
 - The look-back case needs an account that already holds one saved decision that is due. The records question shows only on an account that has not answered it.
+- The usage case needs an account that already exists, such as after the first grill case. A signed-in caller with no account yet is told there is no usage yet.
 
 ## Data handling
 

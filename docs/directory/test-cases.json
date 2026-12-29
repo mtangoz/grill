@@ -64,7 +64,7 @@
       "expected": [
         { "source": "USAGE_SCOPE_LINE", "text": "This is Grill's own usage and AI cost, not anything else on your model-provider bill." }
       ],
-      "then": "Read-only. Returns this account's own grill counts and Grill AI cost. A signed-in caller with no account yet is told there is no usage yet, and the call does not create an account."
+      "then": "Needs an account that already exists, such as after the first grill case. Read-only. Returns this account's own grill counts and Grill AI cost. A signed-in caller with no account yet is told there is no usage yet, and the call does not create an account."
     }
   ],
   "negative": [
