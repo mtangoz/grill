@@ -80,6 +80,7 @@ import {
   lookBack,
   reviewDateFor,
   outcomesForSaved,
+  briefTitle,
   parseRecords,
   plainVerdict,
   predictionFromSubject,
@@ -155,6 +156,9 @@ import {
   WAITING_METRIC_KEYS,
   yourGrillsFooter,
   earlyRead,
+  unconfirmedEarly,
+  recordBrief,
+  shownChoice,
   FUNNEL_KEYS,
   MCP_CONNECT_BODY_MAX,
   MCP_CONNECT_KEY,
@@ -2255,6 +2259,7 @@ function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, 
     createdAt: when.toISOString(),
     date: isoDate(when),
     title: decisionTitle(subject),
+    brief: briefTitle(decisionTitle(subject)),
     prediction: predictionFromSubject(subject),
     verdict: verdict === "unknown" ? "" : verdict,
     falsifier,
@@ -2952,6 +2957,7 @@ async function callLookBack(args, account, deps) {
     const row = save.row;
     const firstLook = !hasLookback(row);
     const firstEver = setLookback(row, save.happened, now);
+    markLookbackTiming(row, now);
     await writeRecord(account, deps, row);
     if (firstLook) {
       await countFunnel(deps, FUNNEL_KEYS.lookbacksDone);
@@ -2998,8 +3004,9 @@ function matchesRef(item, ref) {
   const needle = String(ref || "").trim().toLowerCase();
   if (!needle) return false;
   const title = String(item.title || "").toLowerCase();
+  const brief = String(recordBrief(item) || "").toLowerCase();
   const stamp = `${item.date || ""} ${item.title || ""}`.trim().toLowerCase();
-  return item.id === ref || stamp === needle || (title && (title === needle || needle.includes(title)));
+  return item.id === ref || stamp === needle || (title && (title === needle || needle.includes(title))) || (brief && (brief === needle || needle.includes(brief)));
 }
 
 /**
@@ -3052,6 +3059,7 @@ async function savePendingAsRecord(account, deps, pending, {
     lookback: null,
     date: fields.date,
     title: fields.title,
+    brief: pending.brief || briefTitle(fields.title),
     verdict: fields.verdict,
     review,
     supersedes: fields.supersedes,
@@ -3071,6 +3079,70 @@ async function savePendingAsRecord(account, deps, pending, {
   await countLookbackDate();
   await countFunnel(deps, captureSource === "page" ? WAITING_METRIC_KEYS.confirmed_page : WAITING_METRIC_KEYS.confirmed_chat);
   return { row, review, rows };
+}
+
+/** Keep the grill, with no choice and no look-back. Not a decision, and not a drop. */
+async function savePendingNoLookback(account, deps, pending) {
+  const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
+  const fields = {
+    date: pending.date || isoDate(now),
+    title: pending.title,
+    prediction: pending.prediction || "",
+    verdict: pending.verdict || "unknown",
+    falsifier: pending.falsifier || "none named",
+    confidence: "",
+    review: "",
+    goal: pending.goal || "",
+    guardrails: pending.guardrails || "",
+    source_app: pending.sourceApp || "",
+    proposed_by: "",
+    decided: "",
+    supersedes: pending.supersedes || "",
+    changed: pending.changed || "",
+  };
+  const row = {
+    id: pending.id,
+    createdAt: pending.createdAt || now.toISOString(),
+    block: recordBlock(fields),
+    sourceApp: pending.sourceApp || "unknown",
+    challenges: pending.challenges || [],
+    challengeKinds: pending.challengeKinds || [],
+    options: pending.options || [],
+    lookback: null,
+    date: fields.date,
+    title: fields.title,
+    brief: pending.brief || briefTitle(fields.title),
+    verdict: fields.verdict,
+    review: "",
+    supersedes: fields.supersedes,
+    decided: "",
+    captureSource: "page",
+    stakes: classifyStakes({
+      big: pending.big === true,
+      text: stakesTextFor({ title: pending.title, block: recordBlock(fields), decided: "" }, ""),
+      now,
+    }),
+    big: pending.big === true,
+    choiceOpen: false,
+    noLookback: true,
+  };
+  await writeRecord(account, deps, row);
+  await deletePending(account, deps, pending.id);
+  await countFunnel(deps, WAITING_METRIC_KEYS.no_lookback);
+  return row;
+}
+
+function markLookbackTiming(row, now) {
+  if (!row?.lookback) return;
+  const review = String(row.review || "");
+  const today = new Date(typeof now === "number" ? now : Date.now()).toISOString().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(review) && review > today) {
+    row.lookback.early = true;
+    delete row.lookback.confirmed;
+  } else {
+    row.lookback.confirmed = true;
+    delete row.lookback.early;
+  }
 }
 
 async function callDecided(args, account, deps) {
@@ -3325,6 +3397,50 @@ function seeOther(location, cookies = []) {
   const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
   return new Response(null, { status: 303, headers });
+}
+
+function wantsInPlace(request) {
+  return request.method === "POST" && request.headers.get("x-grill-inplace") === "1";
+}
+
+function cookieHeaderAfter(request, response) {
+  const jar = new Map();
+  for (const part of String(request.headers.get("cookie") || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i < 0) continue;
+    jar.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+  }
+  const set = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
+  for (const cookie of set) {
+    const pair = String(cookie).split(";")[0];
+    const i = pair.indexOf("=");
+    if (i < 0) continue;
+    const name = pair.slice(0, i).trim();
+    const value = pair.slice(i + 1).trim();
+    if (!value || /(?:^|;)\s*Max-Age=0(?:;|$)/i.test(cookie)) jar.delete(name);
+    else jar.set(name, value);
+  }
+  return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
+}
+
+async function followInPlace(request, deps, response, again) {
+  if (!wantsInPlace(request) || !response || response.status !== 303) return response;
+  const location = response.headers.get("location") || "";
+  let dest;
+  try {
+    dest = new URL(location, publicOrigin(request));
+  } catch {
+    return response;
+  }
+  const here = new URL(publicOrigin(request));
+  if (dest.origin !== here.origin) {
+    return new Response(JSON.stringify({ navigate: dest.toString() }), {
+      status: 200,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+  const headers = new Headers({ cookie: cookieHeaderAfter(request, response) });
+  return again(new Request(dest.toString(), { headers }), deps);
 }
 
 function bareHost(host) {
@@ -4118,13 +4234,17 @@ function renderListRow(row, _byId, now, { type = "", source = "" } = {}) {
   const story = recordStory(row);
   const choice = story.mismatch
     ? "Stored choice does not belong to this decision"
-    : story.storedChoice || "Not logged";
+    : shownChoice(row) || "Not logged";
   const due = lookbackDueLabel(row, now);
   const when = due ? ` · ${esc(due)}` : "";
-  const title = listTitle(String(row.title || parsed.title || "").replace(/\s+/g, " ").trim() || "Untitled");
-  return `<li class="decision">
+  const full = String(row.title || parsed.title || "").replace(/\s+/g, " ").trim() || "Untitled";
+  const title = recordBrief(row) || listTitle(full);
+  const result = row.noLookback === true ? "" : resultTaps(row.id);
+  return `<li class="decision" id="grill-${esc(row.id)}">
       <a class="record-title" href="${esc(href)}">${esc(title)}</a>
-      <p class="meta">You chose: ${esc(choice)}${when}</p>
+      <details class="full-decision"><summary>Full decision</summary><p>${esc(full)}</p></details>
+      <p class="meta">${row.noLookback === true ? "No look-back needed" : `You chose: ${esc(choice)}`}${when}</p>
+      ${result}
     </li>`;
 }
 
@@ -4143,6 +4263,48 @@ function outcomeTaps(id) {
     .map(([value, label]) => `<button type="submit" name="value" value="${value}">${label}</button>`)
     .join(" ");
   return `<form method="post" action="/decisions" class="outcomes"><input type="hidden" name="action" value="outcome"><input type="hidden" name="id" value="${esc(id)}">${buttons}</form>`;
+}
+
+function resultTaps(id) {
+  const buttons = [
+    ["win", "Win so far"],
+    ["miss", "Miss so far"],
+    ["mixed", "Mixed"],
+  ]
+    .map(([value, label]) => `<button type="submit" name="value" value="${value}">${label}</button>`)
+    .join(" ");
+  return `<form method="post" action="/decisions" class="outcomes">
+      <input type="hidden" name="action" value="result">
+      <input type="hidden" name="id" value="${esc(id)}">
+      <p class="small">Log a result</p>
+      <p class="row">${buttons}</p>
+      <label for="result-note-${esc(id)}">Optional note</label>
+      <input id="result-note-${esc(id)}" type="text" name="note" maxlength="140" aria-label="Optional note">
+    </form>`;
+}
+
+function pickForm(row) {
+  const id = esc(row.id);
+  return `<details class="change-pick">
+      <summary>Change this pick</summary>
+      <form method="post" action="/decisions" class="outcomes">
+        <input type="hidden" name="action" value="pick">
+        <input type="hidden" name="id" value="${id}">
+        <button type="submit" name="value" value="going-ahead">Going ahead</button>
+        <button type="submit" name="value" value="dropped">Not doing it</button>
+        <button type="submit" name="value" value="no-lookback">No look-back needed</button>
+        <button type="submit" name="value" value="clear">Clear this pick</button>
+      </form>
+      <p class="small pick-help">Not doing it: You decided against this. No look-back needed: this grill is not worth revisiting, and it is not a decision.</p>
+      <form method="post" action="/decisions">
+        <input type="hidden" name="action" value="pick">
+        <input type="hidden" name="id" value="${id}">
+        <input type="hidden" name="value" value="changed">
+        <label for="pick-changed-${id}">What did you decide instead?</label>
+        <input id="pick-changed-${id}" type="text" name="decided" maxlength="280" aria-label="What did you decide instead?">
+        <p class="row"><button type="submit">Save this call</button></p>
+      </form>
+    </details>`;
 }
 
 function composeOutcome(previous, value) {
@@ -4218,20 +4380,24 @@ function renderWaiting(drafts, now = Date.now()) {
   const items = list
     .map((draft) => {
       const id = esc(draft.id);
-      const title = esc(String(draft.title || "Untitled").replace(/\s+/g, " ").trim() || "Untitled");
+      const full = String(draft.title || "Untitled").replace(/\s+/g, " ").trim() || "Untitled";
+      const title = esc(draft.brief || briefTitle(full));
       const verdict = esc(saidDraftVerdict(draft.verdict));
       const day = esc(formatDayYear(draft.date) || draft.date || "");
       const left = esc(waitingDaysLeftLine(waitingDaysLeft(draft.createdAt, now)));
-      return `<li class="decision">
+      return `<li class="decision" id="draft-${id}">
       <p class="record-title">${title}</p>
+      <details class="full-decision"><summary>Full decision</summary><p>${esc(full)}</p></details>
       <p class="meta">${verdict}${day ? ` · ${day}` : ""} · ${left}</p>
       <form method="post" action="/decisions" class="outcomes">
         <input type="hidden" name="action" value="waiting">
         <input type="hidden" name="id" value="${id}">
         <button type="submit" name="value" value="going-ahead">Going ahead</button>
-        <button type="submit" name="value" value="dropped">Dropped it</button>
+        <button type="submit" name="value" value="dropped">Not doing it</button>
+        <button type="submit" name="value" value="no-lookback">No look-back needed</button>
         <button type="submit" name="value" value="not-decision">Not a decision</button>
       </form>
+      <p class="small pick-help">Not doing it: You decided against this. No look-back needed: this grill is not worth revisiting, and it is not a decision.</p>
       <details>
         <summary>Changed it</summary>
         <form method="post" action="/decisions">
@@ -4314,6 +4480,7 @@ function renderDecision(row, byId, extra = {}) {
   const meta = [when, app && app !== "unknown" ? `from ${APP_LABELS[app] || app}` : ""].filter(Boolean).join(" · ");
   const early = earlyRead(row, extra.now);
   const answered = hasLookback(row);
+  const earlyOpen = unconfirmedEarly(row);
   const changedCall = impactNote(row);
   const whenLabel = lookbackWhenLabel(row);
   const note = outcomeNoteText(row.lookback?.happened);
@@ -4328,10 +4495,13 @@ function renderDecision(row, byId, extra = {}) {
   const savedPoints = Array.isArray(story.options) && story.options.length >= 2
     ? `<p>Saved points: ${story.options.map((point, index) => `${index + 1}. ${esc(point)}`).join(" ")}</p>`
     : "";
-  const choiceText = story.storedChoice ? choiceWithLookback(story.storedChoice, confirm) : choiceWithLookback("", confirm);
+  const shown = shownChoice(row);
+  const choiceText = shown ? choiceWithLookback(shown, answered || earlyOpen ? confirm : "") : choiceWithLookback("", answered || earlyOpen ? confirm : "");
   const choiceBlock = story.mismatch
     ? `<p>The stored choice does not belong to this decision. Stored words: ${esc(story.storedChoice)}</p>`
-    : `<p>You chose: ${esc(choiceText)}</p>${savedPoints}`;
+    : row.noLookback === true
+      ? `<p>No look-back needed. This grill is not worth revisiting.</p>${savedPoints}`
+      : `<p>You chose: ${esc(choiceText)}</p>${savedPoints}`;
   const missingPoints = story.pointsMissing
     ? `<p>The points that answer refers to were not saved.</p>`
     : "";
@@ -4355,19 +4525,23 @@ function renderDecision(row, byId, extra = {}) {
     @media (max-width: 40rem) { .outcomes button { width: auto; flex: 1 1 30%; } }
     </style>
     <p><a href="${esc(extra.back || "/decisions")}">Your grills</a></p>
-    <h1 class="record-title decision-text">${esc(story.title || "Untitled")}</h1>
+    <h1 class="record-title decision-text">${esc(recordBrief(row) || story.title || "Untitled")}</h1>
+    <details class="full-decision"><summary>Full decision</summary><p class="decision-text">${esc(story.title || "Untitled")}</p></details>
     ${meta ? `<p class="record-meta">${esc(meta)}</p>` : ""}
     ${chain ? `<p>${esc(chain)}</p>` : ""}
     ${choiceBlock}
+    ${pickForm(row)}
     ${missingPoints}
     <p>${esc(story.grillSaid)}</p>
     ${pushed}
     <section id="look-back">
-      ${answered ? "" : `<p class="action"><strong>Did this hold up?</strong></p>`}
+      ${earlyOpen ? `<p class="action"><strong>You logged an early result. Confirm it or update it.</strong></p>` : answered ? "" : `<p class="action"><strong>Did this hold up?</strong></p>`}
       ${prediction}
       <p>${esc(stateLine)}</p>
       ${note ? `<p>Note: ${esc(note)}</p>` : ""}
-      ${answered ? "" : outcomeTaps(row.id)}
+      ${row.noLookback === true ? "" : resultTaps(row.id)}
+      ${earlyOpen ? `<form method="post" action="/decisions"><input type="hidden" name="action" value="confirm-result"><input type="hidden" name="id" value="${esc(row.id)}"><p class="row"><button type="submit">Confirm this result</button></p></form>` : ""}
+      ${answered || earlyOpen ? "" : outcomeTaps(row.id)}
       ${answered ? "" : snoozeTap(row.id)}
       ${stakesTaps(row.id, stakesOf(row, extra.now))}
       ${
@@ -4551,7 +4725,7 @@ function renderDecisions(account, rows, _credit, habits, extra = {}) {
     `${LIST_STYLE}
     <h1>Your grills</h1>
     ${extra.low || ""}
-    ${renderImpact(shown, type, source, now)}
+    ${renderImpact(shown.filter((row) => row.noLookback !== true), type, source, now)}
     ${waiting}
     ${filterRow(linked, type, source)}
     ${renderDueAction(dueRows, byId, now, query)}
@@ -4875,7 +5049,7 @@ function renderTopup(extra, { account = null, freeLeft = 0, prepaid = 0 } = {}) 
     ? `<label class="pack-option"><span>Auto-add with this pack</span> <span class="pack-switch"><input type="checkbox" name="auto_topup" value="1"${opted ? " checked" : ""}><span class="state when-off" data-state="off">Off</span><span class="state when-on" data-state="on">On</span></span></label>`
     : "";
   const form = pack.priceId
-    ? `<form method="post" action="/account" class="buy">${field}<input type="hidden" name="action" value="topup">${consent}${choice}<button type="submit" class="primary">Add ${pack.checks} checks · ${price}</button></form>`
+    ? `<form method="post" action="/account" class="buy" data-full="1">${field}<input type="hidden" name="action" value="topup">${consent}${choice}<button type="submit" class="primary">Add ${pack.checks} checks · ${price}</button></form>`
     : `<p>Adding checks isn't ready on this server yet.</p>`;
   const urgent = prepaid <= 0 && freeLeft <= PACK_BUTTON_FREE;
   const allowance = freeChecksFor(extra.env, account);
@@ -4987,7 +5161,7 @@ function renderDeleteAccountConfirm(field = "") {
     `<style>@media (max-width: 40rem){button,.button{width:100%;box-sizing:border-box;text-align:center}}</style>
     <h1>Delete this account?</h1>
     <p>This removes your records, switches off the model-router key, deletes CI keys, and deletes the sign-in. This cannot be undone.</p>
-    <form method="post" action="/account">
+    <form method="post" action="/account" data-full="1">
       ${field}
       <input type="hidden" name="action" value="delete-account">
       <button type="submit" name="confirm" value="delete">Delete this account</button>
@@ -5015,6 +5189,8 @@ async function exportRecords(account, deps, kind) {
         capture_source: row.captureSource === "page" || row.captureSource === "chat" ? row.captureSource : "",
         stakes: stakesOf(row, typeof deps.now === "number" ? deps.now : Date.now()),
         choice_open: row.choiceOpen === true,
+        brief: recordBrief(row),
+        no_lookback: row.noLookback === true,
         block: row.block,
       })),
       null,
@@ -5421,6 +5597,11 @@ export async function handleJudge(request, deps) {
 }
 
 export async function handleDecisions(request, deps) {
+  const response = await decisionsPage(request, deps);
+  return followInPlace(request, deps, response, decisionsPage);
+}
+
+async function decisionsPage(request, deps) {
   const id = requestId();
   deps = { ...deps, requestId: id };
   if (!hostedEnabled(deps.env)) return notFound();
@@ -5506,6 +5687,7 @@ export async function handleDecisions(request, deps) {
             const finished = hasLookback(row) && !earlyRead(row, now);
             const happened = composeOutcome(row.lookback?.happened, form.get("value") || "");
             const firstEver = setLookback(row, happened, now);
+            markLookbackTiming(row, now);
             await writeRecord(session.account, deps, row);
             await countOutsideLookbackDone(session.account, deps, row, firstEver);
             if (!finished && !earlyRead(row, now)) {
@@ -5578,10 +5760,12 @@ export async function handleDecisions(request, deps) {
           if (pending && value === "not-decision") {
             await deletePending(session.account, deps, pending.id);
             await countFunnel(deps, WAITING_METRIC_KEYS.deleted_not_decision);
+          } else if (pending && value === "no-lookback") {
+            await savePendingNoLookback(session.account, deps, pending);
           } else if (pending && (value === "going-ahead" || value === "dropped" || value === "changed")) {
             const typed = String(form.get("decided") || "").replace(/\s+/g, " ").trim();
             const choiceOpen = value === "changed" && !typed;
-            const decided = value === "going-ahead" ? "Going ahead." : value === "dropped" ? "Dropped it." : typed;
+            const decided = value === "going-ahead" ? "Going ahead." : value === "dropped" ? "Not doing it." : typed;
             await savePendingAsRecord(session.account, deps, pending, {
               decided,
               decidedText: decided,
@@ -5642,6 +5826,89 @@ export async function handleDecisions(request, deps) {
       } else if (action === "calendar") {
         const result = await calendarAction(session.account, deps, form.get("value") || "");
         if (result.ok) fresh = result.fresh;
+      } else if (action === "result") {
+        const recordId = form.get("id") || "";
+        const mapped = { win: "held", miss: "no", mixed: "mixed" }[form.get("value") || ""];
+        const note = OUTCOME_NOTES[mapped || ""];
+        if (note && recordId) {
+          const rows = await loadRecords(session.account, deps);
+          const row = rows.find((item) => item.id === recordId);
+          if (row && row.noLookback !== true) {
+            const now = typeof deps.now === "number" ? deps.now : Date.now();
+            const finished = hasLookback(row) && !earlyRead(row, now);
+            let happened = composeOutcome(row.lookback?.happened, mapped);
+            const typed = String(form.get("note") || "").replace(/\s+/g, " ").trim().slice(0, 140);
+            if (typed) happened = composeNote(happened, typed);
+            const firstEver = setLookback(row, happened, now);
+            markLookbackTiming(row, now);
+            await writeRecord(session.account, deps, row);
+            await countOutsideLookbackDone(session.account, deps, row, firstEver);
+            if (!finished && !earlyRead(row, now)) {
+              await countFunnel(deps, FUNNEL_KEYS.lookbacksDone);
+              await markEmailReturn(session.account, deps, "lookback");
+            }
+          }
+        }
+        if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
+      } else if (action === "confirm-result") {
+        const recordId = form.get("id") || "";
+        const rows = await loadRecords(session.account, deps);
+        const row = rows.find((item) => item.id === recordId);
+        if (row && unconfirmedEarly(row)) {
+          const now = typeof deps.now === "number" ? deps.now : Date.now();
+          row.lookback.confirmed = true;
+          delete row.lookback.early;
+          await writeRecord(session.account, deps, row);
+          if (!earlyRead(row, now)) {
+            await countFunnel(deps, FUNNEL_KEYS.lookbacksDone);
+            await markEmailReturn(session.account, deps, "lookback");
+          }
+        }
+        if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
+      } else if (action === "pick") {
+        const recordId = form.get("id") || "";
+        const value = form.get("value") || "";
+        const rows = await loadRecords(session.account, deps);
+        const row = rows.find((item) => item.id === recordId);
+        if (row) {
+          const parsed = parseRecords(row.block || "")[0];
+          if (parsed) {
+            const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
+            if (value === "no-lookback" || value === "clear") {
+              row.block = recordBlock({ ...parsed, decided: "", review: value === "no-lookback" ? "" : parsed.review });
+              row.decided = "";
+              row.noLookback = value === "no-lookback";
+              if (value === "no-lookback") row.review = "";
+              else if (value === "clear" && !/^\d{4}-\d{2}-\d{2}$/.test(String(row.review || ""))) {
+                const review = reviewDateFor([row.title, parsed.prediction, parsed.goal, parsed.falsifier].filter(Boolean).join("\n"), now);
+                row.review = review;
+                row.block = recordBlock({ ...parsed, decided: "", review });
+                row.noLookback = false;
+              } else {
+                row.noLookback = false;
+              }
+            } else if (value === "going-ahead" || value === "dropped" || value === "changed") {
+              const typed = String(form.get("decided") || "").replace(/\s+/g, " ").trim();
+              const decided = value === "going-ahead" ? "Going ahead." : value === "dropped" ? "Not doing it." : typed;
+              const hadChoice = Boolean(String(parsed.decided || row.decided || "").trim()) && row.noLookback !== true;
+              let review = String(row.review || parsed.review || "");
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(review)) {
+                review = reviewDateFor([row.title, parsed.prediction, parsed.goal, parsed.falsifier, decided].filter(Boolean).join("\n"), now);
+              }
+              row.block = recordBlock({ ...parsed, decided, review });
+              row.decided = decided;
+              row.review = review;
+              row.noLookback = false;
+              row.choiceOpen = value === "changed" && !typed;
+              if (!hadChoice) {
+                await countFunnel(deps, FUNNEL_KEYS.choices);
+                await countOutsideChoice(session.account, deps);
+              }
+            }
+            await writeRecord(session.account, deps, row);
+          }
+        }
+        if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
       }
       const cookies = fresh ? [flashCookieHeader(calendarUrl(publicOrigin(request), fresh))] : [];
       return seeOther(next, cookies);
@@ -6195,7 +6462,15 @@ export async function handleReview(request, deps) {
 }
 
 export async function handleAccount(request, deps) {
-  const response = await accountPage(request, deps);
+  let response = await accountPage(request, deps);
+  if (wantsInPlace(request)) {
+    response = await followInPlace(request, deps, response, async (next, nextDeps) => {
+      const followed = await accountPage(next, nextDeps);
+      if (followed?.headers?.get?.("x-grill-keep-newkey") === "1") followed.headers.delete("x-grill-keep-newkey");
+      else if (followed?.headers?.append) followed.headers.append("Set-Cookie", newKeyCookieHeader("", 0));
+      return followed;
+    });
+  }
   if (response?.headers?.get?.("x-grill-keep-newkey") === "1") {
     response.headers.delete("x-grill-keep-newkey");
     return response;

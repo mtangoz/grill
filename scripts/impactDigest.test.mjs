@@ -327,7 +327,8 @@ describe("weekly impact email batch", () => {
       assert.match(html, /name="action" value="impact-email"/);
       assert.match(html, /Turn off weekly email/);
       assert.doesNotMatch(html, /Turn on weekly email/);
-      assert.doesNotMatch(html, /<script/);
+      assert.match(html, /X-Grill-InPlace/);
+      assert.doesNotMatch(html, /<script[^>]+src=/);
       const off = await handleAccount(
         new Request("https://grillyour.ai/account", {
           method: "POST",

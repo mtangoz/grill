@@ -4580,7 +4580,7 @@ describe("chat look-back when more than one decision is due", { concurrency: fal
 
       const reply = await look(ctx, token, { happened: "title: Hire contractor\ncame_true: no\nhappened: The contractor left after a week." });
       let rows = await exported(ctx);
-      assert.deepEqual(rowFor(rows, "Hire contractor").lookback, { at: "2026-02-01T15:00:00.000Z", happened: "came_true: no happened: The contractor left after a week." });
+      assert.deepEqual(rowFor(rows, "Hire contractor").lookback, { at: "2026-02-01T15:00:00.000Z", happened: "came_true: no happened: The contractor left after a week.", confirmed: true });
       assert.equal(rowFor(rows, "Move office").lookback, null);
       assert.equal(rowFor(rows, "Cut prices").lookback, null);
       assert.equal(done(ctx), "1", "one decision was looked back on, so one is counted");

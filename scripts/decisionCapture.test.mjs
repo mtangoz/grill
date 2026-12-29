@@ -255,7 +255,7 @@ describe("waiting drafts on /decisions", () => {
       await postForm(ctx, `action=waiting&id=${encodeURIComponent(dropId)}&value=dropped`, JAN);
       rows = await exportedRows(ctx, JAN);
       const dropped = rows.find((row) => row.block.includes("Cut prices"));
-      assert.match(dropped.block, /decided: Dropped it/);
+      assert.match(dropped.block, /decided: Not doing it/);
       assert.equal(dropped.capture_source, "page");
 
       await grillOnly(ctx, fake, "Try a new logo", JAN);

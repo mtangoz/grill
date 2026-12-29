@@ -4,7 +4,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { foundingEntitled } from "../api/_founding.mjs";
-import { addDays, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseOutcomes, parseRecords, plainVerdict, REVIEW_DAYS, reviewDateFor, shortDecision } from "./reflection.mjs";
+import { addDays, briefTitle, confidenceValue, isoDate, lookBackPrompt, parseDecided, parseOutcomes, parseRecords, plainVerdict, REVIEW_DAYS, reviewDateFor, shortDecision } from "./reflection.mjs";
 import { CHALLENGE_KINDS, OWN_PLAN_RULE, SCOPE_GUARD, SESSION_TALLY_RULE, SOLID_LOOP_RULE, VERDICTS, clientCompanyHint } from "./judgeCore.mjs";
 import { INDEPENDENCE_NOT_VERIFIED, INDEPENDENCE_RELAY, buildGrillTools, groundedAuthor } from "../server/index.mjs";
 import { FEEDBACK_KEEP_DAYS, FEEDBACK_POINTER } from "./feedbackCore.mjs";
@@ -1567,11 +1567,32 @@ export function hasLookback(row) {
   return Boolean(lookbackBody(row?.lookback?.happened));
 }
 
-/** Recorded before the review day. It does not count until that day. */
+/** An early result that still needs a confirm or an update on the look-back day. */
+export function unconfirmedEarly(row) {
+  return hasLookback(row) && row?.lookback?.early === true && row?.lookback?.confirmed !== true;
+}
+
+/** Recorded before the review day, or still waiting for that confirm. It does not count until then. */
 export function earlyRead(row, now = Date.now()) {
   if (!hasLookback(row)) return false;
+  if (unconfirmedEarly(row)) return true;
   const review = String(row?.review || "");
   return /^\d{4}-\d{2}-\d{2}$/.test(review) && review > isoDay(now);
+}
+
+/** The short card title. A stored brief wins. Otherwise the first clause of the saved title. */
+export function recordBrief(row) {
+  const stored = String(row?.brief || "").trim();
+  if (stored) return briefTitle(stored);
+  return briefTitle(row?.title || parseRecords(row?.block || "")[0]?.title || "");
+}
+
+/** Display words for a stored page pick. Old "Dropped it" records stay readable. */
+export function shownChoice(row) {
+  if (row?.noLookback === true) return "No look-back needed";
+  const decided = String(parseRecords(row?.block || "")[0]?.decided || row?.decided || "").trim();
+  if (/^dropped it\.?$/i.test(decided)) return "Not doing it";
+  return decided;
 }
 
 /**
@@ -1734,16 +1755,17 @@ export function decisionTypeId(value) {
  */
 export function decisionTakeaways(rows, { waiting = 0, now = Date.now(), filtered = false } = {}) {
   const list = Array.isArray(rows) ? rows : [];
-  const count = list.length;
-  const looked = list.filter((row) => hasLookback(row) && !earlyRead(row, now)).length;
+  const counted = list.filter((row) => row?.noLookback !== true);
+  const count = counted.length;
+  const looked = counted.filter((row) => hasLookback(row) && !earlyRead(row, now)).length;
   const today = isoDay(now);
-  const dueOpen = list.filter((row) => {
+    const dueOpen = counted.filter((row) => {
     const review = String(row?.review || "");
-    return /^\d{4}-\d{2}-\d{2}$/.test(review) && review <= today && !hasLookback(row);
+    return /^\d{4}-\d{2}-\d{2}$/.test(review) && review <= today && (!hasLookback(row) || unconfirmedEarly(row));
   }).length;
   let scored = 0;
   let held = 0;
-  for (const row of list) {
+  for (const row of counted) {
     if (earlyRead(row, now)) continue;
     const note = String(row?.lookback?.happened || "").replace(/\s+/g, " ").trim();
     if (!note) continue;
@@ -1757,7 +1779,7 @@ export function decisionTakeaways(rows, { waiting = 0, now = Date.now(), filtere
     scored += 1;
     if ((doubt && came === "no") || (allowed && came === "yes")) held += 1;
   }
-  const withConfidence = list.filter((row) => confidenceValue(parseRecords(row?.block || "")[0]?.confidence) != null).length;
+  const withConfidence = counted.filter((row) => confidenceValue(parseRecords(row?.block || "")[0]?.confidence) != null).length;
   const nudges = [];
   if (!filtered && waiting > 0) nudges.push("Log your choice after a grill so it counts.");
   else if (count > 0 && withConfidence * 2 < count) nudges.push("Add how sure you were. A rough percent is enough.");
@@ -1864,7 +1886,7 @@ function reviewDay(row) {
  * Decisions with no look-back date: the count only, and no invented day.
  */
 export function firstLookbackLine(rows) {
-  const list = Array.isArray(rows) ? rows : [];
+  const list = (Array.isArray(rows) ? rows : []).filter((row) => row?.noLookback !== true);
   if (!list.length) return "";
   const noun = list.length === 1 ? "decision" : "decisions";
   const head = `${list.length} ${noun}.`;
@@ -1887,6 +1909,7 @@ export const WAITING_METRIC_KEYS = Object.freeze({
   confirmed_page: "grill:metric:waiting:confirmed_page",
   confirmed_chat: "grill:metric:waiting:confirmed_chat",
   deleted_not_decision: "grill:metric:waiting:deleted_not_decision",
+  no_lookback: "grill:metric:waiting:no_lookback",
   expired: "grill:metric:waiting:expired",
   stakes_override: "grill:metric:waiting:stakes_override",
 });
@@ -2164,7 +2187,7 @@ function nameKey(text) {
 
 /** How the chat names one saved decision: its title as the list shows it, and the day its look-back falls due. */
 export function lookbackLabel(row) {
-  const title = shortDecision(row?.title);
+  const title = recordBrief(row);
   const day = formatDay(row?.review);
   return day ? `${title} (due ${day})` : title;
 }
@@ -2179,7 +2202,7 @@ export function rowsNamed(rows, name) {
   return (rows || []).filter((row) => {
     const title = String(row?.title || "");
     if (!title.trim()) return false;
-    return [title, shortDecision(title), lookbackLabel(row), `${row?.date || ""} ${title}`].some((form) => nameKey(form) === needle);
+    return [title, shortDecision(title), recordBrief(row), lookbackLabel(row), `${row?.date || ""} ${title}`, `${row?.date || ""} ${recordBrief(row)}`].some((form) => nameKey(form) === needle);
   });
 }
 
@@ -2253,6 +2276,10 @@ export function setLookback(row, happened, now = Date.now(), { keepAt = false } 
   if (!row.lookbackFirstAt && previousDone) row.lookbackFirstAt = before.at || when;
   const words = String(happened || "");
   row.lookback = words.trim() ? { at: keepAt && before?.at ? before.at : when, happened: words } : null;
+  if (row.lookback && before) {
+    if (before.early === true) row.lookback.early = true;
+    if (before.confirmed === true) row.lookback.confirmed = true;
+  }
   if (!hasLookback(row)) return false;
   // A note on its own never counted as the first answer. The first real answer owns that time.
   if (previousNoteOnly || !row.lookbackFirstAt) {
@@ -2953,7 +2980,7 @@ export function decisionHabits({ records = [], waiting = 0, now = Date.now() } =
 export function dueForLookBack(rows, now = Date.now()) {
   const today = isoDay(now);
   return (rows || [])
-    .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && row.review <= today && !hasLookback(row))
+    .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && row.review <= today && (!hasLookback(row) || unconfirmedEarly(row)))
     .sort((a, b) => (a.review < b.review ? -1 : a.review > b.review ? 1 : 0));
 }
 
@@ -3065,7 +3092,7 @@ export function calendarFeed({ rows = [], origin = "https://grillyour.ai", title
     "REFRESH-INTERVAL;VALUE=DURATION:PT6H",
   ];
   const waiting = (rows || []).filter(
-    (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && !hasLookback(row) && row.id && stakesOf(row, now) !== "low",
+    (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && (!hasLookback(row) || unconfirmedEarly(row)) && row.id && stakesOf(row, now) !== "low",
   );
   for (const row of waiting) {
     const end = new Date(Date.parse(`${row.review}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

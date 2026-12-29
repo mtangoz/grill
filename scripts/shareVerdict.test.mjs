@@ -246,7 +246,7 @@ describe("share this verdict", { concurrency: false }, () => {
     assert.match(ask.html, /<h1>Share this verdict\?<\/h1>/);
     assert.match(ask.html, /<button type="submit" name="confirm" value="share">Share verdict<\/button>/);
     assert.match(ask.html, /<a href="\/decisions">Don't share<\/a>/);
-    assert.equal(ask.html.includes("<script"), false);
+    assert.equal(ask.html.includes("X-Grill-InPlace"), true);
     assert.equal(ask.html.includes("/share/"), false);
     absent(ask.html, [planted.accountId]);
     const preview = shareBlock(ask.html);
@@ -266,7 +266,7 @@ describe("share this verdict", { concurrency: false }, () => {
     assert.equal(token.includes(planted.id), false);
     assert.match(shown.html, /<input readonly style="width:100%;box-sizing:border-box" value="https:\/\/grillyour\.ai\/share\//);
     assert.match(shown.html, /<button type="submit">Stop sharing<\/button>/);
-    assert.equal(shown.html.includes("<script"), false);
+    assert.equal(shown.html.includes("X-Grill-InPlace"), true);
 
     const pub = await publicPage(ctx, token);
     assert.equal(pub.res.status, 200);

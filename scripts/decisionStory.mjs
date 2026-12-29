@@ -4,7 +4,7 @@
  * and they do not call a model.
  */
 
-import { parseDecided, parseRecords, shortDecision } from "./reflection.mjs";
+import { briefTitle, parseDecided, parseRecords, shortDecision } from "./reflection.mjs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -27,7 +27,7 @@ export function formatDayYear(iso) {
 
 /** Shorten a stored title for the list. The stored title itself is left as saved. */
 export function listTitle(title) {
-  return shortDecision(title);
+  return briefTitle(title);
 }
 
 function oneLine(value) {
