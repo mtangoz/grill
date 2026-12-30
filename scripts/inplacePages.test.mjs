@@ -245,3 +245,151 @@ describe("account in place", () => {
     assert.match(await inplace.text(), /Decision records/);
   });
 });
+
+async function chat(ctx, fake, name, args, now = JAN) {
+  const token = signJwt({
+    iss: "https://clerk.example.test",
+    sub: ctx.sub,
+    aud: RESOURCE,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    redirect_uri: CLAUDE_WEB_REDIRECT,
+  });
+  const deps = { judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL, judgeDecisionsUrl: fake.env.JUDGE_DECISIONS_URL, now };
+  const json = await handleMcpSafe(ctx, deps, token, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+  return { text: json.result?.content?.[0]?.text || "", isError: json.result?.isError === true };
+}
+
+async function exported(ctx) {
+  const res = await handleDecisions(new Request("https://grillyour.ai/decisions?export=json", { headers: { cookie: cookie(ctx.sub) } }), { ...ctx, now: JAN });
+  return JSON.parse(await res.text()).map((row) => ({
+    ...row,
+    decided: row.block.match(/^decided:\s*(.*)$/m)?.[1] || "",
+    title: row.block.match(/^title:\s*(.*)$/m)?.[1] || "",
+    date: row.block.match(/^date:\s*(.*)$/m)?.[1] || "",
+  }));
+}
+
+describe("blank save and ambiguous titles", () => {
+  it("keeps a saved choice when Save this call is blank, and does not count it", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world();
+      await grillOnly(ctx, fake, "Cut prices this quarter", JAN);
+      const draft = draftIdFrom((await getPage(ctx, "/decisions")).html);
+      await postForm(ctx, `action=waiting&id=${encodeURIComponent(draft)}&value=going-ahead`);
+      const id = (await exported(ctx))[0].id;
+      const before = ctx.memory.command(["GET", FUNNEL_KEYS.choices]);
+      const blank = await postForm(ctx, `action=pick&id=${encodeURIComponent(id)}&value=changed&decided=+++`, JAN, { inplace: true });
+      assert.equal(blank.status, 200);
+      const html = await blank.text();
+      assert.match(html, /Type what you decided instead, then save\./);
+      assert.match(html, /class="form-status"[^>]*>Type what you decided instead, then save\./);
+      assert.match(html, /You chose: Going ahead/);
+      assert.equal((await exported(ctx))[0].decided, "Going ahead.");
+      assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.choices]), before);
+      const typed = await postForm(ctx, `action=pick&id=${encodeURIComponent(id)}&value=changed&decided=Hold+prices`);
+      assert.equal(typed.status, 303);
+      assert.equal((await exported(ctx))[0].decided, "Hold prices");
+      assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.choices]), before);
+      const ahead = await postForm(ctx, `action=pick&id=${encodeURIComponent(id)}&value=going-ahead`);
+      assert.equal(ahead.status, 303);
+      assert.equal((await exported(ctx))[0].decided, "Going ahead.");
+      const dropped = await postForm(ctx, `action=pick&id=${encodeURIComponent(id)}&value=dropped`);
+      assert.equal(dropped.status, 303);
+      assert.equal((await exported(ctx))[0].decided, "Not doing it.");
+      const skip = await postForm(ctx, `action=pick&id=${encodeURIComponent(id)}&value=no-lookback`);
+      assert.equal(skip.status, 303);
+      assert.equal((await exported(ctx))[0].no_lookback, true);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("saves a blank waiting change as an open choice, and counts the first real choice once", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world();
+      await grillOnly(ctx, fake, "Rename the launch checklist", JAN);
+      const draft = draftIdFrom((await getPage(ctx, "/decisions")).html);
+      const opened = await postForm(ctx, `action=waiting&id=${encodeURIComponent(draft)}&value=changed&decided=`);
+      assert.equal(opened.status, 303);
+      const row = (await exported(ctx))[0];
+      assert.equal(row.choice_open, true);
+      assert.equal(String(row.decided || "").trim(), "");
+      assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.choices]) || null, null);
+      assert.equal((await getPage(ctx, "/decisions")).html.includes('id="waiting"'), false);
+      await postForm(ctx, `action=pick&id=${encodeURIComponent(row.id)}&value=changed&decided=Rename+it+Monday`);
+      assert.equal((await exported(ctx))[0].decided, "Rename it Monday");
+      assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.choices]), "1");
+      await postForm(ctx, `action=pick&id=${encodeURIComponent(row.id)}&value=changed&decided=Rename+it+Tuesday`);
+      assert.equal((await exported(ctx))[0].decided, "Rename it Tuesday");
+      assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.choices]), "1");
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("refuses a shared brief and still matches a unique id, full title, and brief", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world();
+      await grillOnly(ctx, fake, "Hire a contractor for the kitchen remodel before spring", JAN);
+      await chat(ctx, fake, "grill_decided", { decided: "Hire in spring." });
+      await grillOnly(ctx, fake, "Hire a contractor for the kitchen remodel before autumn", JAN);
+      await chat(ctx, fake, "grill_decided", { decided: "Hire in autumn." });
+      const rows = await exported(ctx);
+      assert.equal(rows.length, 2);
+      assert.equal(recordBrief(rows[0]), recordBrief(rows[1]));
+      const shared = recordBrief(rows[0]);
+      const ambiguous = await chat(ctx, fake, "grill_decided", { record_ref: shared, decided: "Hire nobody." });
+      assert.equal(ambiguous.isError, true);
+      assert.match(ambiguous.text, /Nothing was changed/);
+      assert.match(ambiguous.text, /Which record did you mean/);
+      assert.match(ambiguous.text, new RegExp(rows[0].date));
+      assert.match(ambiguous.text, new RegExp(rows[1].date));
+      const after = await exported(ctx);
+      assert.deepEqual(after.map((row) => row.decided).sort(), ["Hire in autumn.", "Hire in spring."]);
+      const byId = await chat(ctx, fake, "grill_decided", { record_ref: rows[0].id, decided: "Hire in spring, confirmed." });
+      assert.equal(byId.isError, false, byId.text);
+      const byTitle = await chat(ctx, fake, "grill_decided", { record_ref: rows[1].title, decided: "Hire in autumn, confirmed." });
+      assert.equal(byTitle.isError, false, byTitle.text);
+      const feedback = await chat(ctx, fake, "grill_feedback", { rating: "helped", record_ref: shared });
+      assert.equal(feedback.isError, true);
+      assert.match(feedback.text, /Nothing was changed/);
+      const look = await chat(ctx, fake, "grill_look_back", { records: shared, happened: "came_true: yes\nhappened: It held." }, FEB);
+      assert.equal(look.isError, true);
+      assert.match(look.text, /Nothing was changed/);
+      const savedLook = await exported(ctx);
+      assert.equal(savedLook.every((row) => !row.lookback), true);
+
+      resetHostedCaches();
+      const unique = world();
+      await grillOnly(unique, fake, "Move the support desk to the annex", JAN);
+      await chat(unique, fake, "grill_decided", { decided: "Move in May." });
+      const one = (await exported(unique))[0];
+      const briefSave = await chat(unique, fake, "grill_decided", { record_ref: recordBrief(one), decided: "Move in June." });
+      assert.equal(briefSave.isError, false, briefSave.text);
+      assert.equal((await exported(unique))[0].decided, "Move in June.");
+      const partial = await chat(unique, fake, "grill_decided", { record_ref: "support desk", decided: "Move in July." });
+      assert.equal(partial.isError, false, partial.text);
+      assert.equal((await exported(unique))[0].decided, "Move in July.");
+
+      resetHostedCaches();
+      const mixed = world();
+      await grillOnly(mixed, fake, "Hire a contractor for the kitchen remodel before spring", JAN);
+      await chat(mixed, fake, "grill_decided", { decided: "Hire in spring." });
+      await grillOnly(mixed, fake, "Hire a contractor for the kitchen remodel before autumn", JAN);
+      const mixedRows = await exported(mixed);
+      const mixedRef = await chat(mixed, fake, "grill_decided", { record_ref: recordBrief(mixedRows[0]), decided: "Hire nobody." });
+      assert.equal(mixedRef.isError, true);
+      assert.match(mixedRef.text, /Nothing was changed/);
+      assert.equal((await exported(mixed))[0].decided, "Hire in spring.");
+      assert.match((await getPage(mixed, "/decisions")).html, /id="waiting"/);
+    } finally {
+      await fake.close();
+    }
+  });
+});

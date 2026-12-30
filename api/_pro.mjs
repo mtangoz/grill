@@ -553,11 +553,12 @@ const INPLACE_SCRIPT = `<script>
         main.innerHTML = next.innerHTML;
         window.scrollTo(0, y);
         var again = document.querySelector("main .form-status");
+        var said = again && again.textContent ? again.textContent : "";
         if (!again) {
           again = live.cloneNode(false);
           main.insertBefore(again, main.firstChild);
         }
-        again.textContent = "Saved.";
+        again.textContent = said || "Saved.";
         again.setAttribute("tabindex", "-1");
         again.focus({ preventScroll: true });
         window.scrollTo(0, y);

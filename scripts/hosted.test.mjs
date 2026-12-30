@@ -4768,7 +4768,7 @@ describe("chat look-back when more than one decision is due", { concurrency: fal
       assert.match(asked, /^Weekly stock order \(due 15 Jan\): .*\nWeekly stock order \(due 22 Jan\): /);
       // The title alone fits both, so nothing is saved on either.
       const vague = await look(ctx, token, { records: "Weekly stock order", happened: "came_true: yes" });
-      assert.match(vague, /^Nothing was saved\./);
+      assert.match(vague, /^Nothing was changed\. Which record did you mean\?/);
       assert.equal((await exported(ctx)).some((row) => row.lookback), false);
       const exact = await look(ctx, token, { records: "Weekly stock order (due 22 Jan)", happened: "came_true: yes\nhappened: It sold out by Friday." });
       assert.match(exact, /Saved with your decision record\.$/);

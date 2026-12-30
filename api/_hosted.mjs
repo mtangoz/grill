@@ -2850,15 +2850,19 @@ async function callFeedback(args, account, deps) {
     if (!parsed) return toolText("No grill to attach that to.", true);
     ctx = await loadReaction(account, deps, `jid:${parsed.id}`);
   } else if (ref) {
+    const rows = account.records === "keep" ? await loadRecords(account, deps) : [];
+    const pendings = account.records === "keep" ? await loadPendings(account, deps) : [];
+    const resolved = resolveRef([...rows, ...pendings], ref);
+    if (resolved.kind === "many") return toolText(ambiguousRefText(resolved.items), true);
     ctx = await loadReaction(account, deps, `pending:${ref}`);
+    if (!ctx && resolved.kind === "one") ctx = await loadReaction(account, deps, `pending:${resolved.item.id}`);
     if (!ctx) {
       const latest = await loadReaction(account, deps, "latest");
-      if (latest && matchesRef({ id: latest.pendingId, date: latest.date, title: latest.title }, ref)) ctx = latest;
+      if (latest && resolved.kind === "one" && latest.pendingId === resolved.item.id) ctx = latest;
+      else if (latest && resolved.kind === "none" && matchesRef({ id: latest.pendingId, date: latest.date, title: latest.title }, ref)) ctx = latest;
     }
-    if (!ctx && account.records === "keep") {
-      const rows = await loadRecords(account, deps);
-      const saved = rows.find((item) => matchesRef(item, ref));
-      if (saved) ctx = { model: "", verdict: saved.verdict || "unknown", subject: "", layer1: "" };
+    if (!ctx && resolved.kind === "one" && rows.some((row) => row.id === resolved.item.id)) {
+      ctx = { model: "", verdict: resolved.item.verdict || "unknown", subject: "", layer1: "" };
     }
   } else {
     ctx = await loadReaction(account, deps, "latest");
@@ -2935,7 +2939,12 @@ async function callLookBack(args, account, deps) {
   const now = typeof deps.now === "number" ? deps.now : Date.now();
   const picked = recordsForLookBack(saved, { records, now });
   // The saved decisions this call is about: the ones due, the ones named, or the ones a paste matches.
-  const targets = lookBackTargets(saved, picked, records);
+  let targets = lookBackTargets(saved, picked, records);
+  if (picked.mode === "named") {
+    const resolved = resolveRef(saved, records);
+    if (resolved.kind === "many") return toolText(ambiguousRefText(resolved.items), true);
+    targets = resolved.kind === "one" ? [resolved.item] : [];
+  }
   const pasted = picked.mode === "pasted";
   const recordText = pasted ? picked.text : targets.map((row) => row.block).join("\n\n");
   if (!recordText.trim()) {
@@ -3000,13 +3009,58 @@ export function changesForAccount(records, happened, account, saved) {
   return changesText(summary, { storedNote: "Read from the records you chose to keep. Nothing new is stored.", readNote });
 }
 
+function refKey(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 function matchesRef(item, ref) {
-  const needle = String(ref || "").trim().toLowerCase();
-  if (!needle) return false;
-  const title = String(item.title || "").toLowerCase();
-  const brief = String(recordBrief(item) || "").toLowerCase();
-  const stamp = `${item.date || ""} ${item.title || ""}`.trim().toLowerCase();
-  return item.id === ref || stamp === needle || (title && (title === needle || needle.includes(title))) || (brief && (brief === needle || needle.includes(brief)));
+  const raw = String(ref || "").trim();
+  if (!raw) return false;
+  const needle = refKey(raw);
+  const title = refKey(item.title);
+  const brief = refKey(recordBrief(item));
+  const stamp = refKey(`${item.date || ""} ${item.title || ""}`);
+  const briefStamp = refKey(`${item.date || ""} ${recordBrief(item) || ""}`);
+  return item.id === raw || stamp === needle || briefStamp === needle || title === needle || brief === needle
+    || (title && (needle.includes(title) || title.includes(needle)))
+    || (brief && (needle.includes(brief) || brief.includes(needle)));
+}
+
+/** Exact id, then exact full title, then exact brief, then containment. A step counts only when it hits one record. */
+function resolveRef(items, ref) {
+  const raw = String(ref || "").trim();
+  if (!raw) return { kind: "none" };
+  const needle = refKey(raw);
+  const steps = [
+    (item) => item.id === raw,
+    (item) => {
+      const title = refKey(item.title);
+      const stamp = refKey(`${item.date || ""} ${item.title || ""}`);
+      return Boolean(title) && (title === needle || stamp === needle);
+    },
+    (item) => {
+      const brief = refKey(recordBrief(item));
+      const stamp = refKey(`${item.date || ""} ${recordBrief(item) || ""}`);
+      const label = refKey(lookbackLabel(item));
+      return Boolean(brief) && (brief === needle || stamp === needle || label === needle);
+    },
+    (item) => {
+      const title = refKey(item.title);
+      const brief = refKey(recordBrief(item));
+      return (title && (needle.includes(title) || title.includes(needle))) || (brief && (needle.includes(brief) || brief.includes(needle)));
+    },
+  ];
+  for (const step of steps) {
+    const hits = (items || []).filter(step);
+    if (hits.length === 1) return { kind: "one", item: hits[0] };
+    if (hits.length > 1) return { kind: "many", items: hits };
+  }
+  return { kind: "none" };
+}
+
+function ambiguousRefText(items) {
+  const listed = (items || []).map((item) => `${item.date || ""} ${recordBrief(item) || item.title || "Untitled"}`.trim()).join("; ");
+  return `Nothing was changed. Which record did you mean? ${listed}.`;
 }
 
 /**
@@ -3020,8 +3074,9 @@ async function savePendingAsRecord(account, deps, pending, {
   prediction = "",
   proposedBy = "",
   captureSource = "chat",
-  choiceOpen = false,
-  pick = "",
+    choiceOpen = false,
+    pick = "",
+    countChoice = true,
 } = {}) {
   const rows = await loadRecords(account, deps);
   const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
@@ -3072,9 +3127,11 @@ async function savePendingAsRecord(account, deps, pending, {
   const countLookbackDate = await outsideLookbackDate(account, deps, row, review, [...rows, row]);
   await writeRecord(account, deps, row);
   await deletePending(account, deps, pending.id);
-  await countFunnel(deps, FUNNEL_KEYS.choices);
+  if (countChoice) {
+    await countFunnel(deps, FUNNEL_KEYS.choices);
+    await countOutsideChoice(account, deps);
+  }
   if (review) await countFunnel(deps, FUNNEL_KEYS.lookbacksSet);
-  await countOutsideChoice(account, deps);
   if (pick) await countOutsidePick(account, deps, pick);
   await countLookbackDate();
   await countFunnel(deps, captureSource === "page" ? WAITING_METRIC_KEYS.confirmed_page : WAITING_METRIC_KEYS.confirmed_chat);
@@ -3166,7 +3223,10 @@ async function callDecided(args, account, deps) {
   const decidedText = decidedLine(decided, after);
   const ref = typeof args.record_ref === "string" ? args.record_ref.trim() : "";
   const rows = await loadRecords(account, deps);
-  const saved = ref ? rows.find((item) => matchesRef(item, ref)) : null;
+  const pendingsForRef = ref ? await loadPendings(account, deps) : [];
+  const resolved = ref ? resolveRef([...rows, ...pendingsForRef], ref) : { kind: "none" };
+  if (resolved.kind === "many") return toolText(ambiguousRefText(resolved.items), true);
+  const saved = resolved.kind === "one" && rows.some((row) => row.id === resolved.item.id) ? resolved.item : null;
   if (saved) {
     const parsed = parseRecords(saved.block)[0];
     if (!parsed) {
@@ -3180,16 +3240,20 @@ async function callDecided(args, account, deps) {
       confidence: confidence || parsed.confidence,
       prediction: prediction || parsed.prediction,
     });
+    const hadChoice = Boolean(String(parsed.decided || saved.decided || "").trim());
     saved.decided = decided;
+    saved.choiceOpen = false;
     await writeRecord(account, deps, saved);
-    await countFunnel(deps, FUNNEL_KEYS.choices);
-    await countOutsideChoice(account, deps);
+    if (!hadChoice) {
+      await countFunnel(deps, FUNNEL_KEYS.choices);
+      await countOutsideChoice(account, deps);
+    }
     if (pick) await countOutsidePick(account, deps, pick);
     const pointsNote = numberedPointsNote(decided, saved.options);
     return toolText(withReminder(`${savedConfirmation(parsed.review)}${pointsNote}`, await reminderLine(account, deps, rows, saved.id)));
   }
-  const pendings = await loadPendings(account, deps);
-  const pending = ref ? pendings.find((item) => matchesRef(item, ref)) : pendings[pendings.length - 1];
+  const pendings = ref ? pendingsForRef : await loadPendings(account, deps);
+  const pending = ref ? (resolved.kind === "one" ? resolved.item : null) : pendings[pendings.length - 1];
   if (!pending) return toolText("No grill is waiting for a choice. A record is saved only after the person states one.", true);
   const savedPending = await savePendingAsRecord(account, deps, pending, {
     decided,
@@ -4529,6 +4593,7 @@ function renderDecision(row, byId, extra = {}) {
     <details class="full-decision"><summary>Full decision</summary><p class="decision-text">${esc(story.title || "Untitled")}</p></details>
     ${meta ? `<p class="record-meta">${esc(meta)}</p>` : ""}
     ${chain ? `<p>${esc(chain)}</p>` : ""}
+    ${extra.needChoice ? `<p class="form-status" role="status" aria-live="polite">Type what you decided instead, then save.</p>` : ""}
     ${choiceBlock}
     ${pickForm(row)}
     ${missingPoints}
@@ -5780,6 +5845,7 @@ async function decisionsPage(request, deps) {
               decidedText: decided,
               captureSource: "page",
               choiceOpen,
+              countChoice: !choiceOpen,
             });
           }
         }
@@ -5896,6 +5962,8 @@ async function decisionsPage(request, deps) {
               } else {
                 row.noLookback = false;
               }
+            } else if (value === "changed" && !String(form.get("decided") || "").replace(/\s+/g, " ").trim()) {
+              next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}&notice=need-choice`;
             } else if (value === "going-ahead" || value === "dropped" || value === "changed") {
               const typed = String(form.get("decided") || "").replace(/\s+/g, " ").trim();
               const decided = value === "going-ahead" ? "Going ahead." : value === "dropped" ? "Not doing it." : typed;
@@ -5908,16 +5976,17 @@ async function decisionsPage(request, deps) {
               row.decided = decided;
               row.review = review;
               row.noLookback = false;
-              row.choiceOpen = value === "changed" && !typed;
+              row.choiceOpen = false;
               if (!hadChoice) {
                 await countFunnel(deps, FUNNEL_KEYS.choices);
                 await countOutsideChoice(session.account, deps);
               }
+              await writeRecord(session.account, deps, row);
             }
-            await writeRecord(session.account, deps, row);
+            if (value === "no-lookback" || value === "clear") await writeRecord(session.account, deps, row);
           }
         }
-        if (recordId) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
+        if (recordId && !String(next).includes("notice=need-choice")) next = `${publicOrigin(request)}/decisions?id=${encodeURIComponent(recordId)}`;
       }
       const cookies = fresh ? [flashCookieHeader(calendarUrl(publicOrigin(request), fresh))] : [];
       return seeOther(next, cookies);
@@ -5936,7 +6005,8 @@ async function decisionsPage(request, deps) {
       const source = decisionSourceId(url.searchParams.get("source"));
       const back = listHref({ type, source });
       if (request.method === "GET") await countOutsideDecisionsVisit(session.account, deps);
-      return htmlPage(renderDecision(row, byId, { now, shareUrl: shared, back }));
+      const needChoice = url.searchParams.get("notice") === "need-choice";
+      return htmlPage(renderDecision(row, byId, { now, shareUrl: shared, back, needChoice }));
     }
     const flashed = readFlashLink(request);
     const rows = await loadRecords(session.account, deps);
