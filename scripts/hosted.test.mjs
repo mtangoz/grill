@@ -2331,8 +2331,9 @@ describe("hosted Grill", { concurrency: false }, () => {
       const session = signJwt({ iss: "https://clerk.example.test", sub: "user_invitee", exp: Math.floor(Date.now() / 1000) + 3600 });
       const page = await handleDecisions(new Request("https://grillyour.ai/decisions", { headers: { cookie: `__session=${session}` } }), ctx);
       const html = await page.text();
-      assert.match(html, /Hire contractor/);
       assert.match(html, /Hire in house/);
+      assert.match(html, /1 earlier version/);
+      assert.doesNotMatch(html, /href="\/decisions\?id=[^"]+"[^>]*>Hire contractor/);
       const chainHref = html.match(/href="(\/decisions\?id=[^"]+)"[^>]*>Hire in house/)?.[1];
       const chainPage = await handleDecisions(new Request(`https://grillyour.ai${chainHref}`, { headers: { cookie: `__session=${session}` } }), ctx);
       assert.match(await chainPage.text(), /Replaces 10 Jan Hire contractor/);
@@ -2366,18 +2367,12 @@ describe("hosted Grill", { concurrency: false }, () => {
         { token },
       );
       assert.equal(empty.json.result.isError, true);
-      // Both calls are due by 1 March: the first one, and the one that replaced it. An answer
-      // with no title could be about either, so it is saved on neither.
+      // The chain counts once, so the due look-back is the latest call.
       const readJson = async () =>
         JSON.parse(await (await handleDecisions(new Request("https://grillyour.ai/decisions?export=json", { headers: { cookie: `__session=${session}` } }), ctx)).text());
       const lookAt = (id, happened) =>
         postMcp(ctx, { jsonrpc: "2.0", id, method: "tools/call", params: { name: "grill_look_back", arguments: { happened } } }, { token, deps: { now: Date.parse("2026-03-01T15:00:00Z") } });
-      const unnamed = await lookAt(5, "came_true: yes\nhappened: The in-house hire started.");
-      assert.match(textOf(unnamed.json), /^Nothing was saved\./);
-      assert.match(textOf(unnamed.json), /Hire contractor \(due 24 Jan\)/);
-      assert.match(textOf(unnamed.json), /Hire in house \(due 15 Feb\)/);
-      assert.equal((await readJson()).some((row) => row.lookback), false);
-      const look = await lookAt(6, "title: Hire in house\ncame_true: yes\nhappened: The in-house hire started.");
+      const look = await lookAt(6, "came_true: yes\nhappened: The in-house hire started.");
       assert.match(textOf(look.json), /Look back/);
       const after = await readJson();
       assert.deepEqual(
@@ -3722,8 +3717,8 @@ describe("look-back reminders", { concurrency: false }, () => {
         chains += (detail.match(/Delete this chain/g) || []).length;
         deletes += (detail.match(/Delete this record/g) || []).length;
       }
-      assert.equal(chains, 2);
-      assert.equal(deletes, 3);
+      assert.equal(chains, 1);
+      assert.equal(deletes, 2);
     } finally {
       await fake.close();
     }
@@ -4049,7 +4044,7 @@ describe("hosted judge budget and provenance", { concurrency: false }, () => {
       const first = await postMcp(ctx, grillArgs("Decision: move the launch to March."), { token, deps });
       const firstText = textOf(first.json).replace(/^This goes to an outside judge[^\n]*\n\n/, "");
       assert.match(firstText, /^\*\*Shaky\.\*\*/);
-      assert.match(firstText, /Say 'more', 'options', or your call\.\n\nModels: openai\/gpt-5\.6-sol \(judge\) · took \d+(m \d{2})?s\nPrivate: /);
+      assert.match(firstText, /Say 'more', 'options', or your call\..*\n\nModels: openai\/gpt-5\.6-sol \(judge\) · took \d+(m \d{2})?s\nPrivate: /);
       assert.doesNotMatch(firstText.replace(/\n\nModels: [^\n]* · (took \d+(m \d{2})?s|time not recorded)\nPrivate: sent only to zero-data-retention endpoints[^\n]*/, ""), /gpt-5\.6/);
       const jobId = textOf(first.json).match(/follow: (\S+)/)[1];
       const line = await postMcp(ctx, resultArgs({ job_id: jobId, detail: "provenance" }), { token, deps: { waitMs: 50 } });

@@ -407,7 +407,7 @@ describe("pages a person sees", () => {
       const ids = [...new Set([...html.matchAll(/href="(\/decisions\?id=[^"#]+)"/g)].map((match) => match[1]))];
       let chains = 0;
       for (const href of ids) chains += ((await getPage(ctx, href, { now: FEB })).html.match(/Delete this chain/g) || []).length;
-      assert.equal(chains, 2);
+      assert.equal(chains, 1);
     } finally {
       await fake.close();
     }

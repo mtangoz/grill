@@ -43,6 +43,7 @@ import {
   isThinGrill,
   normalizeDetail,
   appendRunNote,
+  findRevisionTarget,
   renderDeepen,
   renderLayers,
   stripSecrets,
@@ -229,6 +230,10 @@ import {
   judgeFailureText,
   keyFromEnv,
   linkChains,
+  latestInChain,
+  earlierVersionCount,
+  earlierVersionsLine,
+  choiceWithin24h,
   lookbackOffer,
   lookupActivePro,
   lookbackStatus,
@@ -2248,7 +2253,7 @@ function oneLine(value) {
   return String(value ?? "").replace(/\s+/g, " ").trim();
 }
 
-function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, layers, big = false }) {
+function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, revisesId = "", now, layers, big = false }) {
   const when = now instanceof Date ? now : new Date(now);
   const challenges = Array.isArray(parsed?.challenges) ? parsed.challenges : [];
   const falsifier = oneLine(challenges[0]?.falsifier) || "none named";
@@ -2268,6 +2273,7 @@ function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, 
     sourceApp: sourceApp || "unknown",
     supersedes: oneLine(supersedes),
     changed: oneLine(changed),
+    revisesId: oneLine(revisesId),
     options: numberedOptionsFromSubject(subject),
     challenges: challenges.slice(0, 2).map((row, index) => {
       return `${index + 1}. ${oneLine(row.challenge)} — ${oneLine(row.falsifier)}`;
@@ -2276,6 +2282,57 @@ function draftFromGrill({ subject, parsed, sourceApp, supersedes, changed, now, 
     layers: layers || null,
     big: big === true,
   };
+}
+
+async function revisionCandidates(account, deps) {
+  const records = account.recordKeyCipher ? await loadRecords(account, deps) : [];
+  const pendings = await loadPendings(account, deps);
+  const latest = await loadReaction(account, deps, "latest").catch(() => null);
+  const rows = [...records, ...pendings].map((row) => ({
+    id: row.id,
+    date: row.date,
+    title: row.title,
+    subject: row.subject || row.title,
+    createdAt: row.createdAt,
+    decided: row.decided || "",
+  }));
+  if (latest?.pendingId && !rows.some((row) => row.id === latest.pendingId)) {
+    rows.push({
+      id: latest.pendingId,
+      date: latest.date || "",
+      title: latest.title || "",
+      subject: latest.subject || latest.title || "",
+      createdAt: latest.createdAt || "",
+      decided: "",
+    });
+  }
+  return rows;
+}
+
+/**
+ * Link this grill to the earlier one it revises, on this account only.
+ * Ask the optional choice question unless this is a revision in the same chain.
+ */
+async function revisionForGrill(account, deps, { subject = "", supersedes = "" } = {}) {
+  const now = typeof deps.now === "number" ? deps.now : Date.now();
+  const candidates = await revisionCandidates(account, deps);
+  const target = findRevisionTarget(candidates, { subject, supersedes, now });
+  const revisesId = target?.id ? String(target.id) : "";
+  const revising = Boolean(revisesId) || Boolean(String(supersedes || "").trim());
+  return { revisesId, askChoice: !revising };
+}
+
+async function foldedWaitingCount(account, deps) {
+  const records = await loadRecords(account, deps);
+  const pendings = await loadPendings(account, deps);
+  const latest = latestInChain([...records, ...pendings]);
+  const pendingIds = new Set(pendings.map((row) => row.id));
+  return latest.filter((row) => pendingIds.has(row.id)).length;
+}
+
+async function countChoiceWithin24h(deps, createdAt) {
+  const now = typeof deps.now === "number" ? deps.now : Date.now();
+  if (choiceWithin24h(createdAt, now)) await countFunnel(deps, FUNNEL_KEYS.choicesWithin24h);
 }
 
 async function loadPendings(account, deps) {
@@ -2458,7 +2515,13 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
     };
   }
   const now = typeof deps.now === "number" ? new Date(deps.now) : new Date();
-  const layers = renderLayers(parsed || {}, { subject, big: big === true, deepenTest: deepenTestEnabled(deps.env) });
+  const revision = await revisionForGrill(account, deps, { subject, supersedes });
+  const layers = renderLayers(parsed || {}, {
+    subject,
+    big: big === true,
+    deepenTest: deepenTestEnabled(deps.env),
+    choiceQuestion: revision.askChoice,
+  });
   const offer = lookbackOffer(subject, {
     thin: isThinGrill(parsed, subject),
     burst: (await dailyChecksUsed(account, deps)) >= 2,
@@ -2487,6 +2550,7 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
       sourceApp,
       supersedes: typeof supersedes === "string" ? supersedes : "",
       changed: typeof changed === "string" ? changed : "",
+      revisesId: revision.revisesId,
       now,
       layers,
       big: markedBig === true,
@@ -2524,7 +2588,7 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
     await countFunnel(deps, PERSONA_SIM_SHOWN_KEY);
   }
   // Accounts that already keep records get one footer to Your grills. Off stays quiet.
-  const waitingCount = keep ? (await loadPendings(account, deps)).length : 0;
+  const waitingCount = keep ? await foldedWaitingCount(account, deps) : 0;
   text = withYourGrillsFooter(text, keep ? "keep" : "off", waitingCount);
   creditCache.delete(account.id);
   return {
@@ -2539,6 +2603,7 @@ async function composeReport({ outcome, subject, sourceApp, author = "none", acc
       pendingId,
       title,
       date,
+      createdAt: now.toISOString(),
     },
   };
 }
@@ -3118,6 +3183,7 @@ async function savePendingAsRecord(account, deps, pending, {
     verdict: fields.verdict,
     review,
     supersedes: fields.supersedes,
+    revisesId: pending.revisesId || "",
     decided: choiceOpen ? "" : decided,
     captureSource: captureSource === "page" ? "page" : "chat",
     stakes,
@@ -3129,6 +3195,7 @@ async function savePendingAsRecord(account, deps, pending, {
   await deletePending(account, deps, pending.id);
   if (countChoice) {
     await countFunnel(deps, FUNNEL_KEYS.choices);
+    await countChoiceWithin24h(deps, pending.createdAt);
     await countOutsideChoice(account, deps);
   }
   if (review) await countFunnel(deps, FUNNEL_KEYS.lookbacksSet);
@@ -3172,6 +3239,7 @@ async function savePendingNoLookback(account, deps, pending) {
     verdict: fields.verdict,
     review: "",
     supersedes: fields.supersedes,
+    revisesId: pending.revisesId || "",
     decided: "",
     captureSource: "page",
     stakes: classifyStakes({
@@ -3246,6 +3314,7 @@ async function callDecided(args, account, deps) {
     await writeRecord(account, deps, saved);
     if (!hadChoice) {
       await countFunnel(deps, FUNNEL_KEYS.choices);
+      await countChoiceWithin24h(deps, saved.createdAt);
       await countOutsideChoice(account, deps);
     }
     if (pick) await countOutsidePick(account, deps, pick);
@@ -4292,7 +4361,7 @@ function saidVerdict(raw) {
 }
 
 /** One compact row. Share, delete and export live on the record, not here. */
-function renderListRow(row, _byId, now, { type = "", source = "" } = {}) {
+function renderListRow(row, byId, now, { type = "", source = "" } = {}) {
   const href = listHref({ id: row.id, type, source });
   const parsed = parseRecords(row.block || "")[0] || {};
   const story = recordStory(row);
@@ -4304,10 +4373,12 @@ function renderListRow(row, _byId, now, { type = "", source = "" } = {}) {
   const full = String(row.title || parsed.title || "").replace(/\s+/g, " ").trim() || "Untitled";
   const title = recordBrief(row) || listTitle(full);
   const result = row.noLookback === true ? "" : resultTaps(row.id);
+  const earlier = earlierVersionsLine(earlierVersionCount(byId ? [...byId.values()] : [row], row.id));
+  const folded = earlier ? `\n      <p class="small">${esc(earlier)}</p>` : "";
   return `<li class="decision" id="grill-${esc(row.id)}">
       <a class="record-title" href="${esc(href)}">${esc(title)}</a>
       <details class="full-decision"><summary>Full decision</summary><p>${esc(full)}</p></details>
-      <p class="meta">${row.noLookback === true ? "No look-back needed" : `You chose: ${esc(choice)}`}${when}</p>
+      <p class="meta">${row.noLookback === true ? "No look-back needed" : `You chose: ${esc(choice)}`}${when}</p>${folded}
       ${result}
     </li>`;
 }
@@ -4436,7 +4507,7 @@ function saidDraftVerdict(raw) {
 }
 
 /** Waiting drafts the signed-in owner can confirm or delete. */
-function renderWaiting(drafts, now = Date.now()) {
+function renderWaiting(drafts, now = Date.now(), chained = []) {
   const list = Array.isArray(drafts) ? drafts : [];
   const count = Array.isArray(drafts) ? list.length : Math.floor(Number(drafts) || 0);
   const line = waitingGrillLine(count);
@@ -4449,10 +4520,12 @@ function renderWaiting(drafts, now = Date.now()) {
       const verdict = esc(saidDraftVerdict(draft.verdict));
       const day = esc(formatDayYear(draft.date) || draft.date || "");
       const left = esc(waitingDaysLeftLine(waitingDaysLeft(draft.createdAt, now)));
+      const earlier = earlierVersionsLine(earlierVersionCount(chained.length ? chained : drafts, draft.id));
+      const folded = earlier ? `\n      <p class="small">${esc(earlier)}</p>` : "";
       return `<li class="decision" id="draft-${id}">
       <p class="record-title">${title}</p>
       <details class="full-decision"><summary>Full decision</summary><p>${esc(full)}</p></details>
-      <p class="meta">${verdict}${day ? ` · ${day}` : ""} · ${left}</p>
+      <p class="meta">${verdict}${day ? ` · ${day}` : ""} · ${left}</p>${folded}
       <form method="post" action="/decisions" class="outcomes">
         <input type="hidden" name="action" value="waiting">
         <input type="hidden" name="id" value="${id}">
@@ -4767,9 +4840,12 @@ function renderDecisions(account, rows, _credit, habits, extra = {}) {
   const type = decisionTypeId(extra.type);
   const source = decisionSourceId(extra.source);
   const now = extra.now;
-  const linked = linkChains(rows);
-  const byId = new Map(linked.map((row) => [row.id, row]));
-  const shown = linked.filter((row) => (!type || decisionType(row) === type) && (!source || decisionSource(row) === source));
+  const waitingAll = Array.isArray(extra.waitingDrafts) ? extra.waitingDrafts : [];
+  const chained = linkChains([...rows, ...waitingAll]);
+  const latestIds = new Set(chained.filter((row) => !row.replacedByIds.length).map((row) => row.id));
+  const linked = chained.filter((row) => rows.some((item) => item.id === row.id));
+  const byId = new Map(chained.map((row) => [row.id, row]));
+  const shown = linked.filter((row) => latestIds.has(row.id) && (!type || decisionType(row) === type) && (!source || decisionSource(row) === source));
   const query = { type, source };
   const open = shown
     .filter((row) => decisionGroup(row, now) === "open")
@@ -4780,8 +4856,8 @@ function renderDecisions(account, rows, _credit, habits, extra = {}) {
   const narrowed = Boolean(type || source);
   const keeping = account.records === "keep";
   // A grill can wait for a choice only while records are on, and it belongs to no filter.
-  const waitingDrafts = Array.isArray(extra.waitingDrafts) ? extra.waitingDrafts : [];
-  const waiting = keeping && !narrowed ? renderWaiting(waitingDrafts.length ? waitingDrafts : habits?.waiting || 0, now) : "";
+  const waitingDrafts = waitingAll.filter((draft) => latestIds.has(draft.id));
+  const waiting = keeping && !narrowed ? renderWaiting(waitingDrafts.length ? waitingDrafts : habits?.waiting || 0, now, chained) : "";
   const empty = shown.length ? "" : narrowed ? `<p>${esc(emptyInView(type, source))}</p>` : waiting ? "" : EMPTY_DECISIONS;
   const how = shown.length < 3 && !(narrowed && !shown.length) ? `<p class="small">${LOOKBACK_HOW}</p>` : "";
   const dueRows = shown.filter((row) => decisionGroup(row, now) === "due");
@@ -4792,7 +4868,7 @@ function renderDecisions(account, rows, _credit, habits, extra = {}) {
     ${extra.low || ""}
     ${renderImpact(shown.filter((row) => row.noLookback !== true), type, source, now)}
     ${waiting}
-    ${filterRow(linked, type, source)}
+    ${filterRow(linked.filter((row) => latestIds.has(row.id)), type, source)}
     ${renderDueAction(dueRows, byId, now, query)}
     ${renderNamedGroup("open", "Open", open, byId, now, query)}
     ${renderNamedGroup("closed", "Closed", closed, byId, now, query)}
@@ -5979,6 +6055,7 @@ async function decisionsPage(request, deps) {
               row.choiceOpen = false;
               if (!hadChoice) {
                 await countFunnel(deps, FUNNEL_KEYS.choices);
+                await countChoiceWithin24h(deps, row.createdAt);
                 await countOutsideChoice(session.account, deps);
               }
               await writeRecord(session.account, deps, row);
@@ -6013,10 +6090,10 @@ async function decisionsPage(request, deps) {
     // Reading credit also moves an old one-off key onto the monthly safety cap.
     if (session.account.keyHash) await creditOf(session.account, deps);
     const waitingDrafts = await loadPendings(session.account, deps);
-    const waiting = waitingDrafts.length;
+    const waiting = latestInChain([...rows, ...waitingDrafts]).filter((row) => waitingDrafts.some((draft) => draft.id === row.id)).length;
     const now = typeof deps.now === "number" ? deps.now : Date.now();
     if (request.method === "GET" && waiting > 0) await countFunnel(deps, WAITING_METRIC_KEYS.page);
-    const habits = decisionHabits({ records: rows, waiting, now });
+    const habits = decisionHabits({ records: latestInChain(rows), waiting, now });
     const calendar = await calendarState(session.account, deps);
     const origin = publicOrigin(request);
     const shares = new Map();

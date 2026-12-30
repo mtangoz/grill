@@ -8,6 +8,8 @@ The decision, as your assistant sent it and not masked, passes through Grill's s
 
 Grill only uses your decisions to give you a verdict and your later look-backs. We don't read them, share them or use them for anything else, so we can't learn what's working unless you tell us. Sending a grill after a reaction is that case.
 
+Grill keeps a link between a grill and the earlier one it revises, so earlier versions fold under the latest.
+
 ## What leaves the machine
 
 | What | Where it goes | How long | Who can delete it | Installed tool, for comparison |
