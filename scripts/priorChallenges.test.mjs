@@ -159,7 +159,7 @@ describe("what the person reads", () => {
     assert.doesNotMatch(plain, /What Grill changed/);
     const brief = renderLayers({ ...result, priorChallenges: marks }).brief;
     assert.ok(brief.indexOf("**Solid if.**") < brief.indexOf("What Grill changed"));
-    assert.ok(brief.trim().endsWith("Say 'more', 'options', or your call."));
+    assert.ok(brief.trim().endsWith("Say 'more', 'options', or your call. Going ahead, changing it, not doing it, or skip?"));
   });
 
   it("makes no claim about catching what another model missed", () => {

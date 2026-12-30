@@ -4,6 +4,8 @@ Relay layer 1 as written. It is at most 50 words, plus one line of at most 25 wo
 
 Say 'more', 'options', or your call.
 
+When that line also asks Going ahead, changing it, not doing it, or skip?, show it once. It is optional. Never recommend an answer. Skip writes no record. Do not ask it again on a revision.
+
 Do not add a confidence question. Do not show a record yet. On the paste route, Grill does not store the note and does not send this reply to the judge. When they say more, why, or what else, show the next challenge only. When they say options, or they are stuck, show the short frame only. A full report only when they ask.
 
 Write the record only after they answer, including after a quick take. Any stated choice counts, such as do it, yes, keep it, or delay. Pre-fill `prediction` from what they already said. Take `decided` from that reply. Confidence is optional. If they did not say a percent, leave it empty and do not ask. If they never answer, write no record and set no look-back date.

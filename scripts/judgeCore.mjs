@@ -1826,6 +1826,15 @@ export const CLOSING_ASK = "Say 'more', 'options', or your call.";
  */
 export const CLOSING_ASK_DEEPEN = "Say 'more', 'options', 'deepen', or your call.";
 
+/**
+ * Optional choice question. It extends the closing line. It does not add a paragraph,
+ * and it never names a recommended answer. Skip is one of the options.
+ */
+export const CHOICE_QUESTION = "Going ahead, changing it, not doing it, or skip?";
+
+/** Same-session window for a conservative revision link. Two hours. */
+export const REVISION_SESSION_MS = 2 * 60 * 60 * 1000;
+
 /** Off unless this is exactly true, 1, on or yes. A placeholder, or anything else, is off. */
 export const DEEPEN_TEST_OPTION = "GRILL_DEEPEN_TEST";
 
@@ -1853,8 +1862,86 @@ export function deepenTestEnabled(env = process.env) {
 }
 
 /** The closing line. Deepen is named only for a big decision, and only while the test is on. */
-export function closingAsk({ big = false, deepenTest = false } = {}) {
-  return big === true && deepenTest === true ? CLOSING_ASK_DEEPEN : CLOSING_ASK;
+export function closingAsk({ big = false, deepenTest = false, choiceQuestion = false } = {}) {
+  const base = big === true && deepenTest === true ? CLOSING_ASK_DEEPEN : CLOSING_ASK;
+  return choiceQuestion === true ? `${base} ${CHOICE_QUESTION}` : base;
+}
+
+/** Closing lines, longest first, so a brief can be split even after the optional question is added. */
+export const CLOSING_ASKS = Object.freeze([
+  `${CLOSING_ASK_DEEPEN} ${CHOICE_QUESTION}`,
+  `${CLOSING_ASK} ${CHOICE_QUESTION}`,
+  CLOSING_ASK_DEEPEN,
+  CLOSING_ASK,
+]);
+
+/** The closing line a brief already ends with, or the default line. */
+export function closingAskFromBrief(brief) {
+  const body = String(brief || "").trim();
+  return CLOSING_ASKS.find((ask) => body.endsWith(ask)) || CLOSING_ASK;
+}
+
+function decisionTokens(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/^(?:the )?decision:\s*/i, "")
+    .replace(/\b(?:revised|revision of|revision)\b/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** True when the person marked this write-up as a revision. */
+export function explicitlyRevised(subject) {
+  return /\b(?:revised|revision)\b/i.test(String(subject || ""));
+}
+
+/**
+ * Conservative near-identical check. Exact match after normalising, a long containment,
+ * or a high token overlap. Short titles do not match on a couple of shared words.
+ */
+export function nearIdenticalDecision(a, b) {
+  const left = decisionTokens(a);
+  const right = decisionTokens(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const shorter = left.length <= right.length ? left : right;
+  const longer = left.length <= right.length ? right : left;
+  if (shorter.length >= 24 && longer.includes(shorter)) return true;
+  const ta = new Set(left.split(" ").filter((word) => word.length > 2));
+  const tb = new Set(right.split(" ").filter((word) => word.length > 2));
+  if (ta.size < 4 || tb.size < 4) return false;
+  let shared = 0;
+  for (const word of ta) if (tb.has(word)) shared += 1;
+  const union = ta.size + tb.size - shared;
+  return union > 0 && shared >= 4 && shared / union >= 0.8;
+}
+
+/**
+ * The earlier grill this one revises. supersedes wins when it names a candidate.
+ * Otherwise, in the same session, an explicit revision links to the latest earlier grill,
+ * and a near-identical write-up links only when the match is close. Own-account callers
+ * pass only that account's rows.
+ */
+export function findRevisionTarget(candidates, { subject = "", supersedes = "", now = Date.now(), sessionMs = REVISION_SESSION_MS } = {}) {
+  const list = Array.isArray(candidates) ? candidates.filter((row) => row && row.id) : [];
+  const needle = String(supersedes || "").trim().toLowerCase();
+  if (needle) {
+    const named = list.find((row) => {
+      const stamp = `${row.date || ""} ${row.title || ""}`.trim().toLowerCase().replace(/[.!?]+$/, "");
+      const want = needle.replace(/[.!?]+$/, "");
+      return stamp === want || String(row.id) === String(supersedes).trim();
+    });
+    if (named) return named;
+  }
+  const recent = list
+    .map((row) => ({ row, at: Date.parse(row.createdAt || "") || Number(row.at) || 0 }))
+    .filter((item) => item.at && now - item.at <= sessionMs && now >= item.at)
+    .sort((a, b) => b.at - a.at)
+    .map((item) => item.row);
+  if (!recent.length) return null;
+  if (explicitlyRevised(subject)) return recent[0];
+  return recent.find((row) => nearIdenticalDecision(subject, row.subject || row.title || "")) || null;
 }
 
 /** After a grill the assistant stops. Identical sentence in every instruction surface. */
@@ -2103,8 +2190,12 @@ function joinToRange(parts, _min, max) {
   return kept.join(" ");
 }
 
+function askBudget(ask) {
+  return String(ask || "").replace(CHOICE_QUESTION, "").replace(/\s+/g, " ").trim();
+}
+
 function withClosing(body, tail = "", ask = CLOSING_ASK) {
-  const room = Math.max(12, LAYER1_WORD_BUDGET - countWords(ask));
+  const room = Math.max(12, LAYER1_WORD_BUDGET - countWords(askBudget(ask)));
   const note = sentenceWithin(String(body || "").replace(/\s+/g, " ").trim(), Math.max(12, room - countWords(tail)));
   return `${[note || "The judge did not finish the note.", tail].filter(Boolean).join(" ")}\n\n${ask}`;
 }
@@ -2177,7 +2268,7 @@ function explicitMissing(result) {
 
 function thinLayer(result, prefix, ask = CLOSING_ASK) {
   const lead = "Quick take, on thin input:";
-  const room = Math.max(12, LAYER1_WORD_BUDGET - countWords(ask));
+  const room = Math.max(12, LAYER1_WORD_BUDGET - countWords(askBudget(ask)));
   const overhead = countWords([prefix, lead].filter(Boolean).join(" "));
   const budget = Math.max(0, room - overhead);
   let take = quickTakeSentence(result, budget) || "there is not enough here for a firm call.";
@@ -2288,7 +2379,7 @@ function packBriefLines(lines, room) {
 
 /** The verdict, the point and the test stay inside the old cap. The flip line is extra. */
 function fitBriefBody(lead, parts, sources, ask) {
-  const room = Math.max(12, LAYER1_WORD_BUDGET - countWords(ask));
+  const room = Math.max(12, LAYER1_WORD_BUDGET - countWords(askBudget(ask)));
   const source = String(sources || "").trim();
   let head = String(lead || "").replace(/\s+/g, " ").trim();
   const sourceWords = countWords(source);
@@ -2318,7 +2409,7 @@ function renderBrief(result, subject, ask = CLOSING_ASK) {
   if (isThinGrill(result, subject)) {
     return briefParagraphs([withClosing(thinLayer(result, prefix, ask), sources, ask).split("\n\n")[0], flip], ask);
   }
-  const fieldRoom = Math.max(12, LAYER1_WORD_BUDGET - countWords(ask));
+  const fieldRoom = Math.max(12, LAYER1_WORD_BUDGET - countWords(askBudget(ask)));
   const missing = sentenceWithin(explicitMissing(result), fieldRoom);
   const top = challengeList(result)[0];
   const risk = sentenceWithin(top?.challenge || result?.strongestObjection || "", fieldRoom);
@@ -2514,8 +2605,8 @@ export function appendRunNote(brief, result, ms) {
  * Layers from one judge result. brief is layer 1. more and options stay near 60–80 words.
  * full is the longer note, still without the steelman, the model, a score, or a record.
  */
-export function renderLayers(result, { subject = "", big = false, deepenTest = false } = {}) {
-  const ask = closingAsk({ big, deepenTest });
+export function renderLayers(result, { subject = "", big = false, deepenTest = false, choiceQuestion = true } = {}) {
+  const ask = closingAsk({ big, deepenTest, choiceQuestion });
   const changed = renderPriorChallenges(result?.priorChallenges);
   const brief = renderBrief(result, subject, ask);
   return {
@@ -2530,9 +2621,9 @@ export function renderLayers(result, { subject = "", big = false, deepenTest = f
  * The note a person reads. detail selects a layer already stored from the judge.
  * Steelman, model name, scores and quote checks stay out.
  */
-export function renderUserFacing(result, { subject = "", detail = "brief", big = false, deepenTest = false } = {}) {
+export function renderUserFacing(result, { subject = "", detail = "brief", big = false, deepenTest = false, choiceQuestion = true } = {}) {
   const key = normalizeDetail(detail);
   if (key === "deepen") return "";
-  const layers = renderLayers(result, { subject, big, deepenTest });
+  const layers = renderLayers(result, { subject, big, deepenTest, choiceQuestion });
   return layers[key] || layers.brief;
 }

@@ -1478,6 +1478,7 @@ export const FUNNEL_KEYS = Object.freeze({
   choices: "grill:metric:funnel_choices",
   lookbacksSet: "grill:metric:funnel_lookbacks_set",
   lookbacksDone: "grill:metric:funnel_lookbacks_done",
+  choicesWithin24h: "grill:metric:funnel_choices:within24h",
 });
 
 /**
@@ -2137,20 +2138,50 @@ export function recordFence(text) {
 export function linkChains(records) {
   const list = (records || []).map((row) => ({ ...row, replacesId: null, replacedByIds: [] }));
   const byStamp = new Map();
+  const byId = new Map();
+  const stampOf = (row) => `${row.date || ""} ${row.title || ""}`.trim().toLowerCase().replace(/[.!?]+$/, "");
   for (const row of list) {
-    const stamp = `${row.date || ""} ${row.title || ""}`.trim().toLowerCase();
+    const stamp = stampOf(row);
     if (stamp) byStamp.set(stamp, row);
+    if (row.id) byId.set(row.id, row);
   }
+  const link = (row, prev) => {
+    if (!prev || prev.id === row.id || row.replacesId) return;
+    row.replacesId = prev.id;
+    if (!prev.replacedByIds.includes(row.id)) prev.replacedByIds.push(row.id);
+  };
   for (const row of list) {
-    const needle = String(row.supersedes || "").trim().toLowerCase();
-    if (!needle) continue;
-    const prev = byStamp.get(needle);
-    if (prev && prev.id !== row.id) {
-      row.replacesId = prev.id;
-      prev.replacedByIds.push(row.id);
-    }
+    const needle = String(row.supersedes || "").trim().toLowerCase().replace(/[.!?]+$/, "");
+    if (needle) link(row, byStamp.get(needle));
+    const revisesId = String(row.revisesId || "").trim();
+    if (revisesId) link(row, byId.get(revisesId));
   }
   return list;
+}
+
+/** Latest item in each revision chain. Earlier versions stay on the chain, folded under it. */
+export function latestInChain(records) {
+  return linkChains(records).filter((row) => !row.replacedByIds.length);
+}
+
+/** How many earlier versions sit under this item. */
+export function earlierVersionCount(records, id) {
+  const ids = chainIds(records, id);
+  return Math.max(0, ids.length - 1);
+}
+
+export function earlierVersionsLine(count) {
+  const n = Math.floor(Number(count) || 0);
+  if (n <= 0) return "";
+  return n === 1 ? "1 earlier version" : `${n} earlier versions`;
+}
+
+/** True when a stated choice landed within 24 hours of the grill. */
+export function choiceWithin24h(createdAt, now = Date.now()) {
+  const started = Date.parse(createdAt || "");
+  const at = typeof now === "number" ? now : Date.parse(now);
+  if (!Number.isFinite(started) || !Number.isFinite(at) || at < started) return false;
+  return at - started <= 24 * 60 * 60 * 1000;
 }
 
 export function chainIds(records, id) {
@@ -2673,7 +2704,7 @@ export const HOSTED_INSTRUCTIONS = [
   `If the result starts with the outside-judge sentence, show that one line once, and do not repeat it later. ${OWN_DISCLOSURE_RULE} Every result ends with a two-line run note (models and time, then privacy), after the closing line. Show it as written. Never drop the run note. Never put it before the verdict. ${INDEPENDENCE_RELAY}`,
   "If grill returns a job id, call grill_result right now with that job id, before you reply to the person, and keep calling until the note arrives. Do not ask the person to check, and do not ask them for a job id.",
   "If three grills are still running, wait about 2 minutes and call grill again yourself. Do not ask the person for a job id.",
-  "Relay layer 1 as written. It is at most 50 words, plus one line of at most 25 words after the verdict: The question that would change this. Never put that line before the verdict. Do not add a required question, a fact list, a confidence question, or a line of your own, except your own updated recommendation and What Grill changed section after the run note when the rule above applies. It already ends with the next-step line.",
+  "Relay layer 1 as written. It is at most 50 words, plus one line of at most 25 words after the verdict: The question that would change this. Never put that line before the verdict. Do not add a required question, a fact list, a confidence question, or a line of your own, except your own updated recommendation and What Grill changed section after the run note when the rule above applies. It already ends with the next-step line. When that line includes Going ahead, changing it, not doing it, or skip?, ask it once, as optional. Never recommend an answer. Skip means do not call grill_decided. Do not ask it again on a revision of a grill they already answered, or later in the same revision chain.",
   "When the note has a line that starts with Look back on, show that one line after the verdict. It is optional. Do not add one when it is not there. Never on a quick or bulk grill.",
   "When they say more, why, or what else, call grill_result with detail more. When they say options, help me decide, or they are stuck, call grill_result with detail options. When they say full report, call grill_result with detail full. Call grill_result with detail deepen only when the person asks to deepen or go bigger. Do not call it on a quick or bulk grill, and do not ask them to. Pass job_id if you have one. A follow: line is a job id for you. Never show it. Do not write a layer yourself.",
   "Never present an answer as Grill's, or label it a Grill verdict, unless grill or grill_result returned it in this conversation; if the tool isn't available or fails, say Grill didn't run instead of imitating it.",
@@ -2682,7 +2713,7 @@ export const HOSTED_INSTRUCTIONS = [
   "When the result includes the optional persona sim line, show that one line as written, after the run note. Do not add one when it is not there. When they say persona sim, call grill_result with detail persona and relay the prompt as written. Do not write a persona sim prompt yourself.",
   "When the result includes the Your saved grills line, show that one line as written, after the run note. Do not add one when it is not there.",
   "The verdict never becomes the decision. If they ask whether they should do it, hand the choice back and name the cheap test.",
-  "When they state a choice, such as do it, yes, keep it, or delay, call grill_decided with their words. Confidence is optional. Omit it if they did not say a percent, and do not ask. Relay the confirmation as written, and sometimes one more line saying earlier calls are due for a look-back. If they never answer, do not call it, and there is no record and no look-back.",
+  "When they state a choice, such as do it, yes, keep it, delay, going ahead, changing it, or not doing it, call grill_decided with their words. Confidence is optional. Omit it if they did not say a percent, and do not ask. Relay the confirmation as written, and sometimes one more line saying earlier calls are due for a look-back. If they never answer, or they skip, do not call it, and there is no record and no look-back.",
   "Add supersedes and changed only when they say the choice changed, in their words. A re-run with nothing changed leaves those off.",
   "When they say look back, call grill_look_back and relay what it returns. With a Grill account it can read saved records, so they do not have to paste. When it lists several decisions, ask which one they mean, then call it again with that title in records and what happened in happened.",
   "When they ask to tidy waiting grills, call grill_look_back with view waiting and relay the list. To mark one or more as no look-back needed, call grill_decided with pick no look-back needed and the id or brief title. If a title matches more than one, change nothing and list the matches. Never delete a grill this way.",
@@ -3011,7 +3042,7 @@ export function decisionHabits({ records = [], waiting = 0, now = Date.now() } =
  */
 export function dueForLookBack(rows, now = Date.now()) {
   const today = isoDay(now);
-  return (rows || [])
+  return latestInChain(rows || [])
     .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && row.review <= today && (!hasLookback(row) || unconfirmedEarly(row)))
     .sort((a, b) => (a.review < b.review ? -1 : a.review > b.review ? 1 : 0));
 }
@@ -3249,7 +3280,8 @@ export function waitingListLine(draft) {
   const verdict = String(draft?.verdict || "").trim() || "no verdict";
   const app = sourceAppLine(draft);
   const id = String(draft?.id || "").trim();
-  return `${brief} · ${day} · ${verdict} · ${app} · ${id}`;
+  const folded = earlierVersionsLine(draft?.earlierCount);
+  return `${brief} · ${day} · ${verdict} · ${app} · ${id}${folded ? ` · ${folded}` : ""}`;
 }
 
 export function lookbackPromptFor(row) {
@@ -3336,7 +3368,7 @@ export function calendarFeed({ rows = [], origin = "https://grillyour.ai", title
     "X-PUBLISHED-TTL:PT6H",
     "REFRESH-INTERVAL;VALUE=DURATION:PT6H",
   ];
-  const waiting = (rows || []).filter(
+  const waiting = latestInChain(rows || []).filter(
     (row) => /^\d{4}-\d{2}-\d{2}$/.test(String(row?.review || "")) && (!hasLookback(row) || unconfirmedEarly(row)) && row.id && stakesOf(row, now) !== "low",
   );
   for (const row of waiting) {

@@ -23,6 +23,7 @@ export const FUNNEL_KEYS = Object.freeze({
   choices: "grill:metric:funnel_choices",
   lookbacksSet: "grill:metric:funnel_lookbacks_set",
   lookbacksDone: "grill:metric:funnel_lookbacks_done",
+  choicesWithin24h: "grill:metric:funnel_choices:within24h",
 });
 export const IMPACT_EMAIL_KEYS = Object.freeze({
   lookbacks: "grill:metric:impact_email_lookbacks",
@@ -181,6 +182,7 @@ export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, 
     signedInConnects: await n(MCP_SIGNED_IN_KEY),
     grills: await n(FUNNEL_KEYS.grills),
     choices: await n(FUNNEL_KEYS.choices),
+    choicesWithin24h: await n(FUNNEL_KEYS.choicesWithin24h),
     lookbacksSet: await n(FUNNEL_KEYS.lookbacksSet),
     lookbacksDone: await n(FUNNEL_KEYS.lookbacksDone),
     emailLookbacks: await n(IMPACT_EMAIL_KEYS.lookbacks),
@@ -231,6 +233,7 @@ export function weeklyMetricLines(report) {
     `signed-in connects: ${report.signedInConnects ?? 0}`,
     `grills: ${report.grills ?? 0}`,
     `choices logged: ${report.choices ?? 0}`,
+    `choices within 24h: ${report.choicesWithin24h ?? 0} of ${report.grills ?? 0} verdicts`,
     `look-backs set: ${report.lookbacksSet ?? 0}`,
     `look-backs done: ${report.lookbacksDone ?? 0}`,
     `email look-backs: ${report.emailLookbacks ?? 0}`,

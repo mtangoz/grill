@@ -80,7 +80,7 @@ describe("weekly metrics", () => {
     assert.equal(lines[9], "first grills: none");
     assert.equal(lines[10], "connect attempts: 4");
     assert.equal(lines[11], "signed-in connects: 1");
-    assert.deepEqual(lines.slice(12, 18), ["grills: 11", "choices logged: 6", "look-backs set: 5", "look-backs done: 2", "email look-backs: 4", "email unsubscribes: 1"]);
+    assert.deepEqual(lines.slice(12, 19), ["grills: 11", "choices logged: 6", "choices within 24h: 0 of 11 verdicts", "look-backs set: 5", "look-backs done: 2", "email look-backs: 4", "email unsubscribes: 1"]);
     assert.equal(IMPACT_EMAIL_KEYS.lookbacks, IMPACT_LOOKBACKS_KEY);
     assert.equal(IMPACT_EMAIL_KEYS.unsubscribes, IMPACT_UNSUB_KEY);
     assert.equal(JSON.parse(lines.at(-1)).lookbacksDone, 2);
@@ -159,7 +159,7 @@ describe("weekly metrics", () => {
     assert.equal(lines[10], "connect attempts: 0");
     assert.equal(lines[11], "signed-in connects: 0");
     assert.equal(lines[12], "grills: 11");
-    assert.equal(lines[17], "email unsubscribes: 0");
+    assert.equal(lines[18], "email unsubscribes: 0");
     // The new line sits after them, just above the JSON line.
     assert.equal(lines.at(-2), "opt-in install pings: 12");
     assert.equal(lines.indexOf("opt-in install pings: 12") > 13, true);
