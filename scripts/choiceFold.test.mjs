@@ -141,6 +141,14 @@ describe("optional choice question", () => {
 
       const revised = await grill(ctx, fake, "Decision: Revised: hire a contractor for the launch.\nI'm 55% sure.", JAN + 60_000);
       assert.equal(revised.text.includes(CHOICE_QUESTION), false, revised.text);
+      const tidy = world();
+      resetHostedCaches();
+      await grill(tidy, fake, "Decision: Paint the shed before winter.\nI'm 60% sure.", JAN);
+      const drafts = [...(await page(tidy, JAN)).matchAll(/id="draft-([^"]+)"/g)].map((match) => match[1]);
+      const marked = await chat(tidy, fake, "grill_decided", { pick: "no look-back needed", record_ref: drafts[0] }, JAN);
+      assert.equal(marked.isError, false, marked.text);
+      const again = await grill(tidy, fake, "Decision: Paint the shed before winter.\nI'm 50% sure.", JAN + 3 * 60 * 60 * 1000);
+      assert.equal(again.text.includes(CHOICE_QUESTION), false, again.text);
       const waiting = await page(ctx, JAN + 60_000);
       assert.match(waiting, /1 grill is waiting for your call/);
       assert.match(waiting, /1 earlier version/);
@@ -227,6 +235,9 @@ describe("revision linking and folding", () => {
         { id: "fri", date: "2026-01-01", title: "Ship the beta on Friday." },
         { id: "mon", date: "2026-01-01", title: "Ship the beta on Monday.", revisesId: "fri" },
       ]).length, 1);
+
+      const listed = await chat(ctx, fake, "grill_look_back", { view: "waiting" }, JAN + 60_000);
+      assert.equal(listed.text.includes("Ship the beta on Friday"), false, listed.text);
 
       const other = world("other@example.com", "user_other");
       other.env.GRILL_HOSTED_ALLOWLIST = "other@example.com";

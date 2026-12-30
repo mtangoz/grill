@@ -366,8 +366,9 @@ describe("signed-in list", () => {
     assert.equal(html.includes(`>${due.title}<`), true, "the full decision stays under the brief title");
     assert.equal(html.includes("60%"), false);
     const filters = html.indexOf('class="filters"');
-    const dueAt = html.indexOf('id="due"');
-    assert.ok(filters > 0 && dueAt > filters, "filters sit above the list");
+    const openAt = html.indexOf('id="open"');
+    assert.ok(filters > 0 && openAt > filters, "filters sit above the list");
+    assert.match(html, /You: Keep both flows/);
   });
 
   it("keeps What Grill changed as one sentence and collapses the before-and-after text", () => {

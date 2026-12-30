@@ -1442,7 +1442,7 @@ describe("a grill that is waiting for a choice", () => {
     assert.ok(row, "the ledger has a draft row");
     assert.match(row, /14 days, or until you say what you chose, turn records off or press Delete all, whichever comes first/);
     assert.match(row, /You, by turning records off \(in chat, on `\/decisions` or on `\/account`\) or with Delete all on `\/decisions`\./);
-    assert.match(row, /`\/decisions` shows the waiting draft's title, verdict, date, and days left to the signed-in owner so they can confirm or delete it\./);
+    assert.match(row, /`\/decisions` shows the waiting draft's title, verdict, date, and days left to the signed-in owner so they can confirm or delete it\. Waiting cards now also show which AI app the grill came from\./);
   });
 });
 

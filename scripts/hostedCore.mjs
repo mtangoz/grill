@@ -1597,6 +1597,27 @@ export function shownChoice(row) {
 }
 
 /**
+ * The person's own choice, and a stored reason when one exists.
+ * Reason comes from the decided line itself, a stored changed line, or an after mark.
+ * Nothing is invented.
+ */
+export function statedChoiceLine(row) {
+  if (!row || row.noLookback === true) return "";
+  const parsed = parseRecords(row?.block || "")[0] || {};
+  const raw = String(parsed.decided || row.decided || "").trim();
+  const decided = parseDecided(raw);
+  let choice = decided.text || shownChoice(row);
+  if (/^dropped it\.?$/i.test(choice)) choice = "Not doing it";
+  if (!choice) return "";
+  const because = choice.match(/^(.*?)(?:,?\s+because\s+)(.+)$/i);
+  if (because) return `You: ${because[1].replace(/[.,;:]+$/, "")}, because ${because[2]}`;
+  const changed = String(parsed.changed || row.changed || "").replace(/\s+/g, " ").trim();
+  if (changed) return `You: ${choice}, because ${changed}`;
+  if (decided.after) return `You: ${choice}, because after ${decided.after}`;
+  return `You: ${choice}`;
+}
+
+/**
  * A stored look-back note, including one that was saved as a single line
  * (`came_true: no happened: ...`). Display only. Nothing here is stored.
  */
@@ -2449,7 +2470,7 @@ export const OWN_DISCLOSURE_RULE =
  * passes back the one title the person picks, so an answer is saved on that record only.
  */
 export const HOSTED_LOOK_BACK_DESCRIPTION =
-  "Score decision records against what actually happened. If they have not said what happened, ask. With no records argument, read this account's saved records that are due. When several are due, the result lists them by title: ask which one they mean, then call again with that title in records and what happened in happened. With view changes, read all saved records and show where their calls changed after a challenge. When they chose to keep records, a look-back answer is saved on the one record in view, or, when several are, only on the record it names. The judge's verdict is not revised.";
+  "Score decision records against what actually happened. If they have not said what happened, ask. With no records argument, read this account's saved records that are due. When several are due, the result lists them by title: ask which one they mean, then call again with that title in records and what happened in happened. With view changes, read all saved records and show where their calls changed after a challenge. With view waiting, list this account's waiting grills so the person can tidy them: brief title, date, verdict, source app, and id. When they chose to keep records, a look-back answer is saved on the one record in view, or, when several are, only on the record it names. The judge's verdict is not revised.";
 export const HOSTED_LOOK_BACK_RECORDS =
   "Optional. Omit it to read the saved decisions that are due. Or the title of one saved decision, as the result listed it. Or one or more decision record blocks the person pasted.";
 
@@ -2564,6 +2585,12 @@ export function hostedTools() {
         properties: {
           ...look.inputSchema.properties,
           records: { ...look.inputSchema.properties.records, description: HOSTED_LOOK_BACK_RECORDS },
+          view: {
+            ...look.inputSchema.properties.view,
+            enum: ["score", "changes", "waiting"],
+            description:
+              "Optional. score is the usual look-back. changes is for 'what has Grill done for me?'. waiting lists this account's waiting grills, for 'tidy my waiting grills': brief title, date, verdict, source app, and id. Relay it as written.",
+          },
         },
         additionalProperties: false,
       },
@@ -2572,15 +2599,20 @@ export function hostedTools() {
       name: "grill_decided",
       title: "Add what you decided",
       description:
-        "Save a decision record after the person states a choice, including a quick take. Pass their words as decided. Confidence is optional: omit it if they did not say a percent, and do not ask. Omit record_ref to use the latest grill they have not answered. Never invent the choice. If they never answer, do not call this. pick is only when they chose one of the four quick picks. not sure yet saves nothing.",
+        "Save a decision record after the person states a choice, including a quick take. Pass their words as decided. Confidence is optional: omit it if they did not say a percent, and do not ask. Omit record_ref to use the latest grill they have not answered. Never invent the choice. If they never answer, do not call this. pick is only when they chose one of the four quick picks, or no look-back needed to tidy a waiting grill. not sure yet saves nothing. no look-back needed keeps the waiting grill, with no choice and no look-back, and never deletes it. Name that grill by id or brief title in record_ref, or several in record_refs. If a title matches more than one, nothing changes and the matches are listed.",
       inputSchema: {
         type: "object",
         properties: {
           record_ref: {
             type: "string",
-            description: "Optional. A saved record's date and title, or its id. Omit it to save the latest grill they have not answered.",
+            description: "Optional. A saved record's date and title, its brief title, or its id. For no look-back needed, the waiting grill's id or brief title. Omit it to save the latest grill they have not answered.",
           },
-          decided: { type: "string", description: "What they chose, in their words." },
+          record_refs: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional. Several waiting grill ids or brief titles, only with pick no look-back needed. If any title matches more than one, nothing changes.",
+          },
+          decided: { type: "string", description: "What they chose, in their words. Omit it only for pick no look-back needed or not sure yet." },
           confidence: {
             type: "string",
             description: "Optional. How sure they are, only if that same reply said so, such as 70%. Omit it when they did not, and do not ask.",
@@ -2601,12 +2633,11 @@ export function hostedTools() {
           },
           pick: {
             type: "string",
-            enum: [...QUICK_PICKS],
+            enum: [...QUICK_PICKS, "no look-back needed"],
             description:
-              "Only when they chose one of the four quick picks: going ahead, changing it, dropping it, or not sure yet. Set decided from what they already said. not sure yet saves nothing. Omit pick otherwise.",
+              "Only when they chose one of the four quick picks: going ahead, changing it, dropping it, or not sure yet. Or no look-back needed, to tidy one or more waiting grills. Set decided from what they already said. not sure yet saves nothing. no look-back needed does not need decided. Omit pick otherwise.",
           },
         },
-        required: ["decided"],
         additionalProperties: false,
       },
       annotations: { title: "Add what you decided", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
@@ -2685,6 +2716,7 @@ export const HOSTED_INSTRUCTIONS = [
   "When they state a choice, such as do it, yes, keep it, delay, going ahead, changing it, or not doing it, call grill_decided with their words. Confidence is optional. Omit it if they did not say a percent, and do not ask. Relay the confirmation as written, and sometimes one more line saying earlier calls are due for a look-back. If they never answer, or they skip, do not call it, and there is no record and no look-back.",
   "Add supersedes and changed only when they say the choice changed, in their words. A re-run with nothing changed leaves those off.",
   "When they say look back, call grill_look_back and relay what it returns. With a Grill account it can read saved records, so they do not have to paste. When it lists several decisions, ask which one they mean, then call it again with that title in records and what happened in happened.",
+  "When they ask to tidy waiting grills, call grill_look_back with view waiting and relay the list. To mark one or more as no look-back needed, call grill_decided with pick no look-back needed and the id or brief title. If a title matches more than one, change nothing and list the matches. Never delete a grill this way.",
   "When they ask what Grill has done for them, call grill_look_back with view changes and relay it as written.",
   "When they ask how many grills they have run, what they are spending on Grill, how close they are to their limit, or what a month is likely to cost, call grill_usage and relay what it returns.",
   FEEDBACK_POINTER,
@@ -3036,6 +3068,220 @@ export function rankDueLookbacks(rows, now = Date.now()) {
     overflow: due.filter((row) => !leadIds.has(row.id)),
     due,
   };
+}
+
+/** This week holds at most three cards. At most two of those slots can be pinned. */
+export const THIS_WEEK_MAX = 3;
+export const THIS_WEEK_PIN_MAX = 2;
+
+/**
+ * A week is a UTC ISO week: Monday 00:00 UTC through the next Monday.
+ * "Not this week" stores the next Monday as skipUntil. The card stays out while
+ * today's UTC day is strictly before that date, and it can return on that Monday.
+ */
+export function nextWeekStartDay(now = Date.now()) {
+  const date = new Date(typeof now === "number" ? now : Date.parse(now));
+  const weekday = date.getUTCDay();
+  const daysUntilMonday = weekday === 0 ? 1 : 8 - weekday;
+  return isoDay(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + daysUntilMonday));
+}
+
+export function skippedThisWeek(row, now = Date.now()) {
+  const until = String(row?.skipUntil || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) return false;
+  return isoDay(now) < until;
+}
+
+const VERDICT_WEAKNESS = Object.freeze({
+  "doesn't hold up": 0,
+  "doesnt hold up": 0,
+  shaky: 1,
+  "solid if": 2,
+  "quick take": 3,
+  solid: 4,
+});
+
+/** Weaker verdicts sort first. An unknown verdict sorts after solid. */
+export function verdictWeakness(verdict) {
+  const key = String(verdict || "").trim().toLowerCase();
+  return Object.hasOwn(VERDICT_WEAKNESS, key) ? VERDICT_WEAKNESS[key] : 5;
+}
+
+function stakesRank(row, now) {
+  const stakes = stakesOf(row, now);
+  if (stakes === "high") return 0;
+  if (stakes === "low") return 2;
+  return 1;
+}
+
+function recencyMs(row) {
+  const created = Date.parse(row?.createdAt || "");
+  if (Number.isFinite(created)) return created;
+  const day = String(row?.date || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return Date.parse(`${day}T00:00:00Z`);
+  return 0;
+}
+
+/** Waiting grills: stakes, then weaker verdicts, then most recent. */
+export function rankWaitingGrills(drafts, now = Date.now()) {
+  return [...(drafts || [])].sort((a, b) => {
+    const stakes = stakesRank(a, now) - stakesRank(b, now);
+    if (stakes) return stakes;
+    const verdict = verdictWeakness(a?.verdict) - verdictWeakness(b?.verdict);
+    if (verdict) return verdict;
+    return recencyMs(b) - recencyMs(a);
+  });
+}
+
+function dueAfterSkip(records, now) {
+  const open = (records || []).filter((row) => !skippedThisWeek(row, now));
+  const due = dueForLookBack(open, now);
+  const high = due.filter((row) => stakesOf(row, now) === "high");
+  const rest = due.filter((row) => stakesOf(row, now) !== "high");
+  return [...high, ...rest];
+}
+
+/**
+ * This week's cards. Pinned due look-backs and pinned waiting grills take slots
+ * first, at most two. Remaining slots fill with due look-backs in the existing
+ * stakes ranking, then waiting grills. A skipped card stays out until skipUntil.
+ */
+export function rankThisWeek({ records = [], drafts = [], now = Date.now() } = {}) {
+  const due = dueAfterSkip(records, now);
+  const waiting = rankWaitingGrills(
+    (drafts || []).filter((row) => !skippedThisWeek(row, now)),
+    now,
+  );
+  const dueIds = new Set(due.map((row) => row.id));
+  const pinned = [...due.filter((row) => row.pinned === true), ...waiting.filter((row) => row.pinned === true)].slice(0, THIS_WEEK_PIN_MAX);
+  const pinnedIds = new Set(pinned.map((row) => row.id));
+  const cards = [];
+  for (const row of pinned) cards.push({ row, kind: dueIds.has(row.id) ? "due" : "waiting" });
+  for (const row of due) {
+    if (cards.length >= THIS_WEEK_MAX) break;
+    if (pinnedIds.has(row.id)) continue;
+    cards.push({ row, kind: "due" });
+  }
+  for (const row of waiting) {
+    if (cards.length >= THIS_WEEK_MAX) break;
+    if (pinnedIds.has(row.id)) continue;
+    cards.push({ row, kind: "waiting" });
+  }
+  return { cards: cards.slice(0, THIS_WEEK_MAX), due, waiting };
+}
+
+export function pinnedThisWeekCount({ records = [], drafts = [], now = Date.now() } = {}) {
+  const due = dueAfterSkip(records, now);
+  const waiting = (drafts || []).filter((row) => !skippedThisWeek(row, now));
+  return [...due, ...waiting].filter((row) => row.pinned === true).length;
+}
+
+function titleKey(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Group only exact duplicate titles and linked revisions. Near matches stay apart.
+ * Each item is { id, title, kind, replacesId, replacedByIds }.
+ */
+export function groupExactAndLinked(items) {
+  const list = (items || []).map((item) => ({ ...item }));
+  const parent = new Map(list.map((item) => [item.id, item.id]));
+  const find = (id) => {
+    let current = id;
+    while (parent.get(current) && parent.get(current) !== current) current = parent.get(current);
+    return current;
+  };
+  const union = (a, b) => {
+    const left = find(a);
+    const right = find(b);
+    if (left && right && left !== right) parent.set(right, left);
+  };
+  const byId = new Map(list.map((item) => [item.id, item]));
+  for (const item of list) {
+    if (item.replacesId && byId.has(item.replacesId)) union(item.id, item.replacesId);
+    for (const child of item.replacedByIds || []) {
+      if (byId.has(child)) union(item.id, child);
+    }
+  }
+  const byTitle = new Map();
+  for (const item of list) {
+    const key = titleKey(item.title);
+    if (!key) continue;
+    if (!byTitle.has(key)) byTitle.set(key, item.id);
+    else union(item.id, byTitle.get(key));
+  }
+  const groups = [];
+  const index = new Map();
+  for (const item of list) {
+    const root = find(item.id);
+    if (!index.has(root)) {
+      index.set(root, groups.length);
+      groups.push([]);
+    }
+    groups[index.get(root)].push(item);
+  }
+  return groups;
+}
+
+function firstChallengeText(item) {
+  const list = Array.isArray(item?.challenges) ? item.challenges : [];
+  const first = String(list[0] || "").replace(/\s+/g, " ").trim();
+  return first.replace(/^\d+\.\s*/, "");
+}
+
+function storedFalsifier(item) {
+  const parsed = parseRecords(item?.block || "")[0] || {};
+  return String(item?.falsifier || parsed.falsifier || "").replace(/\s+/g, " ").trim();
+}
+
+/** Ready prompt from stored fields only. No model call. */
+export function digInPrompt(item) {
+  const parsed = parseRecords(item?.block || "")[0] || {};
+  const decision = String(item?.title || parsed.title || "").replace(/\s+/g, " ").trim();
+  const verdict = String(item?.verdict || parsed.verdict || "").replace(/\s+/g, " ").trim();
+  const cheap = storedFalsifier(item);
+  const challenge = firstChallengeText(item);
+  const choice = statedChoiceLine(item);
+  return [
+    `Decision: ${decision}`,
+    choice,
+    `Verdict: ${verdict}`,
+    `Cheap test: ${cheap}`,
+    `First challenge: ${challenge}`,
+    "What has happened since I made this call? Help me check whether it was right.",
+    "Finish with one line: Win so far / Miss so far / Mixed, plus a one-line note, and offer to log it to Grill.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** What to check now, from stored state only. */
+export function checkNowLine(item, now = Date.now()) {
+  if (item?.waiting === true || item?.kind === "waiting") return "Say what you chose.";
+  if (item?.noLookback === true) return "No look-back needed.";
+  const group = decisionGroup(item, now);
+  if (group === "due") return storedFalsifier(item) || "Did this hold up?";
+  if (group === "closed") return "Look-back recorded.";
+  const review = String(item?.review || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(review) ? `Look back on ${review}.` : storedFalsifier(item) || "Say what you chose.";
+}
+
+export function sourceAppLine(item) {
+  const raw = String(item?.sourceApp || parseRecords(item?.block || "")[0]?.source_app || "").trim();
+  if (!raw || raw.toLowerCase() === "unknown") return "Unknown";
+  return raw;
+}
+
+/** One waiting grill, for the chat list. Own-account fields only. */
+export function waitingListLine(draft) {
+  const brief = recordBrief(draft) || String(draft?.title || "Untitled").trim() || "Untitled";
+  const day = String(draft?.date || "").trim();
+  const verdict = String(draft?.verdict || "").trim() || "no verdict";
+  const app = sourceAppLine(draft);
+  const id = String(draft?.id || "").trim();
+  const folded = earlierVersionsLine(draft?.earlierCount);
+  return `${brief} · ${day} · ${verdict} · ${app} · ${id}${folded ? ` · ${folded}` : ""}`;
 }
 
 export function lookbackPromptFor(row) {

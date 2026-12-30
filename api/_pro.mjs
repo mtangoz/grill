@@ -569,6 +569,21 @@ const INPLACE_SCRIPT = `<script>
       if (document.contains(form)) say(form, "That did not save. Try again.");
     });
   });
+  document.addEventListener("click", function (event) {
+    var button = event.target && event.target.closest ? event.target.closest("button.copy-dig") : null;
+    if (!button) return;
+    var field = document.getElementById(button.getAttribute("data-target") || "");
+    if (!field) return;
+    var text = field.value || "";
+    var done = function () { button.textContent = "Copied"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { field.select(); document.execCommand("copy"); done(); });
+    } else {
+      field.select();
+      document.execCommand("copy");
+      done();
+    }
+  });
 })();
 </script>`;
 

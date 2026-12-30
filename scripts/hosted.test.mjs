@@ -3619,7 +3619,9 @@ describe("look-back reminders", { concurrency: false }, () => {
       const dueDetail = await page(ctx, handleDecisions, dueHref, { now: FEB });
       assert.match(dueDetail, /Did this hold up\?/);
       assert.match(dueDetail, /15 Jan 2026/);
-      const due = html.slice(html.indexOf('id="due"'), html.indexOf('id="open"'));
+      const weekStart = html.indexOf('id="this-week"');
+      const weekEnd = html.indexOf('id="impact"', weekStart);
+      const due = html.slice(weekStart, weekEnd === -1 ? undefined : weekEnd);
       assert.match(due, /Hire contractor/);
       assert.doesNotMatch(due, /Move office/);
       assert.match(html, /Get a calendar link/);
