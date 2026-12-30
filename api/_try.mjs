@@ -62,12 +62,21 @@ const TRY_EXAMPLES = Object.freeze([
   },
 ]);
 
+const TRY_STARTERS = Object.freeze([
+  { label: "Hire a head of sales", text: "I'm about to hire a head of sales now because ..." },
+  { label: "Rewrite the app before launch", text: "I'm about to rewrite the app before launch because ..." },
+  { label: "Switch support to an outside firm", text: "I'm about to switch our support to an outside firm because ..." },
+]);
+
 const TRY_STYLE = `<style>
   details.try-example { margin: 0.55rem 0; }
   details.try-example summary { cursor: pointer; min-height: 44px; padding: 10px 0; overflow-wrap: anywhere; }
   #try-wait { margin: 0.35rem 0 0; }
   #try-submit:disabled { opacity: 0.55; cursor: default; }
   textarea, #try-form input[type="text"], input[type="text"] { font-size: 1rem; }
+  #try-starters { margin: 0.35rem 0 0.55rem; }
+  #try-starters[hidden] { display: none; }
+  #try-starters button { margin: 0.25rem 0.35rem 0.25rem 0; }
 </style>`;
 
 /** Inline submit script. CSP already allows unsafe-inline, matching other hosted pages. */
@@ -77,6 +86,7 @@ const TRY_SCRIPT = `<script>
   var box=document.getElementById("decision");
   var btn=document.getElementById("try-submit");
   var wait=document.getElementById("try-wait");
+  var starters=document.getElementById("try-starters");
   if(!form||!box||!btn||!wait)return;
   function reset(){btn.disabled=false;wait.hidden=true;}
   form.addEventListener("submit",function(){
@@ -85,6 +95,21 @@ const TRY_SCRIPT = `<script>
     wait.hidden=false;
   });
   window.addEventListener("pageshow",reset);
+  if(!starters)return;
+  starters.hidden=false;
+  starters.addEventListener("click",function(ev){
+    var t=ev.target;
+    if(!t||!t.getAttribute)return;
+    var fill=t.getAttribute("data-starter");
+    if(!fill)return;
+    box.value=fill;
+    box.focus();
+    if(box.setSelectionRange)box.setSelectionRange(fill.length,fill.length);
+    try{
+      var pending=fetch("/try?event=starter",{method:"GET",keepalive:true,cache:"no-store"});
+      if(pending&&pending.catch)pending.catch(function(){});
+    }catch(e){}
+  });
 })();
 </script>`;
 
@@ -92,6 +117,7 @@ const TRY_EVENTS = Object.freeze([
   "view",
   "from_home",
   "from_start",
+  "starter",
   "submit",
   "verdict",
   "cap_hit",
@@ -99,6 +125,15 @@ const TRY_EVENTS = Object.freeze([
   "timeout",
   "error",
 ]);
+
+/** /try needs connect-src so the starter beacon can reach this same handler. Other welcome pages keep WELCOME_HEADERS. */
+const TRY_HEADERS = {
+  ...WELCOME_HEADERS,
+  "Content-Security-Policy": String(WELCOME_HEADERS["Content-Security-Policy"]).replace(
+    "script-src 'unsafe-inline'",
+    "script-src 'unsafe-inline'; connect-src 'self'",
+  ),
+};
 
 export function tryMetricKey(event) {
   return TRY_EVENTS.includes(event) ? `grill:metric:try:${event}` : "";
@@ -143,7 +178,24 @@ function notFound() {
 }
 
 function html(status, body) {
-  return new Response(body, { status, headers: WELCOME_HEADERS });
+  return new Response(body, { status, headers: TRY_HEADERS });
+}
+
+function noContent() {
+  return new Response(null, {
+    status: 204,
+    headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+  });
+}
+
+/** A beacon names one event. Only "starter" is counted. Any ?event= skips the page and the view count. */
+async function countBeacon(request, deps) {
+  const params = new URL(request.url).searchParams;
+  if (!params.has("event")) return null;
+  if (request.method === "GET" || request.method === "POST") {
+    if (params.get("event") === "starter") await countTry(deps, "starter");
+  }
+  return noContent();
 }
 
 function text(status, body) {
@@ -233,9 +285,20 @@ function renderExamples() {
     ${items}`;
 }
 
+function renderStarters() {
+  const buttons = TRY_STARTERS.map(
+    (starter) =>
+      `<button type="button" data-starter="${esc(starter.text)}">${esc(starter.label)}</button>`,
+  ).join("\n      ");
+  return `<p class="row" id="try-starters" hidden>Start from
+      ${buttons}
+    </p>`;
+}
+
 function tryForm(decision) {
   return `<form method="post" action="/try" id="try-form">
       <label for="decision">What are you deciding?</label>
+      ${renderStarters()}
       <textarea id="decision" name="decision" placeholder="${esc(PLACEHOLDER)}">${esc(decision)}</textarea>
       <p hidden><label for="${HONEYPOT}">Website</label><input id="${HONEYPOT}" name="${HONEYPOT}" type="text" tabindex="-1" autocomplete="off"></p>
       <p class="row"><button type="submit" id="try-submit">Grill this</button></p>
@@ -395,6 +458,8 @@ export async function handleTry(request, deps) {
   if (request.method !== "GET" && request.method !== "POST" && request.method !== "HEAD") {
     return text(405, "That request isn't supported.");
   }
+  const beacon = await countBeacon(request, deps);
+  if (beacon) return beacon;
   if (request.method === "GET" || request.method === "HEAD") {
     if (request.method === "GET") {
       await countTry(deps, "view");

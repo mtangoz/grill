@@ -472,12 +472,175 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(redisDump(ctx.writes).includes("tryspend"), false);
   });
 
+  it("renders hidden Start-from buttons that fill a half-written decision", async () => {
+    const ctx = world();
+    const { res, html, fake } = await open(ctx, "/try");
+    assert.equal(res.status, 200);
+    assert.match(html, /Start from/);
+    const starters = html.match(/<p[^>]*id="try-starters"[^>]*>[\s\S]*?<\/p>/)?.[0] ?? "";
+    assert.ok(starters, "Start-from buttons sit in #try-starters");
+    assert.match(starters, /\bhidden\b/);
+    assert.match(html, /#try-starters\[hidden\] \{ display: none; \}/);
+    const labelAt = html.indexOf("What are you deciding?");
+    const startersAt = html.indexOf('id="try-starters"');
+    const boxAt = html.indexOf('<textarea id="decision"');
+    assert.ok(labelAt >= 0 && startersAt > labelAt && boxAt > startersAt, "Start-from buttons sit under the textarea label");
+    const fills = [
+      "I(?:'|&#39;)m about to hire a head of sales now because \\.\\.\\.",
+      "I(?:'|&#39;)m about to rewrite the app before launch because \\.\\.\\.",
+      "I(?:'|&#39;)m about to switch our support to an outside firm because \\.\\.\\.",
+    ];
+    for (const fill of fills) {
+      assert.match(starters, new RegExp(`data-starter="${fill}"`));
+    }
+    assert.match(res.headers.get("content-security-policy") || "", /connect-src 'self'/);
+    assert.equal((starters.match(/<button\b[^>]*type="button"/g) || []).length, 3);
+    assert.equal((starters.match(/data-starter="/g) || []).length, 3);
+    assert.doesNotMatch(html, /Grill Pro|\bPro\b|\$\d/);
+    assert.match(html, /The decision is sent to the judge and not stored/);
+    assert.equal(fake.calls.length, 0);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("view")])), 1);
+    assert.equal(await ctx.memory.command(["GET", tryMetricKey("starter")]), null);
+  });
+
+  it("fills the textarea from a Start-from button, puts the cursor at the end, and beacons starter", async () => {
+    const ctx = world();
+    const { html } = await open(ctx, "/try");
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+    assert.ok(script.includes("try-starters"));
+    assert.ok(script.includes("/try?event=starter"));
+    assert.equal(script.includes("openrouter"), false);
+
+    const fill = "I'm about to hire a head of sales now because ...";
+    const listeners = { submit: [], pageshow: [], click: [] };
+    const button = {
+      tagName: "BUTTON",
+      getAttribute(name) {
+        return name === "data-starter" ? fill : null;
+      },
+    };
+    const els = {
+      "try-form": {
+        addEventListener(type, fn) {
+          if (type === "submit") listeners.submit.push(fn);
+        },
+      },
+      decision: {
+        value: "",
+        focused: false,
+        selectionStart: 0,
+        selectionEnd: 0,
+        focus() {
+          this.focused = true;
+        },
+        setSelectionRange(start, end) {
+          this.selectionStart = start;
+          this.selectionEnd = end;
+        },
+      },
+      "try-submit": { disabled: false },
+      "try-wait": { hidden: true },
+      "try-starters": {
+        hidden: true,
+        addEventListener(type, fn) {
+          if (type === "click") listeners.click.push(fn);
+        },
+      },
+    };
+    const fetches = [];
+    const document = { getElementById: (id) => els[id] || null };
+    const window = {
+      addEventListener(type, fn) {
+        if (type === "pageshow") listeners.pageshow.push(fn);
+      },
+    };
+    vm.runInNewContext(script, {
+      document,
+      window,
+      fetch(url, opts) {
+        fetches.push({ url: String(url), opts: opts || {} });
+        return Promise.resolve({ ok: true });
+      },
+    });
+    assert.equal(els["try-starters"].hidden, false);
+    listeners.click.forEach((fn) => fn({ target: button }));
+    assert.equal(els.decision.value, fill);
+    assert.equal(els.decision.focused, true);
+    assert.equal(els.decision.selectionStart, fill.length);
+    assert.equal(els.decision.selectionEnd, fill.length);
+    assert.equal(fetches.length, 1);
+    assert.equal(fetches[0].url, "/try?event=starter");
+    assert.equal(String(fetches[0].opts.method || "GET").toUpperCase(), "GET");
+  });
+
+  it("counts a starter beacon as 204 and increments only that key", async () => {
+    assert.equal(tryMetricKey("starter"), "grill:metric:try:starter");
+
+    const off = world({ env: { GRILL_TRY: "off" } });
+    const offGet = await open(off, "/try?event=starter");
+    assert.equal(offGet.res.status, 404);
+    assert.equal(await off.memory.command(["GET", tryMetricKey("starter")]), null);
+
+    const ctx = world();
+    const beacon = await open(ctx, "/try?event=starter");
+    assert.equal(beacon.res.status, 204);
+    assert.equal(beacon.html, "");
+    assert.equal(beacon.res.headers.get("cache-control"), "no-store");
+    assert.equal(beacon.res.headers.get("set-cookie"), null);
+    assert.equal(beacon.fake.calls.length, 0);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("starter")])), 1);
+    assert.equal(await ctx.memory.command(["GET", tryMetricKey("view")]), null);
+    assert.equal(await ctx.memory.command(["GET", tryMetricKey("submit")]), null);
+    assert.deepEqual(
+      ctx.writes.filter((args) => args[0] === "INCR").map((args) => args[1]),
+      [tryMetricKey("starter")],
+    );
+
+    const posted = await open(ctx, "/try?event=starter", { method: "POST", body: "" });
+    assert.equal(posted.res.status, 204);
+    assert.equal(posted.fake.calls.length, 0);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("starter")])), 2);
+    assert.equal(await ctx.memory.command(["GET", tryMetricKey("view")]), null);
+    assert.equal(await ctx.memory.command(["GET", tryMetricKey("submit")]), null);
+
+    const unknown = "QUERY-EVENT-MUST-NOT-BECOME-A-KEY";
+    const nope = await open(ctx, `/try?event=${encodeURIComponent(unknown)}`);
+    assert.equal(nope.res.status, 204);
+    assert.equal(nope.fake.calls.length, 0);
+    const other = await open(ctx, "/try?event=view");
+    assert.equal(other.res.status, 204);
+    const empty = await open(ctx, "/try?event=");
+    assert.equal(empty.res.status, 204);
+    assert.equal(Number(await ctx.memory.command(["GET", tryMetricKey("starter")])), 2);
+    assert.equal(await ctx.memory.command(["GET", tryMetricKey("view")]), null);
+    const dump = redisDump(ctx.writes);
+    assert.equal(dump.includes(unknown), false, dump);
+    assert.equal(dump.includes("grill:metric:try:QUERY"), false, dump);
+    assert.equal(dump.includes("grill:metric:try:view"), false, dump);
+    for (const args of ctx.writes) {
+      if (String(args[1] || "").startsWith("grill:metric:try:")) {
+        assert.equal(args[0], "INCR");
+        assert.equal(args[1], tryMetricKey("starter"));
+        assert.equal(args.length, 2);
+      }
+    }
+
+    const down = world({
+      redis: async () => {
+        throw new Error("redis down");
+      },
+    });
+    const still = await open(down, "/try?event=starter");
+    assert.equal(still.res.status, 204);
+    assert.equal(still.fake.calls.length, 0);
+  });
+
   it("disables the submit button and shows the wait line only for a non-empty decision", async () => {
     const ctx = world();
     const { html } = await open(ctx, "/try");
     const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
     assert.ok(script.includes("try-submit"));
-    assert.equal(script.includes("fetch("), false);
+    assert.match(script, /fetch\("\/try\?event=starter"/);
     assert.equal(script.includes("openrouter"), false);
 
     function run(decision) {
@@ -634,6 +797,7 @@ describe("the /try page", { concurrency: false }, () => {
     assert.equal(tryFromEvent("home:extra"), "");
     assert.equal(tryMetricKey("view"), "grill:metric:try:view");
     assert.equal(tryMetricKey("from_home"), "grill:metric:try:from_home");
+    assert.equal(tryMetricKey("starter"), "grill:metric:try:starter");
     assert.equal(tryMetricKey("nope"), "");
 
     const off = world({ env: { GRILL_TRY: "off" } });
