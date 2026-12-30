@@ -13,6 +13,7 @@ import {
   IMPACT_EMAIL_SUBJECT,
   digestForAccount,
   emailReturnWeek,
+  impactDigestRows,
   impactDigestText,
   impactDigestWeek,
   impactEmailOn,
@@ -56,8 +57,18 @@ function row(extra = {}) {
     lookback: extra.lookback || null,
     block: extra.block || "",
     stakes: extra.stakes || "",
+    noLookback: extra.noLookback === true,
+    revisesId: extra.revisesId || "",
+    date: extra.date || "",
   };
 }
+
+const DIGEST_URLS = {
+  outcome: (id, value) => `https://grillyour.ai/decisions?confirm=outcome&id=${id}&value=${value}&from=email`,
+  decisions: "https://grillyour.ai/decisions",
+  unsubscribe: "https://grillyour.ai/account?unsubscribe=token",
+  settings: "https://grillyour.ai/account",
+};
 
 describe("weekly impact email copy", () => {
   it("uses the page count and never treats a verdict as a changed call", () => {
@@ -176,6 +187,97 @@ describe("weekly impact email copy", () => {
     assert.equal(impactEmailOn({ impactEmail: true }), false);
   });
 
+  it("leaves dismissed records out of the weekly count and the look-back list", () => {
+    const dismissed = Array.from({ length: 67 }, (_, index) =>
+      row({
+        id: `dismissed-${index}`,
+        createdAt: "2027-01-04T12:00:00.000Z",
+        title: `Dismissed ${index}`,
+        noLookback: true,
+      }),
+    );
+    assert.deepEqual(impactDigestRows(dismissed), []);
+    assert.equal(digestForAccount(dismissed, WINDOW, DIGEST_URLS), null);
+
+    const withReview = [
+      row({
+        id: "dismissed-due",
+        createdAt: "2026-12-01T12:00:00.000Z",
+        review: "2027-01-04",
+        title: "Hire the contractor",
+        stakes: "high",
+        noLookback: true,
+      }),
+    ];
+    assert.equal(digestForAccount(withReview, WINDOW, DIGEST_URLS), null);
+    assert.deepEqual(newlyDueLookbacks(impactDigestRows(withReview), WINDOW.startMs, WINDOW.endMs), []);
+  });
+
+  it("counts mixed and normal records, and counts a record again after the mark is undone", () => {
+    const mixed = [
+      row({ id: "kept", createdAt: "2027-01-04T12:00:00.000Z", title: "Hire the contractor", verdict: "doesn't hold up" }),
+      row({ id: "dismissed", createdAt: "2027-01-05T12:00:00.000Z", title: "Rename a folder", noLookback: true }),
+      row({
+        id: "dismissed-due",
+        createdAt: "2026-12-01T12:00:00.000Z",
+        review: "2027-01-04",
+        title: "Ship Friday",
+        stakes: "high",
+        noLookback: true,
+      }),
+      row({ id: "due", createdAt: "2026-12-01T12:00:00.000Z", review: "2027-01-04", title: "Move office", stakes: "normal" }),
+    ];
+    const digest = digestForAccount(mixed, WINDOW, DIGEST_URLS);
+    assert.match(digest.text, /This week: 0 of 1 grills changed your call\./);
+    assert.match(digest.text, /1 called out \(not a confirmed change\)/);
+    assert.match(digest.text, /Look-back due: Move office/);
+    assert.doesNotMatch(digest.text, /Rename a folder|Ship Friday|Hire the contractor/);
+
+    const normal = [row({ id: "plain", createdAt: "2027-01-04T12:00:00.000Z", title: "Hire the contractor" })];
+    assert.match(digestForAccount(normal, WINDOW, DIGEST_URLS).text, /This week: 0 of 1 grills changed your call\./);
+
+    const marked = row({ id: "undo", createdAt: "2027-01-04T12:00:00.000Z", title: "Raise the price", noLookback: true });
+    assert.equal(digestForAccount([marked], WINDOW, DIGEST_URLS), null);
+    marked.noLookback = false;
+    assert.match(digestForAccount([marked], WINDOW, DIGEST_URLS).text, /This week: 0 of 1 grills changed your call\./);
+  });
+
+  it("does not let a dismissed revision chain count through an earlier version", () => {
+    const chain = [
+      row({
+        id: "earlier",
+        date: "2027-01-04",
+        createdAt: "2027-01-04T12:00:00.000Z",
+        title: "Ship the beta on Friday",
+        review: "2027-01-06",
+        stakes: "high",
+      }),
+      row({
+        id: "latest",
+        date: "2027-01-05",
+        createdAt: "2027-01-05T12:00:00.000Z",
+        title: "Ship the beta on Monday",
+        revisesId: "earlier",
+        noLookback: true,
+      }),
+    ];
+    assert.deepEqual(impactDigestRows(chain).map((item) => item.id), []);
+    assert.equal(digestForAccount(chain, WINDOW, DIGEST_URLS), null);
+
+    const openLatest = [
+      chain[0],
+      row({
+        id: "latest-open",
+        date: "2027-01-05",
+        createdAt: "2027-01-05T12:00:00.000Z",
+        title: "Ship the beta on Monday",
+        revisesId: "earlier",
+      }),
+    ];
+    const digest = digestForAccount(openLatest, WINDOW, DIGEST_URLS);
+    assert.match(digest.text, /This week: 0 of 2 grills changed your call\./);
+  });
+
   it("signs an unsubscribe token that a later week can still open", () => {
     const secret = randomBytes(32);
     const token = sealImpactToken("g_person", secret, Date.parse("2026-12-30T00:00:00Z"));
@@ -234,6 +336,60 @@ function cookie() {
   return `__session=${signJwt({ iss: "https://clerk.example.test", sub: "user_invitee", exp: Math.floor(Date.now() / 1000) + 3600 })}`;
 }
 
+async function grillOnly(ctx, fake, title, now) {
+  const token = signJwt({
+    iss: "https://clerk.example.test",
+    sub: "user_invitee",
+    aud: RESOURCE,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    redirect_uri: CLAUDE_WEB_REDIRECT,
+  });
+  const deps = { judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL, judgeDecisionsUrl: fake.env.JUDGE_DECISIONS_URL, now };
+  const res = await handleMcp(
+    new Request(RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "grill", arguments: { subject: `Decision: ${title}\nI'm 60% sure.`, keep_records: true, quality_check: false } } }),
+    }),
+    { ...ctx, ...deps },
+  );
+  const grilled = await res.json();
+  assert.equal(grilled.result.isError, false, grilled.result?.content?.[0]?.text || "");
+}
+
+async function markNoLookback(ctx, fake, now) {
+  const token = signJwt({
+    iss: "https://clerk.example.test",
+    sub: "user_invitee",
+    aud: RESOURCE,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    redirect_uri: CLAUDE_WEB_REDIRECT,
+  });
+  const deps = { judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL, judgeDecisionsUrl: fake.env.JUDGE_DECISIONS_URL, now };
+  const listed = await handleMcp(
+    new Request(RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "grill_look_back", arguments: { view: "waiting" } } }),
+    }),
+    { ...ctx, ...deps },
+  );
+  const waiting = await listed.json();
+  const text = waiting.result?.content?.[0]?.text || "";
+  const id = text.trim().split(" · ").pop();
+  assert.ok(id, text);
+  const marked = await handleMcp(
+    new Request(RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "grill_decided", arguments: { pick: "no look-back needed", record_ref: id } } }),
+    }),
+    { ...ctx, ...deps },
+  );
+  const done = await marked.json();
+  assert.equal(done.result.isError, false, done.result?.content?.[0]?.text || "");
+}
+
 async function decide(ctx, fake, title, now) {
   const token = signJwt({
     iss: "https://clerk.example.test",
@@ -279,6 +435,33 @@ describe("weekly impact email batch", () => {
       await decide(sendCtx, fake, "Hire the contractor", Date.parse("2027-01-04T12:00:00Z"));
       await runImpactDigest({ ...sendCtx, now: FRIDAY });
       assert.equal((await sendCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:send"])).length, 1);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("does not send or assign an experiment arm when every record is dismissed", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const sendCtx = world();
+      await grillOnly(sendCtx, fake, "Rename a folder", Date.parse("2027-01-04T12:00:00Z"));
+      await markNoLookback(sendCtx, fake, Date.parse("2027-01-04T13:00:00Z"));
+      const skipped = await runImpactDigest({ ...sendCtx, now: FRIDAY });
+      assert.equal(skipped.sent, 0);
+      assert.equal(skipped.held, 0);
+      assert.equal(sendCtx.emails.length, 0);
+      assert.deepEqual(await sendCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:send"]), []);
+      assert.deepEqual(await sendCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:holdout"]), []);
+
+      resetHostedCaches();
+      const holdCtx = { ...world(), impactArm: () => "holdout" };
+      await grillOnly(holdCtx, fake, "Rename a folder", Date.parse("2027-01-04T12:00:00Z"));
+      await markNoLookback(holdCtx, fake, Date.parse("2027-01-04T13:00:00Z"));
+      const held = await runImpactDigest({ ...holdCtx, now: FRIDAY });
+      assert.equal(held.sent, 0);
+      assert.equal(held.held, 0);
+      assert.deepEqual(await holdCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:holdout"]), []);
     } finally {
       await fake.close();
     }
