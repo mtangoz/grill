@@ -485,11 +485,100 @@ function signedInHeader(nav) {
   return `<header class="site-header"><a class="mark" href="/"><img src="${PITCHFORK}" alt="" width="24" height="24">grill</a><nav aria-label="Account">${item("/decisions", "Your grills", "decisions")} ${item("/account", "Account", "account")}</nav></header>`;
 }
 
+const INPLACE_STYLE = `
+  .brief-title { display: block; font-size: 1.2rem; font-weight: 700; letter-spacing: normal; text-transform: none; color: var(--ink); margin: 0 0 0.35rem; }
+  .full-decision { margin: 0.2rem 0 0.5rem; }
+  .full-decision summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  .pick-help { margin: 0.15rem 0 0.6rem; }
+  .form-status { margin: 0.4rem 0; }
+  button[aria-busy="true"] { opacity: 0.7; }`;
+
+/** Progressive enhancement for Your grills and Account. Forms still post without it. */
+const INPLACE_SCRIPT = `<script>
+(function () {
+  if (!window.fetch || !window.FormData) return;
+  var live = document.createElement("p");
+  live.className = "form-status";
+  live.setAttribute("role", "status");
+  live.setAttribute("aria-live", "polite");
+  function say(form, text) {
+    var note = form.parentNode && form.parentNode.querySelector(":scope > .form-status");
+    if (!note) {
+      note = live.cloneNode(false);
+      form.insertAdjacentElement("afterend", note);
+    }
+    note.textContent = text;
+  }
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.getAttribute("data-full") === "1") return;
+    if ((form.getAttribute("method") || "get").toLowerCase() !== "post") return;
+    event.preventDefault();
+    var submitter = event.submitter;
+    var submitName = submitter && submitter.name ? submitter.name : "";
+    var submitValue = submitter && submitter.name ? String(submitter.value || "") : "";
+    var button = submitter || form.querySelector("button");
+    var y = window.scrollY;
+    var label = button ? button.textContent : "";
+    var params = new URLSearchParams();
+    var fields = new FormData(form);
+    fields.forEach(function (value, key) {
+      if (typeof value === "string") params.append(key, value);
+    });
+    if (submitName) params.set(submitName, submitValue);
+    if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+    say(form, "Saving…");
+    fetch(form.getAttribute("action") || window.location.pathname, {
+      method: "POST",
+      body: params.toString(),
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "X-Grill-InPlace": "1" },
+      redirect: "manual"
+    }).then(function (res) {
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+        window.location.assign(window.location.pathname + window.location.search);
+        return;
+      }
+      var type = res.headers.get("content-type") || "";
+      if (type.indexOf("application/json") === 0) return res.json().then(function (data) {
+        if (data && data.navigate) { window.location.assign(data.navigate); return; }
+        throw new Error("bad");
+      });
+      if (!res.ok) throw new Error("bad");
+      return res.text().then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var next = doc.querySelector("main");
+        var main = document.querySelector("main");
+        if (!next || !main) throw new Error("bad");
+        main.innerHTML = next.innerHTML;
+        window.scrollTo(0, y);
+        var again = document.querySelector("main .form-status");
+        var said = again && again.textContent ? again.textContent : "";
+        if (!again) {
+          again = live.cloneNode(false);
+          main.insertBefore(again, main.firstChild);
+        }
+        again.textContent = said || "Saved.";
+        again.setAttribute("tabindex", "-1");
+        again.focus({ preventScroll: true });
+        window.scrollTo(0, y);
+      });
+    }).catch(function () {
+      var current = button && document.contains(button) ? button : null;
+      if (current) { current.disabled = false; current.removeAttribute("aria-busy"); current.textContent = label; }
+      if (document.contains(form)) say(form, "That did not save. Try again.");
+    });
+  });
+})();
+</script>`;
+
 export function page(title, inner, { nav = "" } = {}) {
   const viewport = nav ? "width=device-width, initial-scale=1, viewport-fit=cover" : "width=device-width, initial-scale=1";
-  const style = nav ? STYLE + HEADER_STYLE : STYLE;
+  const inplace = nav === "decisions" || nav === "account";
+  const style = nav ? STYLE + HEADER_STYLE + (inplace ? INPLACE_STYLE : "") : STYLE;
+  const script = inplace ? INPLACE_SCRIPT : "";
   const shell = nav
-    ? `<body class="app">${signedInHeader(nav)}<main>\n${inner}\n</main></body>`
+    ? `<body class="app">${signedInHeader(nav)}<main>\n${inner}\n</main>${script}</body>`
     : `<body><main><a class="mark" href="https://grillyour.ai/">grill</a>\n${inner}\n</main></body>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="${viewport}">

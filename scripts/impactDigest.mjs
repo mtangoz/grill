@@ -4,7 +4,7 @@
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { grillImpact, hasLookback, impactDetailLine, isoDay, stakesOf } from "./hostedCore.mjs";
-import { shortDecision } from "./reflection.mjs";
+import { briefTitle, shortDecision } from "./reflection.mjs";
 
 export const IMPACT_EMAIL_SUBJECT = "Did Grill change your call?";
 // The test ends on people reached, not weeks. See docs/experiments/weekly-email.md.
@@ -69,7 +69,7 @@ function byReviewThenId(a, b) {
 }
 
 function openLookback(row) {
-  return Boolean(reviewDay(row)) && !hasLookback(row);
+  return Boolean(reviewDay(row)) && (!hasLookback(row) || (row?.lookback?.early === true && row?.lookback?.confirmed !== true));
 }
 
 /**
@@ -137,7 +137,7 @@ export function digestForAccount(rows, window, urls) {
     doubted: summary.doubted,
     flagged: summary.flagged,
     lookbacks: due.map((item) => ({
-      label: shortDecision(item.title || ""),
+      label: briefTitle(item.brief || item.title || "") || shortDecision(item.title || ""),
       held: urls.outcome(item.id, "held"),
       no: urls.outcome(item.id, "no"),
       mixed: urls.outcome(item.id, "mixed"),

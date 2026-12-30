@@ -792,7 +792,7 @@ describe("account checkout form action", { concurrency: false }, () => {
     assert.deepEqual(formAction.slice("form-action ".length).split(/\s+/), ["'self'", "https://checkout.stripe.com"]);
     assert.equal(
       csp,
-      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'",
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; connect-src 'self'",
     );
   });
 });

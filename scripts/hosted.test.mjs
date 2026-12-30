@@ -4580,7 +4580,7 @@ describe("chat look-back when more than one decision is due", { concurrency: fal
 
       const reply = await look(ctx, token, { happened: "title: Hire contractor\ncame_true: no\nhappened: The contractor left after a week." });
       let rows = await exported(ctx);
-      assert.deepEqual(rowFor(rows, "Hire contractor").lookback, { at: "2026-02-01T15:00:00.000Z", happened: "came_true: no happened: The contractor left after a week." });
+      assert.deepEqual(rowFor(rows, "Hire contractor").lookback, { at: "2026-02-01T15:00:00.000Z", happened: "came_true: no happened: The contractor left after a week.", confirmed: true });
       assert.equal(rowFor(rows, "Move office").lookback, null);
       assert.equal(rowFor(rows, "Cut prices").lookback, null);
       assert.equal(done(ctx), "1", "one decision was looked back on, so one is counted");
@@ -4768,7 +4768,7 @@ describe("chat look-back when more than one decision is due", { concurrency: fal
       assert.match(asked, /^Weekly stock order \(due 15 Jan\): .*\nWeekly stock order \(due 22 Jan\): /);
       // The title alone fits both, so nothing is saved on either.
       const vague = await look(ctx, token, { records: "Weekly stock order", happened: "came_true: yes" });
-      assert.match(vague, /^Nothing was saved\./);
+      assert.match(vague, /^Nothing was changed\. Which record did you mean\?/);
       assert.equal((await exported(ctx)).some((row) => row.lookback), false);
       const exact = await look(ctx, token, { records: "Weekly stock order (due 22 Jan)", happened: "came_true: yes\nhappened: It sold out by Friday." });
       assert.match(exact, /Saved with your decision record\.$/);

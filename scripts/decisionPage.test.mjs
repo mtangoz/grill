@@ -521,8 +521,8 @@ describe("the Your grills list row", () => {
     const title = "Switch onboarding to a single-question flow before the verdict is shown to new users on mobile, and keep the old flow for desktop for two weeks";
     const html = renderDecisionsForTest({ records: "keep" }, [{ id: "a1", title, block: `version: 1\ndate: 2026-10-01\ntitle: ${title}\nverdict: solid\nreview: 2026-12-01` }], { now: Date.parse("2026-11-08T12:00:00Z") });
     assert.equal(html.includes(`>${title}</a>`), false, "the list shortens a long title");
-    assert.match(html, /class="record-title"[^>]*>Switch onboarding to a single-question flow/);
-    assert.ok(html.includes("…</a>"));
+    assert.match(html, /class="record-title"[^>]*>Switch onboarding to a single-question/);
+    assert.ok(html.includes(title), "the full decision stays under the brief title");
   });
 
   it("keeps the learning line inside the impact block, under the short count", async () => {
@@ -544,7 +544,8 @@ describe("the Your grills list row", () => {
     assert.ok(html.includes("Keep the full decision title on the list"));
     assert.equal(html.includes(">Held up<"), false, "outcome taps stay on the record, not the list");
     assert.match(html, /<summary>Settings ▸<\/summary>/);
-    const settings = html.slice(html.indexOf('<details class="settings">'), html.indexOf("</details>"));
+    const settingsAt = html.indexOf('<details class="settings">');
+    const settings = html.slice(settingsAt, html.indexOf("</details>", settingsAt));
     assert.match(settings, />Export</);
     assert.match(settings, />JSON</);
     assert.match(settings, />Delete all</);
@@ -584,7 +585,7 @@ describe("a look-back answered in chat, when more than one saved decision is in 
   it("names a decision by its title as the list shows it, and the day it fell due", () => {
     assert.equal(lookbackLabel(row("a", "Hire contractor")), "Hire contractor (due 15 Jan)");
     assert.equal(lookbackLabel(row("a", "Hire contractor", { review: "" })), "Hire contractor");
-    assert.equal(lookbackLabel(row("a", LONG)), `${shortDecision(LONG)} (due 15 Jan)`);
+    assert.equal(lookbackLabel(row("a", LONG)), "Move the whole support team to the new (due 15 Jan)");
     assert.ok(shortDecision(LONG).endsWith("…"));
   });
 
