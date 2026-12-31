@@ -10,6 +10,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### At merge and deploy: the website and public copy
 
+- `/try` now has three Start-from buttons under the question. A tap fills the textarea with a half-written decision in the browser. Nothing is sent to the judge until Grill this. A tap adds one to the anonymous `starter` count.
 - Look-back cards on Your grills label Success looks like only when a stored prediction or goal is shown. A stored falsifier fallback is labelled Check, including when it does not start with a known task verb. Missing or "none named" falsifiers stay omitted.
 - Look-back cards on Your grills now show one brief title, then Decision, Options, Why, and Success looks like, with the verdict as a small badge. The cheap test, first challenge, and full decision sit under Full grill. How did it go offers Win, Miss, Mixed, and Too early. Change pick, Pin, Not this week, No look-back needed, and Copy dig-in prompt sit under More. The Friday email links each look-back to its card.
 - The homepage now puts the connect button, the `/try?from=home` link, and the free-check line directly under the opening paragraph. Both actions sit on the first screen of a phone.
