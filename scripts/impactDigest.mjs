@@ -3,8 +3,8 @@
  * Counting matches grillImpact: a Yes, an after mark, or a supersedes line. A verdict is not a change.
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { grillImpact, hasLookback, impactDetailLine, isoDay, stakesOf } from "./hostedCore.mjs";
-import { shortDecision } from "./reflection.mjs";
+import { chainIds, grillImpact, hasLookback, impactDetailLine, isoDay, latestInChain, stakesOf } from "./hostedCore.mjs";
+import { briefTitle, shortDecision } from "./reflection.mjs";
 
 export const IMPACT_EMAIL_SUBJECT = "Did Grill change your call?";
 // The test ends on people reached, not weeks. See docs/experiments/weekly-email.md.
@@ -62,6 +62,21 @@ function reviewDay(row) {
   return /^\d{4}-\d{2}-\d{2}$/.test(review) ? review : "";
 }
 
+/**
+ * Records the Friday note may count. A no-look-back mark is read as stored, and
+ * nothing here writes it back. Fold first, then drop a chain whose latest version
+ * is marked, so filtering cannot promote an earlier version into the count.
+ */
+export function impactDigestRows(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const skip = new Set();
+  for (const row of latestInChain(list)) {
+    if (row?.noLookback !== true) continue;
+    for (const id of chainIds(list, row.id)) skip.add(id);
+  }
+  return list.filter((row) => row?.noLookback !== true && !skip.has(row?.id));
+}
+
 function byReviewThenId(a, b) {
   const left = reviewDay(a);
   const right = reviewDay(b);
@@ -69,7 +84,7 @@ function byReviewThenId(a, b) {
 }
 
 function openLookback(row) {
-  return Boolean(reviewDay(row)) && !hasLookback(row);
+  return Boolean(reviewDay(row)) && (!hasLookback(row) || (row?.lookback?.early === true && row?.lookback?.confirmed !== true));
 }
 
 /**
@@ -109,6 +124,7 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
   for (const item of lookbacks || []) {
     if (lines.length) lines.push("");
     lines.push(`Look-back due: ${item.label}`);
+    if (item.card) lines.push(`Card: ${item.card}`);
     lines.push(`Held up: ${item.held}`);
     lines.push(`Didn't: ${item.no}`);
     lines.push(`Mixed: ${item.mixed}`);
@@ -124,10 +140,12 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
 /**
  * One account's note for this week, or null when there is nothing new to say.
  * The counts are grillImpact on this week's grills only.
+ * Records marked no look-back needed stay out of the weekly counts and the look-back list.
  */
 export function digestForAccount(rows, window, urls) {
-  const grills = weekGrills(rows, window.startMs, window.endMs);
-  const due = newlyDueLookbacks(rows, window.startMs, window.endMs);
+  const counted = impactDigestRows(rows);
+  const grills = weekGrills(counted, window.startMs, window.endMs);
+  const due = newlyDueLookbacks(counted, window.startMs, window.endMs);
   if (!grills.length && !due.length) return null;
   const summary = grillImpact(grills);
   const text = impactDigestText({
@@ -137,7 +155,8 @@ export function digestForAccount(rows, window, urls) {
     doubted: summary.doubted,
     flagged: summary.flagged,
     lookbacks: due.map((item) => ({
-      label: shortDecision(item.title || ""),
+      label: briefTitle(item.brief || item.title || "") || shortDecision(item.title || ""),
+      card: urls.card ? urls.card(item.id) : "",
       held: urls.outcome(item.id, "held"),
       no: urls.outcome(item.id, "no"),
       mixed: urls.outcome(item.id, "mixed"),

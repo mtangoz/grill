@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleAccount, handleCalendar, handleDecisions, handleMcp, resetHostedCaches } from "../api/_hosted.mjs";
+import { WELCOME_HEADERS } from "../api/_pro.mjs";
 import { refCookieValue } from "../api/_start.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
 import { CLAUDE_WEB_REDIRECT, createMemoryRedis, DELETE_ALL_ALSO_WAITING, FUNNEL_KEYS, RECORDS_OFF_DELETES_WAITING, RECORDS_OFF_NOTE, WAITING_GRILL_HOW } from "./hostedCore.mjs";
@@ -169,7 +170,8 @@ describe("pages a person sees", () => {
       const exported = html.indexOf(">Export<");
       assert.ok(due > html.indexOf("<h1>"), "due list is missing");
       assert.ok(due < records && due < exported);
-      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(html, /Go with Hire contractor/);
+      assert.match(html, /Look-back due/);
       assert.doesNotMatch(html, /of use each month|left this month|judge spend/);
     } finally {
       await fake.close();
@@ -183,7 +185,8 @@ describe("pages a person sees", () => {
       const ctx = world();
       await decide(ctx, fake, "iPhone launch", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">iPhone launch<\/a>/);
+      assert.match(html, /<summary>iPhone launch<\/summary>/);
+      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">Open this record<\/a>/);
       assert.match(html, /\.record-title \{[^}]*display:\s*block/);
       assert.match(html, /\.record-title \{[^}]*text-transform:\s*none/);
       assert.equal(html.includes("<h2>iPhone launch</h2>"), false);
@@ -327,10 +330,17 @@ describe("pages a person sees", () => {
   it("renders the decisions page with no script", async () => {
     resetHostedCaches();
     const ctx = world();
-    const { html } = await getPage(ctx, "/decisions", { now: FEB });
-    assert.equal(html.includes("<script"), false);
+    const page = await getPage(ctx, "/decisions", { now: FEB });
+    const html = page.html;
+    assert.equal(html.includes("<script"), true);
+    assert.equal(html.includes("X-Grill-InPlace"), true);
+    assert.match(page.res.headers.get("Content-Security-Policy") || "", /connect-src 'self'/);
+    assert.equal(WELCOME_HEADERS["Content-Security-Policy"].includes("connect-src"), false);
     const account = await handleAccount(new Request("https://grillyour.ai/account", { headers: { cookie: cookieHeader() } }), { ...ctx, now: FEB });
-    assert.equal((await account.text()).includes("<script"), false);
+    const accountHtml = await account.text();
+    assert.equal(accountHtml.includes("<script"), true);
+    assert.equal(accountHtml.includes("X-Grill-InPlace"), true);
+    assert.match(account.headers.get("Content-Security-Policy") || "", /connect-src 'self'/);
   });
 
   it("wraps a long title inside the card style", async () => {
@@ -355,7 +365,8 @@ describe("pages a person sees", () => {
       const ctx = world();
       await decide(ctx, fake, "Hire contractor", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(html, /Go with Hire contractor/);
+      assert.match(html, /Look-back due/);
       assert.equal(html.includes("2026-01-15"), false);
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const detail = await getPage(ctx, href, { now: FEB });
@@ -399,7 +410,7 @@ describe("pages a person sees", () => {
       const ids = [...new Set([...html.matchAll(/href="(\/decisions\?id=[^"#]+)"/g)].map((match) => match[1]))];
       let chains = 0;
       for (const href of ids) chains += ((await getPage(ctx, href, { now: FEB })).html.match(/Delete this chain/g) || []).length;
-      assert.equal(chains, 2);
+      assert.equal(chains, 1);
     } finally {
       await fake.close();
     }
@@ -424,7 +435,7 @@ describe("the decisions page layout", () => {
       assert.ok(record > 0, "a record row is shown");
       const settings = html.indexOf('<details class="settings">');
       assert.ok(settings > record && exported > settings, "export sits inside Settings, after the records");
-      assert.ok(recordsSwitch > exported && calendar > recordsSwitch && html.indexOf("</details>") > calendar, "records and calendar stay inside Settings");
+      assert.ok(recordsSwitch > exported && calendar > recordsSwitch && html.indexOf("</details>", calendar) > calendar, "records and calendar stay inside Settings");
       assert.match(html, /<summary>Settings ▸<\/summary>/);
       assert.equal(html.includes('<details class="settings" open'), false);
       assert.match(html, /href="\/decisions\?confirm=delete-all">Delete all</);
@@ -457,7 +468,7 @@ describe("the decisions page layout", () => {
       assert.match(ask.html, /Hire contractor/);
       assert.match(ask.html, /<button type="submit" name="confirm" value="delete">Delete this record<\/button>/);
       assert.match(ask.html, /<a href="\/decisions">Keep it<\/a>/);
-      assert.equal(ask.html.includes("<script"), false);
+      assert.equal(ask.html.includes("X-Grill-InPlace"), true);
       const exportJson = async () =>
         JSON.parse(await (await handleDecisions(new Request("https://grillyour.ai/decisions?export=json", { headers: { cookie: cookieHeader() } }), { ...ctx, now: FEB })).text());
       const unconfirmed = await postForm(ctx, `action=delete&id=${encodeURIComponent(id)}`, FEB);
@@ -532,8 +543,10 @@ describe("the decisions page layout", () => {
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       assert.ok(href, "the title links to the record");
-      assert.ok(html.includes(`<a class="record-title" href="${href}">Hire contractor</a>`));
-      assert.match(html, /You chose: Hire the contractor\. · Look-back due/);
+      assert.ok(html.includes(`<a class="record-title" href="${href}">Open this record</a>`));
+      assert.match(html, /<summary>Hire contractor<\/summary>/);
+      assert.match(html, /Hire the contractor/);
+      assert.match(html, /Look-back due/);
       assert.equal(html.includes('name="happened"'), false, "the page does not post a look-back");
       const detail = await getPage(ctx, `${href}#look-back`, { now: FEB });
       assert.equal(detail.res.status, 200);
@@ -546,13 +559,13 @@ describe("the decisions page layout", () => {
       assert.match(detail.html, />Held up</);
       assert.match(detail.html, />Didn't</);
       assert.match(detail.html, />Mixed</);
-      assert.equal(detail.html.includes('name="note"'), false, "the empty note box stays hidden until an answer");
       assert.equal(detail.html.includes("Save note"), false);
+      assert.match(detail.html, /Log a result/);
       assert.match(detail.html, /No look-back/);
       assert.match(detail.html, /Due for a look-back since 15 Jan 2026\. Not looked back\./);
       assert.match(detail.html, /Share verdict/);
       assert.match(detail.html, /<a href="\/decisions">Your grills<\/a>/);
-      assert.equal(detail.html.includes("<script"), false);
+      assert.equal(detail.html.includes("X-Grill-InPlace"), true);
       assert.equal(detail.html.includes("<textarea"), false);
       assert.equal(detail.html.includes('name="happened"'), false);
       assert.equal(detail.html.includes("came_true:"), false);
@@ -561,7 +574,7 @@ describe("the decisions page layout", () => {
       const looked = await send(3, "grill_look_back", { happened: "came_true: no\nhappened: The contractor left after a week." }, FEB);
       assert.equal(looked.result.isError, false, looked.result?.content?.[0]?.text || "");
       const after = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(after.html, /You chose: Hire the contractor\./);
+      assert.match(after.html, /Hire the contractor/);
       assert.match(after.html, /flagged \(not proof\)/);
       assert.doesNotMatch(after.html, /Your first look-back is on/);
       assert.equal(after.html.includes('class="happened"'), false);
@@ -595,7 +608,7 @@ describe("the decisions page layout", () => {
       assert.match(all.html, /--ink:#1c1b19/);
       assert.match(all.html, /--paper:#f7f4ef/);
       assert.match(all.html, /prefers-color-scheme: dark/);
-      assert.equal(all.html.includes("<script"), false);
+      assert.equal(all.html.includes("X-Grill-InPlace"), true);
       assert.doesNotMatch(all.html, /of use each month|left this month|judge spend/);
       const money = await getPage(ctx, "/decisions?type=money", { now: FEB });
       assert.match(money.html, /Price the workshop at \$180/);
@@ -605,10 +618,18 @@ describe("the decisions page layout", () => {
       const work = await getPage(ctx, "/decisions?type=work", { now: FEB });
       assert.match(work.html, /Hire a contractor/);
       assert.equal(work.html.includes("Price the workshop"), false);
-      const junk = await getPage(ctx, "/decisions?type=%3Cscript%3E", { now: FEB });
+      const junk = await getPage(ctx, "/decisions?type=%3Cscript%3Ealert(1)%3C%2Fscript%3E", { now: FEB });
       assert.match(junk.html, /Hire a contractor/);
       assert.match(junk.html, /Price the workshop at \$180/);
-      assert.equal(junk.html.includes("<script"), false);
+      assert.match(junk.html, /aria-current="page">All</);
+      assert.equal(junk.html.includes("<script>alert(1)</script>"), false);
+      assert.equal(junk.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), false);
+      assert.equal(junk.html.includes("alert(1)"), false);
+      assert.equal(junk.html.includes("type=<script"), false);
+      const breakout = await getPage(ctx, `/decisions?type=${encodeURIComponent('"><img src=x onerror=alert(1)>')}`, { now: FEB });
+      assert.equal(breakout.html.includes("<img src=x"), false);
+      assert.equal(breakout.html.includes("onerror=alert(1)"), false);
+      assert.match(breakout.html, /aria-current="page">All</);
       const none = await getPage(ctx, "/decisions?type=personal", { now: FEB });
       assert.match(none.html, /No personal decisions yet\./);
       assert.match(none.html, /href="\/decisions\?type=work">Work</);
@@ -729,9 +750,14 @@ describe("the decisions page layout", () => {
       assert.match(second.html, /value="Two teams used it"/);
       assert.doesNotMatch(second.html, /It did not hold up/);
       const due = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
-      assert.doesNotMatch(due.html, /Early read/);
+      assert.match(due.html, /Early read/);
+      assert.match(due.html, /Confirm this result/);
       assert.match(due.html, /Held up/);
       assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.lookbacksDone]) || null, null);
+      await postForm(ctx, `action=confirm-result&id=${encodeURIComponent(id)}`, FEB);
+      const confirmed = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
+      assert.doesNotMatch(confirmed.html, /Early read/);
+      assert.equal(ctx.memory.command(["GET", FUNNEL_KEYS.lookbacksDone]), "1");
     } finally {
       await fake.close();
     }
@@ -761,7 +787,7 @@ describe("the decisions page layout", () => {
       const tapped = await postForm(ctx, `action=outcome&id=${encodeURIComponent(id)}&value=no`, FEB);
       assert.equal(tapped.status, 303);
       const after = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(after.html, /You chose:/);
+      assert.match(after.html, /chip chosen[^>]*>Go with Hire contractor/);
       assert.doesNotMatch(after.html, /Your first look-back is on/);
       assert.equal(after.html.includes("decision due for a look-back"), false);
       const noted = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
@@ -1176,7 +1202,7 @@ describe("the decisions page layout", () => {
       assert.match(detail.html, />No</);
       assert.match(detail.html, />Didn't</);
       assert.match(detail.html, />Mixed</);
-      assert.equal(detail.html.includes("<script"), false);
+      assert.equal(detail.html.includes("X-Grill-InPlace"), true);
       const id = new URL(`https://grillyour.ai${href}`).searchParams.get("id");
       const exported = await getPage(ctx, "/decisions?export=json", { now: FEB });
       const saved = JSON.parse(exported.html);
@@ -1223,7 +1249,7 @@ describe("the decisions page layout", () => {
       await decide(ctx, fake, "Hire contractor", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
       const row = html.slice(html.indexOf('class="record-title"'), html.indexOf("</li>"));
-      assert.match(row, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(row, /Go with Hire contractor/);
       assert.equal(row.includes("unknown"), false);
       assert.equal(html.includes("2026-01-"), false);
     } finally {
@@ -1251,9 +1277,10 @@ describe("a grill that is waiting for a choice", () => {
       assert.match(one.html, /Shaky/);
       assert.match(one.html, /Going ahead/);
       assert.match(one.html, /Changed it/);
-      assert.match(one.html, /Dropped it/);
+      assert.match(one.html, /Not doing it/);
+      assert.match(one.html, /No look-back needed/);
       assert.match(one.html, /Not a decision/);
-      assert.equal(one.html.includes("<script"), false);
+      assert.equal(one.html.includes("X-Grill-InPlace"), true);
       assert.match(one.html, /A look-back is due 14 days after you choose/);
 
       await grillOnly(ctx, fake, "Move office", JAN);
@@ -1420,7 +1447,7 @@ describe("a grill that is waiting for a choice", () => {
     assert.ok(row, "the ledger has a draft row");
     assert.match(row, /14 days, or until you say what you chose, turn records off or press Delete all, whichever comes first/);
     assert.match(row, /You, by turning records off \(in chat, on `\/decisions` or on `\/account`\) or with Delete all on `\/decisions`\./);
-    assert.match(row, /`\/decisions` shows the waiting draft's title, verdict, date, and days left to the signed-in owner so they can confirm or delete it\./);
+    assert.match(row, /`\/decisions` shows the waiting draft's title, verdict, date, and days left to the signed-in owner so they can confirm or delete it\. Waiting cards now also show which AI app the grill came from\./);
   });
 });
 

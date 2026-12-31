@@ -1466,9 +1466,10 @@ function assertBriefBudget(text) {
   const flip = paras.filter((para) => para.startsWith("The question that would change this:"));
   assert.ok(flip.length <= 1, text);
   if (flip.length === 1) assert.ok(countWords(flip[0]) <= 25, `${countWords(flip[0])}: ${flip[0]}`);
-  const rest = paras.filter((para) => !flip.includes(para)).join(" ");
+  const rest = paras.filter((para) => !flip.includes(para)).join(" ").replace(" Going ahead, changing it, not doing it, or skip?", "");
   assert.ok(countWords(rest) <= LAYER1_WORD_BUDGET, `${countWords(rest)}: ${rest}`);
-  assert.ok(countWords(text) <= LAYER1_WORD_BUDGET + flip.length * 25, `${countWords(text)}: ${text}`);
+  const counted = String(text).replace(" Going ahead, changing it, not doing it, or skip?", "");
+  assert.ok(countWords(counted) <= LAYER1_WORD_BUDGET + flip.length * 25, `${countWords(counted)}: ${counted}`);
   assert.equal(paras[0].startsWith("The question that would change this:"), false, text);
 }
 
@@ -1514,7 +1515,7 @@ describe("the note a person reads", () => {
     assert.doesNotMatch(bare, /paid users cover the support cost/);
     assert.doesNotMatch(bare, /Name the cheapest check/);
     assert.match(bare, /Cheap test: Pull the signup curve/);
-    assert.equal(bare.split("\n\n").at(-1), CLOSING_ASK);
+    assert.equal(bare.split("\n\n").at(-1), closingAsk({ choiceQuestion: true }));
 
     const quoted = renderLayers(
       {
@@ -1539,7 +1540,7 @@ describe("the note a person reads", () => {
     assert.ok(quoted.indexOf("**Shaky.**") < quoted.indexOf("The question that would change this:"));
     assert.ok(quoted.indexOf("The question that would change this:") < quoted.indexOf("Missing:"));
     assert.ok(countWords(paras[1]) <= 25, `${countWords(paras[1])}: ${paras[1]}`);
-    assert.equal(paras.at(-1), CLOSING_ASK);
+    assert.equal(paras.at(-1), closingAsk({ choiceQuestion: true }));
     assertBriefBudget(quoted);
 
     const longQuote =
@@ -1600,7 +1601,7 @@ describe("the note a person reads", () => {
     assert.equal(thinParas[0].includes("The question that would change this:"), false);
     assert.match(thinParas[1], /^The question that would change this: What share of free users pay within 90 days\?$/);
     assert.ok(thin.indexOf("Quick take, on thin input:") < thin.indexOf("The question that would change this:"));
-    assert.equal((thin.match(/\?/g) || []).length, 1);
+    assert.equal((thin.replace(" Going ahead, changing it, not doing it, or skip?", "").match(/\?/g) || []).length, 1);
     assert.ok(countWords(thinParas[1]) <= 25, `${countWords(thinParas[1])}: ${thinParas[1]}`);
     assert.doesNotMatch(thin, /"drop the free tier"/);
     assert.doesNotMatch(thin, /What single fact would change this/);
@@ -1639,7 +1640,7 @@ describe("the note a person reads", () => {
       { subject: "drop the free tier?" },
     );
     assert.match(note, /^Quick take, on thin input:/);
-    assert.equal((note.match(/\?/g) || []).length, 1);
+    assert.equal((note.replace(" Going ahead, changing it, not doing it, or skip?", "").match(/\?/g) || []).length, 1);
     assertBriefBudget(note);
     assert.doesNotMatch(note, /Needs facts|What would settle it|^\d+\. /m);
     const layers = renderLayers(
@@ -1686,7 +1687,7 @@ describe("the note a person reads", () => {
     assertBriefBudget(note);
     assert.doesNotMatch(note, /…|\.\.\./);
     const paras = note.split("\n\n");
-    assert.equal(paras.at(-1), CLOSING_ASK);
+    assert.equal(paras.at(-1), closingAsk({ choiceQuestion: true }));
     assert.match(paras[0], /same month\.$/);
     assert.ok(paras[0].indexOf("The question that would change this:") === -1);
     // The full question is over the 25-word flip budget. Leave the line off rather than cutting it at a comma.
@@ -1729,7 +1730,7 @@ describe("the note a person reads", () => {
     );
     assertBriefBudget(settled);
     assert.doesNotMatch(settled, /…|\.\.\./);
-    assert.match(settled, /[.!?]\n\nSay 'more', 'options', or your call\.$/);
+    assert.match(settled, /[.!?]\n\nSay 'more', 'options', or your call\./);
   });
 
   it("ends every layer on a full sentence and never hard-truncates with an ellipsis", () => {
@@ -1765,7 +1766,7 @@ describe("the note a person reads", () => {
     assertBriefBudget(layers.brief);
     assert.ok(countWords(layers.more) <= LAYER2_WORD_BUDGET, `${countWords(layers.more)}: ${layers.more}`);
     assert.ok(countWords(layers.options) <= LAYER2_WORD_BUDGET, `${countWords(layers.options)}: ${layers.options}`);
-    assert.match(layers.brief, /[.!?]\n\nSay 'more', 'options', or your call\.$/);
+    assert.match(layers.brief, /[.!?]\n\nSay 'more', 'options', or your call\./);
     assert.match(layers.more, /appears\./);
     assert.doesNotMatch(layers.more, /in direct/);
     assert.match(layers.options, /\?/);

@@ -255,7 +255,7 @@ describe("waiting drafts on /decisions", () => {
       await postForm(ctx, `action=waiting&id=${encodeURIComponent(dropId)}&value=dropped`, JAN);
       rows = await exportedRows(ctx, JAN);
       const dropped = rows.find((row) => row.block.includes("Cut prices"));
-      assert.match(dropped.block, /decided: Dropped it/);
+      assert.match(dropped.block, /decided: Not doing it/);
       assert.equal(dropped.capture_source, "page");
 
       await grillOnly(ctx, fake, "Try a new logo", JAN);
@@ -376,7 +376,7 @@ describe("stakes and ranked look-backs on /decisions", () => {
     }
   });
 
-  it("leads with high-stakes due look-backs, snoozes, and can close the rest", async () => {
+  it("leads with high-stakes due look-backs, and snoozes one off this week", async () => {
     const fake = await startFakeOpenRouter();
     try {
       resetHostedCaches();
@@ -393,16 +393,16 @@ describe("stakes and ranked look-backs on /decisions", () => {
 
       const due = await getPage(ctx, "/decisions", { now: FEB });
       assert.match(due.html, /due for a look-back/);
-      assert.match(due.html, /Other due look-backs/);
-      assert.match(due.html, /Close the rest as not worth a look-back/);
-      assert.match(due.html, /Not yet, ask me later/);
-      assert.match(due.html, /Held up/);
-      const lead = due.html.slice(due.html.indexOf('id="due"'), due.html.indexOf("Other due look-backs"));
+      assert.equal(due.html.includes("Close the rest as not worth a look-back"), false);
+      assert.match(due.html, /Too early/);
+      assert.match(due.html, /How did it go\?/);
+      const weekStart = due.html.indexOf('id="this-week"');
+      const weekEnd = due.html.indexOf('id="impact"', weekStart);
+      const lead = due.html.slice(weekStart, weekEnd === -1 ? undefined : weekEnd);
       assert.match(lead, /Hire a contractor|Launch the beta|Price the plan|Cut the budget/);
       assert.equal((lead.match(/class="record-title"/g) || []).length, 3);
-      const overflow = due.html.slice(due.html.indexOf("Other due look-backs"));
-      assert.match(overflow, /Move office/);
-      assert.match(overflow, /Rename a folder/);
+      assert.match(due.html, /Move office/);
+      assert.match(due.html, /Rename a folder/);
 
       const hire = saved.find((row) => row.block.includes("Hire a contractor"));
       await postForm(ctx, `action=snooze&id=${encodeURIComponent(hire.id)}`, FEB);
@@ -410,30 +410,10 @@ describe("stakes and ranked look-backs on /decisions", () => {
       const snoozed = afterSnooze.find((row) => row.id === hire.id);
       assert.equal(snoozed.block.includes("review: 2026-02-15"), true, snoozed.block);
       const snoozedPage = await getPage(ctx, "/decisions", { now: FEB });
-      const dueAfter = snoozedPage.html.slice(snoozedPage.html.indexOf('id="due"'), snoozedPage.html.indexOf('id="open"') === -1 ? undefined : snoozedPage.html.indexOf('id="open"'));
+      const dueAfterStart = snoozedPage.html.indexOf('id="this-week"');
+      const dueAfterEnd = snoozedPage.html.indexOf('id="impact"', dueAfterStart);
+      const dueAfter = snoozedPage.html.slice(dueAfterStart, dueAfterEnd === -1 ? undefined : dueAfterEnd);
       assert.equal(dueAfter.includes("Hire a contractor"), false);
-
-      const beforeClose = await exportedRows(ctx, FEB);
-      const closePage = await getPage(ctx, "/decisions", { now: FEB });
-      const overflowIds = [...closePage.html.matchAll(/name="action" value="close-rest">([\s\S]*?)<button/g)][0]?.[1] || "";
-      const closeIds = [...overflowIds.matchAll(/name="id" value="([^"]+)"/g)].map((match) => match[1]);
-      assert.ok(closeIds.length >= 1, closePage.html);
-      await postForm(ctx, `action=close-rest&${closeIds.map((id) => `id=${encodeURIComponent(id)}`).join("&")}`, FEB);
-      const afterClose = await exportedRows(ctx, FEB);
-      assert.equal(afterClose.length, beforeClose.length, "close-rest keeps the records saved");
-      const closedLow = afterClose.find((row) => row.id === low.id);
-      const closedOffice = afterClose.find((row) => row.block.includes("Move office"));
-      const keptHire = afterClose.find((row) => row.id === hire.id);
-      assert.match(closedLow.block, /review: \n/);
-      assert.match(closedOffice.block, /review: \n/);
-      assert.equal(keptHire.block.includes("review: 2026-02-15"), true, keptHire.block);
-      const stillDue = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(stillDue.html, /Rename a folder/);
-      assert.match(stillDue.html, /id="due"/);
-      const dueSection = stillDue.html.slice(stillDue.html.indexOf('id="due"'), stillDue.html.indexOf('id="open"') === -1 ? stillDue.html.length : stillDue.html.indexOf('id="open"'));
-      assert.equal(dueSection.includes("Rename a folder"), false);
-      assert.equal(dueSection.includes("Move office"), false);
-      assert.match(dueSection, /Launch the beta|Price the plan|Cut the budget/);
     } finally {
       await fake.close();
     }

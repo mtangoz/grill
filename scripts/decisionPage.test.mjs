@@ -521,8 +521,8 @@ describe("the Your grills list row", () => {
     const title = "Switch onboarding to a single-question flow before the verdict is shown to new users on mobile, and keep the old flow for desktop for two weeks";
     const html = renderDecisionsForTest({ records: "keep" }, [{ id: "a1", title, block: `version: 1\ndate: 2026-10-01\ntitle: ${title}\nverdict: solid\nreview: 2026-12-01` }], { now: Date.parse("2026-11-08T12:00:00Z") });
     assert.equal(html.includes(`>${title}</a>`), false, "the list shortens a long title");
-    assert.match(html, /class="record-title"[^>]*>Switch onboarding to a single-question flow/);
-    assert.ok(html.includes("…</a>"));
+    assert.match(html, /<summary>Switch onboarding to a single-question/);
+    assert.ok(html.includes(title), "the full decision stays under the brief title");
   });
 
   it("keeps the learning line inside the impact block, under the short count", async () => {
@@ -540,11 +540,12 @@ describe("the Your grills list row", () => {
     const impact = html.slice(impactStart, impactEnd);
     assert.match(impact, /3 decisions\. Your first look-back is on 1 Dec: we(?:'|&#39;)ll ask how it turned out\./);
     assert.doesNotMatch(impact, /unknown \(impact not confirmed\)|flagged \(not proof\)|0% looked back/);
-    assert.match(html, /You chose: Not logged · Look back 1 Dec 2026/);
+    assert.match(html, /Look back 1 Dec 2026/);
     assert.ok(html.includes("Keep the full decision title on the list"));
     assert.equal(html.includes(">Held up<"), false, "outcome taps stay on the record, not the list");
     assert.match(html, /<summary>Settings ▸<\/summary>/);
-    const settings = html.slice(html.indexOf('<details class="settings">'), html.indexOf("</details>"));
+    const settingsAt = html.indexOf('<details class="settings">');
+    const settings = html.slice(settingsAt, html.indexOf("</details>", settingsAt));
     assert.match(settings, />Export</);
     assert.match(settings, />JSON</);
     assert.match(settings, />Delete all</);
@@ -558,7 +559,7 @@ describe("the Your grills list row", () => {
     const undated = renderDecisionsForTest({ records: "keep" }, [{ id: "u", title: "Untitled call", verdict: "solid", block: "version: 1\ndate: 2026-10-01\ntitle: Untitled call\nverdict: solid" }], { now });
     assert.match(undated, /1 decision\./);
     assert.doesNotMatch(undated, /Your first look-back is on/);
-    assert.match(undated, /You chose: Not logged/);
+    assert.match(undated, /Options not recorded/);
     assert.doesNotMatch(undated, /Look back \d/);
     const looked = rows.map((row, index) =>
       index === 0 ? { ...row, review: "2026-10-01", lookback: { happened: "came_true: no\nhappened: It missed.", at: "2026-10-02T00:00:00.000Z" } } : row,
@@ -584,7 +585,7 @@ describe("a look-back answered in chat, when more than one saved decision is in 
   it("names a decision by its title as the list shows it, and the day it fell due", () => {
     assert.equal(lookbackLabel(row("a", "Hire contractor")), "Hire contractor (due 15 Jan)");
     assert.equal(lookbackLabel(row("a", "Hire contractor", { review: "" })), "Hire contractor");
-    assert.equal(lookbackLabel(row("a", LONG)), `${shortDecision(LONG)} (due 15 Jan)`);
+    assert.equal(lookbackLabel(row("a", LONG)), "Move the whole support team to the new (due 15 Jan)");
     assert.ok(shortDecision(LONG).endsWith("…"));
   });
 

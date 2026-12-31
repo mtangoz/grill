@@ -65,6 +65,8 @@ import { keyFilePath, maskKey, resolveApiKey, saveApiKey } from "../scripts/apiK
 import {
   CLOSING_ASK,
   CLOSING_ASK_DEEPEN,
+  closingAskFromBrief,
+  findRevisionTarget,
   DEEPEN_OFF,
   DEEPEN_ONLY_BIG,
   OWN_PLAN_RULE,
@@ -386,7 +388,7 @@ export function buildGrillTools({ checkOn, authorGuessed = false }) {
     `After that, do not repeat the disclosure. Every result ends with a two-line run note: the models that ran with how long it took, then one privacy sentence. It comes after the closing line. Show it as written. Never drop the run note. Never put it before the verdict. ${INDEPENDENCE_RELAY} Do not mention a score, a balance, or a quote check.`,
     "Relay layer 1 as written. It is at most 50 words, plus one line of at most 25 words after the verdict: The question that would change this. Never put that line before the verdict. Do not add a required question. It already ends with: " +
       CLOSING_ASK +
-      " On a decision they marked as big, and only while the deepen test is on, that line may also name deepen. Relay whichever line came back. Do not add deepen yourself. Do not add a fact list, a confidence question, a record, or a disclaimer.",
+      " On a first grill that line may also ask, as an option: Going ahead, changing it, not doing it, or skip? Never recommend an answer. Skip means write no record. Do not ask it again on a revision. On a decision they marked as big, and only while the deepen test is on, that line may also name deepen. Relay whichever line came back. Do not add deepen yourself. Do not add a fact list, a confidence question, a record, or a disclaimer.",
     "When the user says more, why, or what else, call grill_result with detail more. When they say options, help me decide, or they are stuck, call grill_result with detail options. When they say full report, call grill_result with detail full. Do not write a layer yourself.",
     "Call grill_result with detail deepen only when the person asks to deepen or go bigger. Do not call it on a quick or bulk grill, and do not ask them to. Pass big: true only when they already marked the decision as big. Never ask whether it is big.",
     "Any stated choice counts, such as do it, yes, keep it, or delay. Confidence is optional. If they did not say a percent, leave it empty and do not ask.",
@@ -569,7 +571,15 @@ function startJob({ subject, question, author, authorGuessed = false, skipCheck,
   child.stderr.on("data", (d) => {
     stderr += d;
   });
-  const job = { id, startedAt: Date.now(), done: false, outcome: null, child, subject, question, author, authorGuessed: authorGuessed === true, big: big === true };
+  const previous = [...jobs.values()].map((item) => ({
+    id: item.id,
+    title: item.subject || "",
+    subject: item.subject || "",
+    createdAt: new Date(item.startedAt).toISOString(),
+    at: item.startedAt,
+  }));
+  const revision = findRevisionTarget(previous, { subject, now: Date.now() });
+  const job = { id, startedAt: Date.now(), done: false, outcome: null, child, subject, question, author, authorGuessed: authorGuessed === true, big: big === true, choiceQuestion: !revision };
   job.promise = new Promise((resolve) => {
     const finish = (code, error) => {
       if (job.done) return;
@@ -641,13 +651,18 @@ function latestJob() {
 function rememberLayers(job) {
   if (job.layers) return job.layers;
   const parsed = job.outcome?.parsed || {};
-  job.layers = renderLayers(parsed, { subject: job.subject || "", big: job.big === true, deepenTest: deepenTestEnabled() });
+  job.layers = renderLayers(parsed, {
+    subject: job.subject || "",
+    big: job.big === true,
+    deepenTest: deepenTestEnabled(),
+    choiceQuestion: job.choiceQuestion !== false,
+  });
   return job.layers;
 }
 
 function finishBrief(brief, job) {
   const body = String(brief || "").trim();
-  const ask = body.endsWith(CLOSING_ASK_DEEPEN) ? CLOSING_ASK_DEEPEN : CLOSING_ASK;
+  const ask = closingAskFromBrief(body);
   const note = body.endsWith(ask) ? body.slice(0, -ask.length).trim() : body;
   const lined = withNews(note, { now: nowMs() }).trim();
   const ms = (job?.finishedAt ?? Number.NaN) - (job?.startedAt ?? Number.NaN);

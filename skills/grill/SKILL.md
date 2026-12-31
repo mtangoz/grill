@@ -104,6 +104,8 @@ Layer 1 already ends with this line. If it does not, add it once. Do not add a c
 
 Say 'more', 'options', or your call.
 
+When that line also asks Going ahead, changing it, not doing it, or skip?, show it once. It is optional. Never recommend an answer. Skip writes no record. Do not ask it again on a revision.
+
 The tool result ends with a two-line run note: the models that ran and how long it took, then one privacy sentence. Show that note after the closing line, word for word. Never drop the run note. Never put it before the verdict.
 
 When they say more, why, or what else, show the next challenge, its cheap test, and the one or two facts that would flip the call. About 60 to 80 words. On the tool, call `grill_result` with `detail` `more` and relay that. Do not write it yourself. When they say options, help me decide, or they are stuck, call `grill_result` with `detail` `options`, or on the paste route show the judge's options lines. About 60 to 80 words. A full report only when they say full report (`detail` `full`). On the paste route, use only the judge's lines for each layer.

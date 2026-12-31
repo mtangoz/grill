@@ -200,6 +200,23 @@ export function decisionTitle(subject) {
   return lines.length ? clipTitle(lines[0], 2000) : "this decision";
 }
 
+/**
+ * A card title of about 3 to 8 words. Plain words, no trailing period.
+ * Built from text Grill already stores. No model call.
+ */
+export function briefTitle(text) {
+  const clean = oneLine(text)
+    .replace(/^#{1,6}\s*/, "")
+    .replace(/\*\*/g, "")
+    .replace(/[.]+$/g, "");
+  if (!clean) return "Untitled";
+  const clause = clean.split(/\s*[,:;]\s+|\s+[–—-]\s+/)[0] || clean;
+  const words = clause.split(/\s+/).filter(Boolean);
+  const picked = (words.length >= 3 ? words : clean.split(/\s+/).filter(Boolean)).slice(0, 8);
+  const title = picked.join(" ").replace(/[.]+$/g, "").trim();
+  return title || "Untitled";
+}
+
 /** The list line. The first sentence, cut on a word only past about 90 characters. */
 export function shortDecision(text, max = 90) {
   const clean = oneLine(text);

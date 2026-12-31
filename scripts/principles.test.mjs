@@ -40,7 +40,7 @@ const COMMITMENTS = [
   { id: "ux-one-job", file: "docs/UX.md", anchor: "Each page has one job." },
   { id: "ux-order", file: "docs/UX.md", anchor: "Settings do not sit above the thing the page is for." },
   { id: "ux-confirm", file: "docs/UX.md", anchor: "Danger sits behind a confirm page." },
-  { id: "ux-no-script", file: "docs/UX.md", anchor: "The pages run no JavaScript." },
+  { id: "ux-no-script", file: "docs/UX.md", anchor: "work with no JavaScript" },
   { id: "ux-title", file: "docs/UX.md", anchor: "iPhone launch" },
   { id: "ux-redirect", file: "docs/UX.md", anchor: "answers 303" },
 ];

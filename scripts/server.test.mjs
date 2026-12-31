@@ -261,7 +261,7 @@ describe("a grill end to end (fixture, no network)", () => {
       // The run note names the model that answered and the time, then the privacy line.
       // It follows the closing line. The model appears there and nowhere else in the note.
       assert.match(report, /^\*\*Shaky\.\*\*/);
-      assert.match(report, /Say 'more', 'options', or your call\.\n\nModels: openai\/gpt-5\.6-sol \(judge\) · (took \d+(m \d{2})?s|time not recorded)\nPrivate: sent only to zero-data-retention endpoints/);
+      assert.match(report, /Say 'more', 'options', or your call\..*\n\nModels: openai\/gpt-5\.6-sol \(judge\) · (took \d+(m \d{2})?s|time not recorded)\nPrivate: sent only to zero-data-retention endpoints/);
       const body = report.replace(/\n\nModels: [^\n]* · (took \d+(m \d{2})?s|time not recorded)\nPrivate: sent only to zero-data-retention endpoints[^\n]*\s*$/, "");
       assert.doesNotMatch(body, /grill-record|## Steelman|## Quality check|gpt-/);
       assert.ok(report.indexOf("**Shaky.**") < report.indexOf("Say 'more'"));

@@ -2331,9 +2331,11 @@ describe("hosted Grill", { concurrency: false }, () => {
       const session = signJwt({ iss: "https://clerk.example.test", sub: "user_invitee", exp: Math.floor(Date.now() / 1000) + 3600 });
       const page = await handleDecisions(new Request("https://grillyour.ai/decisions", { headers: { cookie: `__session=${session}` } }), ctx);
       const html = await page.text();
-      assert.match(html, /Hire contractor/);
       assert.match(html, /Hire in house/);
-      const chainHref = html.match(/href="(\/decisions\?id=[^"]+)"[^>]*>Hire in house/)?.[1];
+      assert.match(html, /1 earlier version/);
+      assert.doesNotMatch(html, /<summary>Hire contractor<\/summary>/);
+      const chainAt = html.indexOf("<summary>Hire in house</summary>");
+      const chainHref = html.slice(chainAt, chainAt + 400).match(/href="(\/decisions\?id=[^"]+)"/)?.[1];
       const chainPage = await handleDecisions(new Request(`https://grillyour.ai${chainHref}`, { headers: { cookie: `__session=${session}` } }), ctx);
       assert.match(await chainPage.text(), /Replaces 10 Jan Hire contractor/);
       assert.doesNotMatch(html, /flip-flop|consistency score/i);
@@ -2366,18 +2368,12 @@ describe("hosted Grill", { concurrency: false }, () => {
         { token },
       );
       assert.equal(empty.json.result.isError, true);
-      // Both calls are due by 1 March: the first one, and the one that replaced it. An answer
-      // with no title could be about either, so it is saved on neither.
+      // The chain counts once, so the due look-back is the latest call.
       const readJson = async () =>
         JSON.parse(await (await handleDecisions(new Request("https://grillyour.ai/decisions?export=json", { headers: { cookie: `__session=${session}` } }), ctx)).text());
       const lookAt = (id, happened) =>
         postMcp(ctx, { jsonrpc: "2.0", id, method: "tools/call", params: { name: "grill_look_back", arguments: { happened } } }, { token, deps: { now: Date.parse("2026-03-01T15:00:00Z") } });
-      const unnamed = await lookAt(5, "came_true: yes\nhappened: The in-house hire started.");
-      assert.match(textOf(unnamed.json), /^Nothing was saved\./);
-      assert.match(textOf(unnamed.json), /Hire contractor \(due 24 Jan\)/);
-      assert.match(textOf(unnamed.json), /Hire in house \(due 15 Feb\)/);
-      assert.equal((await readJson()).some((row) => row.lookback), false);
-      const look = await lookAt(6, "title: Hire in house\ncame_true: yes\nhappened: The in-house hire started.");
+      const look = await lookAt(6, "came_true: yes\nhappened: The in-house hire started.");
       assert.match(textOf(look.json), /Look back/);
       const after = await readJson();
       assert.deepEqual(
@@ -3618,13 +3614,15 @@ describe("look-back reminders", { concurrency: false }, () => {
       let html = await page(ctx, handleDecisions, "/decisions", { now: FEB });
       assert.match(html, /1 decision due for a look-back/);
       assert.match(html, /Hire contractor/);
-      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(html, /Go with Hire contractor/);
       assert.equal(html.includes("2026-01-15"), false);
       const dueHref = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const dueDetail = await page(ctx, handleDecisions, dueHref, { now: FEB });
       assert.match(dueDetail, /Did this hold up\?/);
       assert.match(dueDetail, /15 Jan 2026/);
-      const due = html.slice(html.indexOf('id="due"'), html.indexOf('id="open"'));
+      const weekStart = html.indexOf('id="this-week"');
+      const weekEnd = html.indexOf('id="impact"', weekStart);
+      const due = html.slice(weekStart, weekEnd === -1 ? undefined : weekEnd);
       assert.match(due, /Hire contractor/);
       assert.doesNotMatch(due, /Move office/);
       assert.match(html, /Get a calendar link/);
@@ -3722,8 +3720,8 @@ describe("look-back reminders", { concurrency: false }, () => {
         chains += (detail.match(/Delete this chain/g) || []).length;
         deletes += (detail.match(/Delete this record/g) || []).length;
       }
-      assert.equal(chains, 2);
-      assert.equal(deletes, 3);
+      assert.equal(chains, 1);
+      assert.equal(deletes, 2);
     } finally {
       await fake.close();
     }
@@ -3766,7 +3764,8 @@ describe("look-back reminders", { concurrency: false }, () => {
       const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
       await decide(ctx, fake, token, "iPhone launch", JAN);
       const html = await page(ctx, handleDecisions, "/decisions", { now: FEB });
-      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">iPhone launch<\/a>/);
+      assert.match(html, /<summary>iPhone launch<\/summary>/);
+      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">Open this record<\/a>/);
       assert.equal(html.includes("<h2>iPhone launch</h2>"), false);
       assert.match(html, /\.record-title \{[^}]*text-transform:\s*none/);
       assert.match(html, /\.record-title \{[^}]*color:\s*var\(--ink\)/);
@@ -4049,7 +4048,7 @@ describe("hosted judge budget and provenance", { concurrency: false }, () => {
       const first = await postMcp(ctx, grillArgs("Decision: move the launch to March."), { token, deps });
       const firstText = textOf(first.json).replace(/^This goes to an outside judge[^\n]*\n\n/, "");
       assert.match(firstText, /^\*\*Shaky\.\*\*/);
-      assert.match(firstText, /Say 'more', 'options', or your call\.\n\nModels: openai\/gpt-5\.6-sol \(judge\) · took \d+(m \d{2})?s\nPrivate: /);
+      assert.match(firstText, /Say 'more', 'options', or your call\..*\n\nModels: openai\/gpt-5\.6-sol \(judge\) · took \d+(m \d{2})?s\nPrivate: /);
       assert.doesNotMatch(firstText.replace(/\n\nModels: [^\n]* · (took \d+(m \d{2})?s|time not recorded)\nPrivate: sent only to zero-data-retention endpoints[^\n]*/, ""), /gpt-5\.6/);
       const jobId = textOf(first.json).match(/follow: (\S+)/)[1];
       const line = await postMcp(ctx, resultArgs({ job_id: jobId, detail: "provenance" }), { token, deps: { waitMs: 50 } });
@@ -4580,7 +4579,7 @@ describe("chat look-back when more than one decision is due", { concurrency: fal
 
       const reply = await look(ctx, token, { happened: "title: Hire contractor\ncame_true: no\nhappened: The contractor left after a week." });
       let rows = await exported(ctx);
-      assert.deepEqual(rowFor(rows, "Hire contractor").lookback, { at: "2026-02-01T15:00:00.000Z", happened: "came_true: no happened: The contractor left after a week." });
+      assert.deepEqual(rowFor(rows, "Hire contractor").lookback, { at: "2026-02-01T15:00:00.000Z", happened: "came_true: no happened: The contractor left after a week.", confirmed: true });
       assert.equal(rowFor(rows, "Move office").lookback, null);
       assert.equal(rowFor(rows, "Cut prices").lookback, null);
       assert.equal(done(ctx), "1", "one decision was looked back on, so one is counted");
@@ -4768,7 +4767,7 @@ describe("chat look-back when more than one decision is due", { concurrency: fal
       assert.match(asked, /^Weekly stock order \(due 15 Jan\): .*\nWeekly stock order \(due 22 Jan\): /);
       // The title alone fits both, so nothing is saved on either.
       const vague = await look(ctx, token, { records: "Weekly stock order", happened: "came_true: yes" });
-      assert.match(vague, /^Nothing was saved\./);
+      assert.match(vague, /^Nothing was changed\. Which record did you mean\?/);
       assert.equal((await exported(ctx)).some((row) => row.lookback), false);
       const exact = await look(ctx, token, { records: "Weekly stock order (due 22 Jan)", happened: "came_true: yes\nhappened: It sold out by Friday." });
       assert.match(exact, /Saved with your decision record\.$/);
