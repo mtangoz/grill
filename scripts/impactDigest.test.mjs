@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleAccount, handleDecisions, handleMcp, resetHostedCaches, runImpactDigest } from "../api/_hosted.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
-import { CLAUDE_WEB_REDIRECT, createMemoryRedis, dueForLookBack, grillImpact } from "./hostedCore.mjs";
+import { CLAUDE_WEB_REDIRECT, createMemoryRedis, dueForLookBack, grillImpact, lookbackStatus } from "./hostedCore.mjs";
 import { testSigningKey } from "./testSigningKey.mjs";
 import {
   IMPACT_EMAIL_SUBJECT,
@@ -152,6 +152,31 @@ describe("weekly impact email copy", () => {
     assert.equal(digestForAccount([row({ id: "quiet", createdAt: "2026-10-01T00:00:00.000Z", review: "2026-10-20", title: "Rename a folder", stakes: "normal" })], WINDOW, { outcome: () => "", decisions: "", unsubscribe: "", settings: "" }), null);
     const overdueHigh = digestForAccount([row({ id: "quiet-high", createdAt: "2026-10-01T00:00:00.000Z", review: "2026-10-20", title: "Hire the contractor", stakes: "high" })], WINDOW, { outcome: () => "", decisions: "https://grillyour.ai/decisions", unsubscribe: "https://u", settings: "https://s" });
     assert.match(overdueHigh.text, /Look-back due: Hire the contractor/);
+  });
+
+  it("includes normal and low look-backs due on the Friday send, once", () => {
+    const firstFriday = impactDigestWeek(Date.parse("2027-01-01T18:01:00Z"));
+    const nextFriday = impactDigestWeek(Date.parse("2027-01-08T19:00:00Z"));
+    const sendAt = Date.parse("2027-01-01T18:01:00Z");
+    const rows = [
+      row({ id: "high-fri", createdAt: "2026-12-18T12:00:00.000Z", review: "2027-01-01", title: "Hire the contractor", stakes: "high" }),
+      row({ id: "normal-fri", createdAt: "2026-12-18T12:00:00.000Z", review: "2027-01-01", title: "Rename a folder", stakes: "normal" }),
+      row({ id: "low-fri", createdAt: "2026-12-18T12:00:00.000Z", review: "2027-01-01", title: "Tidy notes", stakes: "low" }),
+    ];
+    assert.equal(lookbackStatus(rows[0], sendAt).state, "due");
+    assert.equal(lookbackStatus(rows[1], sendAt).state, "due");
+    assert.equal(lookbackStatus(rows[2], sendAt).state, "due");
+    assert.deepEqual(newlyDueLookbacks(rows, firstFriday.startMs, firstFriday.endMs).map((item) => item.id), ["high-fri", "low-fri", "normal-fri"]);
+    const firstDigest = digestForAccount(rows, firstFriday, DIGEST_URLS);
+    assert.match(firstDigest.text, /Look-back due: Hire the contractor/);
+    assert.match(firstDigest.text, /Look-back due: Rename a folder/);
+    assert.match(firstDigest.text, /Look-back due: Tidy notes/);
+    assert.deepEqual(newlyDueLookbacks(rows, nextFriday.startMs, nextFriday.endMs).map((item) => item.id), ["high-fri"]);
+    const nextDigest = digestForAccount(rows, nextFriday, DIGEST_URLS);
+    assert.match(nextDigest.text, /Look-back due: Hire the contractor/);
+    assert.doesNotMatch(nextDigest.text, /Rename a folder|Tidy notes/);
+    const dueThisFriday = [row({ id: "normal-next", createdAt: "2026-12-25T12:00:00.000Z", review: "2027-01-08", title: "Move office", stakes: "normal" })];
+    assert.deepEqual(newlyDueLookbacks(dueThisFriday, nextFriday.startMs, nextFriday.endMs).map((item) => item.id), ["normal-next"]);
   });
 
   it("caps the digest at 3 look-backs, high-stakes first, then newly due by review and id", () => {
@@ -956,6 +981,48 @@ describe("weekly impact email batch", () => {
       const blocked = await runImpactDigest({ ...ctx, now: FRIDAY });
       assert.equal(blocked.sent, 0);
       assert.equal(ctx.emails.length, 1);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("counts a signed-in Card link open and still opens the same card", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const ctx = world();
+      const made = Date.parse("2027-01-02T12:00:00Z");
+      await decide(ctx, fake, "Price the seats", made);
+      const page = await handleDecisions(new Request("https://grillyour.ai/decisions", { headers: { cookie: cookie() } }), { ...ctx, now: made });
+      const html = await page.text();
+      const id = html.match(/\/decisions\?id=([A-Za-z0-9_-]+)/)[1];
+      await handleDecisions(
+        new Request("https://grillyour.ai/decisions", {
+          method: "POST",
+          headers: { cookie: cookie(), "content-type": "application/x-www-form-urlencoded" },
+          body: `action=review&id=${id}&value=set&review=2027-01-04`,
+        }),
+        { ...ctx, now: made },
+      );
+      const sent = await runImpactDigest({ ...ctx, now: FRIDAY });
+      assert.equal(sent.sent, 1);
+      const card = ctx.emails[0].text.match(/Card: (https:\/\/\S+)/)[1];
+      assert.equal(card, `https://grillyour.ai/decisions?from=email#${id}`);
+      assert.equal(await ctx.memory.command(["GET", "grill:exp:weekly-email:2027-01-08:clicks"]), null);
+      const opened = new URL(card);
+      opened.hash = "";
+      const anon = await handleDecisions(new Request(opened), { ...ctx, now: FRIDAY });
+      assert.equal(anon.status, 302);
+      assert.equal(await ctx.memory.command(["GET", "grill:exp:weekly-email:2027-01-08:clicks"]), null);
+      const seen = await handleDecisions(new Request(opened, { headers: { cookie: cookie() } }), { ...ctx, now: FRIDAY });
+      const body = await seen.text();
+      assert.equal(seen.status, 200);
+      assert.match(body, new RegExp(`id="${id}"`));
+      assert.match(body, /Price the seats/);
+      assert.equal(await ctx.memory.command(["GET", "grill:exp:weekly-email:2027-01-08:clicks"]), "1");
+      const again = await handleDecisions(new Request(opened, { headers: { cookie: cookie() } }), { ...ctx, now: FRIDAY });
+      assert.equal(again.status, 200);
+      assert.equal(await ctx.memory.command(["GET", "grill:exp:weekly-email:2027-01-08:clicks"]), "2");
     } finally {
       await fake.close();
     }

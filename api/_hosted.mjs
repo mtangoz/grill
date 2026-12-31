@@ -7160,7 +7160,7 @@ export async function runImpactDigest(deps) {
     const unsubscribe = `${origin}/account?unsubscribe=${encodeURIComponent(token)}`;
     const packed = digestForAccount(rows, week, {
       outcome: (recordId, value) => outcomeConfirmUrl(origin, recordId, value),
-      card: (recordId) => `${origin}/decisions#${encodeURIComponent(recordId)}`,
+      card: (recordId) => `${origin}/decisions?from=email#${encodeURIComponent(recordId)}`,
       decisions: `${origin}/decisions?from=email`,
       unsubscribe,
       settings: `${origin}/account`,

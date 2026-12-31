@@ -122,7 +122,9 @@ function openLookback(row) {
  * Only the latest saved version of each revision chain is considered, matching Your grills.
  * Folding happens before the three-item cap so a replaced version cannot take a slot.
  * High-stakes rows due on or before the send day come first, including older overdue ones.
- * Newly due normal or low rows from this week follow. Each group is sorted by review day, then id.
+ * Newly due normal or low rows follow: due after the previous Friday and on or before this Friday,
+ * so a look-back due on the send day is included that Friday and not again the next week.
+ * Each group is sorted by review day, then id.
  */
 export function newlyDueLookbacks(rows, startMs, endMs) {
   const startDay = isoDay(startMs);
@@ -132,7 +134,7 @@ export function newlyDueLookbacks(rows, startMs, endMs) {
   const newlyDue = open
     .filter((row) => {
       const review = reviewDay(row);
-      return review >= startDay && review < endDay && stakesOf(row) !== "high";
+      return review > startDay && review <= endDay && stakesOf(row) !== "high";
     })
     .sort(byReviewThenId);
   return [...high, ...newlyDue].slice(0, IMPACT_LOOKBACK_CAP);
