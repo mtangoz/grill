@@ -281,6 +281,24 @@ describe("grouping and Dig in", () => {
     assert.equal(card.includes('name="note"'), false);
     assert.equal(card.includes("What to check now"), false);
   });
+
+  it("labels a stored falsifier fallback as Check on the look-back card", () => {
+    const row = due("price1", "Raise price", { verdict: "shaky", review: "2026-12-15" });
+    row.block = [
+      "version: 1",
+      "date: 2026-12-01",
+      "title: Raise price",
+      "prediction: ",
+      "verdict: shaky",
+      "falsifier: Read the pilot's real conversion numbers.",
+      "confidence: ",
+      "review: 2026-12-15",
+    ].join("\n");
+    const html = renderDecisionsForTest({ records: "keep" }, [row], { now: WED });
+    const card = html.slice(html.indexOf('id="grill-price1"'), html.indexOf("</li>", html.indexOf('id="grill-price1"')));
+    assert.match(card, /Check<\/span> Read the pilot(?:'|&#39;)s real conversion numbers\./);
+    assert.equal(card.includes("Success looks like"), false);
+  });
 });
 
 describe("This week on the page and in chat", () => {

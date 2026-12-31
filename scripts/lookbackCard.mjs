@@ -162,12 +162,7 @@ function extractSuccess(fields) {
     return { text: fields.goal, label: "Success looks like", confidence: 0.9 };
   }
   if (observable(fields.falsifier)) {
-    const task = looksLikeTask(fields.falsifier);
-    return {
-      text: fields.falsifier,
-      label: task ? "Check" : "Success looks like",
-      confidence: task ? 0.8 : 0.75,
-    };
+    return { text: fields.falsifier, label: "Check", confidence: 0.8 };
   }
   return { text: "", label: "Success looks like", confidence: 0 };
 }
