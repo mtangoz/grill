@@ -496,6 +496,23 @@ const INPLACE_STYLE = `
 /** Progressive enhancement for Your grills and Account. Forms still post without it. */
 const INPLACE_SCRIPT = `<script>
 (function () {
+  function openHashCard() {
+    var raw = String(window.location.hash || "").replace(/^#/, "");
+    if (!raw) return;
+    var id = raw;
+    try { id = decodeURIComponent(raw); } catch (error) { return; }
+    var node = document.getElementById(id) || document.getElementById("grill-" + id) || document.getElementById("draft-" + id);
+    if (!node) return;
+    var card = node.matches && node.matches("details.grill-card") ? node : node.querySelector && node.querySelector("details.grill-card");
+    if (!card && node.closest) {
+      var item = node.closest("li.decision");
+      card = item && item.querySelector("details.grill-card");
+    }
+    if (card) card.open = true;
+    if (node.scrollIntoView) node.scrollIntoView({ block: "start" });
+  }
+  openHashCard();
+  window.addEventListener("hashchange", openHashCard);
   if (!window.fetch || !window.FormData) return;
   var live = document.createElement("p");
   live.className = "form-status";

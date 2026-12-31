@@ -101,6 +101,7 @@ import {
   numberedOptionsFromSubject,
   recordStory,
 } from "../scripts/decisionStory.mjs";
+import { extractLookbackCard } from "../scripts/lookbackCard.mjs";
 import {
   CAP_RETRY_TEXT,
   CONSENT_TEXT,
@@ -152,7 +153,6 @@ import {
   skippedThisWeek,
   groupExactAndLinked,
   digInPrompt,
-  statedChoiceLine,
   checkNowLine,
   sourceAppLine,
   waitingListLine,
@@ -4468,28 +4468,11 @@ function waitingPickForm(id) {
       </details>`;
 }
 
-function weekTaps(id, { pinned = false, kind = "" } = {}) {
-  if (kind !== "waiting" && kind !== "due") return "";
-  const pinLabel = pinned ? "Pinned" : "Matters to me";
-  return `<form method="post" action="/decisions" class="outcomes">
-      <input type="hidden" name="action" value="pin">
-      <input type="hidden" name="id" value="${esc(id)}">
-      <input type="hidden" name="kind" value="${esc(kind)}">
-      <button type="submit" name="value" value="${pinned ? "off" : "on"}">${pinLabel}</button>
-    </form>
-    <form method="post" action="/decisions" class="outcomes">
-      <input type="hidden" name="action" value="skip-week">
-      <input type="hidden" name="id" value="${esc(id)}">
-      <input type="hidden" name="kind" value="${esc(kind)}">
-      <button type="submit">Not this week</button>
-    </form>`;
-}
-
 function digInBlock(item) {
   const prompt = digInPrompt(item);
   const id = esc(item.id || "grill");
   return `<details class="dig-in">
-      <summary>Dig in</summary>
+      <summary>Copy dig-in prompt</summary>
       <p>Grill can't link back to the original chat.</p>
       <label for="dig-${id}">Ready prompt</label>
       <textarea id="dig-${id}" readonly>${esc(prompt)}</textarea>
@@ -4497,23 +4480,82 @@ function digInBlock(item) {
     </details>`;
 }
 
-function soWhatBlock(item, now, kind) {
+function lookbackLines(item, now, kind) {
+  const waiting = kind === "waiting";
   const parsed = parseRecords(item.block || "")[0] || {};
+  const extracted = extractLookbackCard(item);
   const verdict = saidDraftVerdict(item.verdict || parsed.verdict);
-  const cheap = String(item.falsifier || parsed.falsifier || "").trim();
+  const cheap = String(item.falsifier || parsed.falsifier || "").replace(/\s+/g, " ").trim();
   const challenge = String((item.challenges || [])[0] || "").replace(/\s+/g, " ").trim();
-  const check = checkNowLine({ ...item, kind, waiting: kind === "waiting" }, now);
+  const check = checkNowLine({ ...item, kind, waiting }, now);
   const app = sourceAppLine(item);
   const day = formatDayYear(item.date || parsed.date) || item.date || "";
-  const stated = kind === "waiting" ? "" : statedChoiceLine(item);
-  const left = kind === "waiting" ? waitingDaysLeftLine(waitingDaysLeft(item.createdAt, now)) : "";
-  return `<div class="so-what">
-      ${stated ? `<p>${esc(stated)}</p>` : ""}
-      <p>Verdict: ${esc(verdict)}${cheap ? `. Cheap test: ${esc(cheap)}` : ""}</p>
-      ${challenge ? `<p>First challenge: ${esc(challenge)}</p>` : ""}
-      <p>What to check now: ${esc(check)}</p>
-      <p class="meta">${esc(day)}${app ? ` · from ${esc(app)}` : ""}${left ? ` · ${esc(left)}` : ""}</p>
+  const left = waiting ? waitingDaysLeftLine(waitingDaysLeft(item.createdAt, now)) : "";
+  const due = waiting ? "" : lookbackDueLabel(item, now);
+  const successDate = extracted.successDate ? formatDayYear(extracted.successDate) : "";
+  const successText = extracted.success
+    ? extracted.success.replace(/\s·\s\d{4}-\d{2}-\d{2}$/, successDate ? ` · ${successDate}` : "")
+    : "";
+  const sameCheck = cheap && check && cheap.replace(/\s+/g, " ").trim() === check.replace(/\s+/g, " ").trim();
+  const chips = extracted.options
+    .map((chip) => `<span class="chip${chip.chosen ? " chosen" : ""}"${chip.chosen ? ' aria-current="true"' : ""}>${esc(chip.text)}</span>`)
+    .join(" ");
+  const optionsLine = extracted.optionsRecorded
+    ? `<p class="look-line"><span class="look-label">Options</span> <span class="option-chips">${chips}</span></p>`
+    : `<p class="look-line"><span class="look-label">Options</span> Options not recorded${chips ? ` · ${chips}` : ""}</p>`;
+  const full = String(item.title || parsed.title || "Untitled").replace(/\s+/g, " ").trim() || "Untitled";
+  return `<div class="look-back-card">
+      ${extracted.decision ? `<p class="look-line"><span class="look-label">Decision</span> ${esc(extracted.decision)}</p>` : ""}
+      ${waiting ? "" : optionsLine}
+      ${!waiting && extracted.why ? `<p class="look-line"><span class="look-label">Why</span> ${esc(extracted.why)}</p>` : ""}
+      ${successText ? `<p class="look-line"><span class="look-label">${esc(extracted.successLabel)}</span> ${esc(successText)}</p>` : ""}
+      <p class="verdict-badge">${esc(verdict)}</p>
+      ${!sameCheck && check && check !== cheap ? `<p class="look-line"><span class="look-label">${extracted.checkNowIsTask ? "Check" : "What to check now"}</span> ${esc(check)}</p>` : ""}
+      <details class="full-grill">
+        <summary>Full grill</summary>
+        ${cheap ? `<p>Cheap test: ${esc(cheap)}</p>` : ""}
+        ${challenge ? `<p>First challenge: ${esc(challenge)}</p>` : ""}
+        <p>${esc(full)}</p>
+      </details>
+      <p class="meta">${esc(day)}${app ? ` · from ${esc(app)}` : ""}${left ? ` · ${esc(left)}` : ""}${due ? ` · ${esc(due)}` : ""}</p>
     </div>`;
+}
+
+function cardMoreMenu(item, { kind = "", waiting = false, query = {} } = {}) {
+  const id = esc(item.id);
+  const pinKind = kind === "waiting" || kind === "due" ? kind : "";
+  const href = waiting ? "" : listHref({ id: item.id, type: query.type, source: query.source });
+  const pinLabel = item.pinned === true ? "Pinned" : "Pin";
+  return `<details class="card-more">
+      <summary>More</summary>
+      ${waiting ? "" : pickForm(item)}
+      ${
+        pinKind
+          ? `<form method="post" action="/decisions" class="outcomes">
+        <input type="hidden" name="action" value="pin">
+        <input type="hidden" name="id" value="${id}">
+        <input type="hidden" name="kind" value="${esc(pinKind)}">
+        <button type="submit" name="value" value="${item.pinned === true ? "off" : "on"}">${pinLabel}</button>
+      </form>
+      <form method="post" action="/decisions" class="outcomes">
+        <input type="hidden" name="action" value="skip-week">
+        <input type="hidden" name="id" value="${id}">
+        <input type="hidden" name="kind" value="${esc(pinKind)}">
+        <button type="submit">Not this week</button>
+      </form>`
+          : ""
+      }
+      ${
+        waiting
+          ? ""
+          : `<form method="post" action="/decisions" class="outcomes">
+        <input type="hidden" name="action" value="pick">
+        <input type="hidden" name="id" value="${id}">
+        <button type="submit" name="value" value="no-lookback">No look-back needed</button>
+      </form>`
+      }
+      ${digInBlock(item)}
+    </details>`;
 }
 
 /** One expandable card. This week cards start open. The rest start as a brief title. */
@@ -4524,33 +4566,21 @@ function renderGrillCard(item, now, { kind = "", open = false, query = {} } = {}
   const title = waiting ? item.brief || briefTitle(full) : recordBrief(item) || listTitle(full);
   const id = esc(item.id);
   const href = waiting ? "" : listHref({ id: item.id, type: query.type, source: query.source });
-  const heading = waiting
-    ? `<p class="record-title">${esc(title)}</p>`
-    : `<a class="record-title" href="${esc(href)}">${esc(title)}</a>`;
-  const story = waiting ? null : recordStory(item);
-  const choice = waiting
-    ? ""
-    : story?.mismatch
-      ? "Stored choice does not belong to this decision"
-      : shownChoice(item) || "Not logged";
-  const due = waiting ? "" : lookbackDueLabel(item, now);
-  const choiceLine = waiting
-    ? ""
-    : `<p class="meta">${item.noLookback === true ? "No look-back needed" : `You chose: ${esc(choice)}`}${due ? ` · ${esc(due)}` : ""}</p>`;
+  const group = kind || (waiting ? "waiting" : decisionGroup(item, now));
+  const summary = esc(title);
   const actions = waiting
     ? waitingPickForm(id)
-    : `${item.noLookback === true ? "" : resultTaps(item.id)}${pickForm(item)}${kind === "due" ? `${outcomeTaps(item.id)}${snoozeTap(item.id)}` : ""}`;
+    : `${item.noLookback === true ? "" : resultTaps(item, { tooEarly: group === "due", listCard: true })}`;
   return `<li class="decision" id="${waiting ? "draft" : "grill"}-${id}">
+      <span id="${id}" class="card-anchor"></span>
       <details class="grill-card"${open ? " open" : ""}>
-        <summary>${esc(title)}</summary>
-        ${heading}
-        <details class="full-decision"><summary>Full decision</summary><p>${esc(full)}</p></details>
-        ${soWhatBlock(item, now, kind || (waiting ? "waiting" : decisionGroup(item, now)))}
+        <summary>${summary}</summary>
+        ${href ? `<p class="small"><a class="record-title" href="${esc(href)}">Open this record</a></p>` : ""}
+        ${lookbackLines(item, now, group)}
         ${earlierVersionsLine(item.earlierCount) ? `<p class="small">${esc(earlierVersionsLine(item.earlierCount))}</p>` : ""}
-        ${choiceLine}
+        ${item.noLookback === true ? `<p class="meta">No look-back needed</p>` : ""}
         ${actions}
-        ${weekTaps(item.id, { pinned: item.pinned === true, kind: kind || (waiting ? "waiting" : decisionGroup(item, now) === "due" ? "due" : "") })}
-        ${digInBlock(item)}
+        ${cardMoreMenu(item, { kind: group, waiting, query })}
       </details>
     </li>`;
 }
@@ -4586,37 +4616,58 @@ function outcomeTaps(id) {
   return `<form method="post" action="/decisions" class="outcomes"><input type="hidden" name="action" value="outcome"><input type="hidden" name="id" value="${esc(id)}">${buttons}</form>`;
 }
 
-function resultTaps(id) {
-  const buttons = [
-    ["win", "Win so far"],
-    ["miss", "Miss so far"],
-    ["mixed", "Mixed"],
-  ]
+function resultTaps(row, { tooEarly = false, listCard = false } = {}) {
+  const id = typeof row === "string" ? row : row.id;
+  const recorded = typeof row === "object" && hasLookback(row);
+  const note = recorded ? outcomeNoteText(row.lookback?.happened) : "";
+  const buttons = (
+    listCard
+      ? [
+          ["win", "Win"],
+          ["miss", "Miss"],
+          ["mixed", "Mixed"],
+        ]
+      : [
+          ["win", "Win so far"],
+          ["miss", "Miss so far"],
+          ["mixed", "Mixed"],
+        ]
+  )
     .map(([value, label]) => `<button type="submit" name="value" value="${value}">${label}</button>`)
     .join(" ");
-  return `<form method="post" action="/decisions" class="outcomes">
+  const noteBox =
+    listCard && !recorded
+      ? ""
+      : `<label for="result-note-${esc(id)}">Optional note</label>
+      <input id="result-note-${esc(id)}" type="text" name="note" maxlength="140" value="${esc(note)}" aria-label="Optional note">`;
+  const heading = listCard ? "How did it go?" : "Log a result";
+  const resultForm = `<form method="post" action="/decisions" class="outcomes${listCard ? " lookback-actions" : ""}">
       <input type="hidden" name="action" value="result">
       <input type="hidden" name="id" value="${esc(id)}">
-      <p class="small">Log a result</p>
       <p class="row">${buttons}</p>
-      <label for="result-note-${esc(id)}">Optional note</label>
-      <input id="result-note-${esc(id)}" type="text" name="note" maxlength="140" aria-label="Optional note">
+      ${noteBox}
     </form>`;
+  if (!listCard) {
+    return `<p class="small">${heading}</p>${resultForm}`;
+  }
+  return `<div class="lookback-row">
+      <p class="small">${heading}</p>
+      ${resultForm}${tooEarly ? snoozeTap(id) : ""}
+    </div>`;
 }
 
 function pickForm(row) {
   const id = esc(row.id);
   return `<details class="change-pick">
-      <summary>Change this pick</summary>
+      <summary>Change pick</summary>
       <form method="post" action="/decisions" class="outcomes">
         <input type="hidden" name="action" value="pick">
         <input type="hidden" name="id" value="${id}">
         <button type="submit" name="value" value="going-ahead">Going ahead</button>
         <button type="submit" name="value" value="dropped">Not doing it</button>
-        <button type="submit" name="value" value="no-lookback">No look-back needed</button>
         <button type="submit" name="value" value="clear">Clear this pick</button>
       </form>
-      <p class="small pick-help">Not doing it: You decided against this. No look-back needed: this grill is not worth revisiting, and it is not a decision.</p>
+      <p class="small pick-help">Not doing it: You decided against this.</p>
       <form method="post" action="/decisions">
         <input type="hidden" name="action" value="pick">
         <input type="hidden" name="id" value="${id}">
@@ -4654,7 +4705,7 @@ function stakesTaps(id, current) {
 }
 
 function snoozeTap(id) {
-  return `<form method="post" action="/decisions" class="outcomes"><input type="hidden" name="action" value="snooze"><input type="hidden" name="id" value="${esc(id)}"><button type="submit">Not yet, ask me later</button></form>`;
+  return `<form method="post" action="/decisions" class="outcomes lookback-actions"><input type="hidden" name="action" value="snooze"><input type="hidden" name="id" value="${esc(id)}"><button type="submit">Too early</button></form>`;
 }
 
 function saidDraftVerdict(raw) {
@@ -4810,10 +4861,10 @@ function renderDecision(row, byId, extra = {}) {
       ${prediction}
       <p>${esc(stateLine)}</p>
       ${note ? `<p>Note: ${esc(note)}</p>` : ""}
-      ${row.noLookback === true ? "" : resultTaps(row.id)}
+      ${row.noLookback === true ? "" : resultTaps(row)}
       ${earlyOpen ? `<form method="post" action="/decisions"><input type="hidden" name="action" value="confirm-result"><input type="hidden" name="id" value="${esc(row.id)}"><p class="row"><button type="submit">Confirm this result</button></p></form>` : ""}
       ${answered || earlyOpen ? "" : outcomeTaps(row.id)}
-      ${answered ? "" : snoozeTap(row.id)}
+      ${answered ? "" : `<form method="post" action="/decisions" class="outcomes"><input type="hidden" name="action" value="snooze"><input type="hidden" name="id" value="${esc(row.id)}"><button type="submit">Not yet, ask me later</button></form>`}
       ${stakesTaps(row.id, stakesOf(row, extra.now))}
       ${
         answered
@@ -4925,7 +4976,16 @@ const LIST_STYLE = `<style>
     .decision .meta { margin: 0.15rem 0 0; color: var(--quiet); font-size: 0.9rem; }
     details.grill-card > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; overflow-wrap: anywhere; }
     details.grill-card[open] > summary { font-weight: 650; }
-    .so-what p { margin: 0.25rem 0; }
+    .look-back-card { margin: 0.35rem 0 0.2rem; }
+    .look-line { margin: 0.28rem 0; overflow-wrap: anywhere; }
+    .look-label { display: inline-block; min-width: 7.4rem; color: var(--quiet); font-size: 0.86rem; font-weight: 650; }
+    .option-chips, .look-line .chip { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    .look-line .chip { min-height: 32px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; color: var(--ink); background: transparent; }
+    .look-line .chip.chosen { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+    .verdict-badge { display: inline-block; margin: 0.35rem 0; padding: 2px 10px; border: 1px solid var(--rule); border-radius: 999px; font-size: 0.86rem; font-weight: 650; }
+    details.full-grill, details.card-more, details.change-pick, details.dig-in { margin: 0.35rem 0; }
+    details.full-grill summary, details.card-more summary, details.change-pick summary, details.dig-in summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+    .card-anchor { display: block; height: 0; overflow: hidden; }
     .decision-group { list-style: none; margin: 0.4rem 0; }
     textarea[readonly] { min-height: 8rem; }
     .footer { margin-top: 1.5rem; }
@@ -4933,11 +4993,18 @@ const LIST_STYLE = `<style>
     .settings summary::-webkit-details-marker { display: none; }
     .outcomes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin: 0.35rem 0 0; }
     .outcomes button { min-height: 44px; }
+    .lookback-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0.35rem 0 0; }
+    .lookback-row .small { flex: 1 1 100%; margin: 0; }
+    .lookback-row .outcomes { display: contents; margin: 0; }
+    .lookback-row .outcomes .row { display: contents; }
+    .lookback-row label, .lookback-row input[name="note"] { flex: 1 1 100%; }
     @media (max-width: 40rem) {
       .outcomes button { width: auto; flex: 1 1 auto; }
+      .lookback-row button, details.card-more button { width: auto; flex: 1 1 4.6rem; }
     }
     @media (max-width: 390px) {
-      .decision .record-title, .decision .meta { overflow-wrap: break-word; }
+      .decision .record-title, .decision .meta, .look-line { overflow-wrap: break-word; }
+      .look-label { min-width: 0; display: block; }
     }
     </style>`;
 
@@ -7092,6 +7159,7 @@ export async function runImpactDigest(deps) {
     const unsubscribe = `${origin}/account?unsubscribe=${encodeURIComponent(token)}`;
     const packed = digestForAccount(rows, week, {
       outcome: (recordId, value) => outcomeConfirmUrl(origin, recordId, value),
+      card: (recordId) => `${origin}/decisions#${encodeURIComponent(recordId)}`,
       decisions: `${origin}/decisions?from=email`,
       unsubscribe,
       settings: `${origin}/account`,

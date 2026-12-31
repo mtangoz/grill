@@ -250,9 +250,36 @@ describe("grouping and Dig in", () => {
     assert.equal(statedChoiceLine(plain), "You: Rename it");
     const html = renderDecisionsForTest({ records: "keep" }, [withBecause], { now: WED });
     const card = html.slice(html.indexOf('id="grill-c1"'), html.indexOf("</li>", html.indexOf('id="grill-c1"')));
-    assert.ok(card.indexOf("You: Going ahead, because the trial finished") < card.indexOf("Verdict:"));
+    assert.match(card, /Why<\/span> the trial finished/);
+    assert.ok(card.indexOf("the trial finished") < card.indexOf("verdict-badge"));
     const waitingHtml = renderDecisionsForTest({ records: "keep" }, [], { now: WED, waitingDrafts: [waiting("w1", "Move office")] });
     assert.equal(waitingHtml.includes("You:"), false);
+  });
+
+  it("shows one title, labelled lines, and a short action row on a look-back card", () => {
+    const row = due("card1", "Should we hire a contractor or keep the work in house?", { verdict: "shaky" });
+    row.options = ["Hire a contractor", "Keep the work in house"];
+    row.decided = "Hire a contractor";
+    row.block += "\ndecided: Hire a contractor\nprediction: The kitchen is usable by 1 December";
+    const html = renderDecisionsForTest({ records: "keep" }, [row], { now: WED });
+    const card = html.slice(html.indexOf('id="grill-card1"'), html.indexOf("</li>", html.indexOf('id="grill-card1"')));
+    assert.equal((card.match(/Should we hire a contractor or keep the work in house\?/g) || []).length >= 1, true);
+    assert.equal((card.match(/class="record-title"/g) || []).length, 1);
+    assert.match(card, /Decision<\/span>/);
+    assert.match(card, /Options<\/span>/);
+    assert.match(card, /chip chosen[^>]*>Hire a contractor/);
+    assert.match(card, /Why<\/span> Not given/);
+    assert.match(card, /Success looks like<\/span>/);
+    assert.match(card, /<summary>Full grill<\/summary>/);
+    assert.match(card, /How did it go\?/);
+    assert.match(card, />Win</);
+    assert.match(card, />Too early</);
+    assert.match(card, /<summary>More<\/summary>/);
+    assert.equal(card.includes("Held up"), false);
+    assert.equal(card.includes("Not yet, ask me later"), false);
+    assert.equal(card.includes("Log a result"), false);
+    assert.equal(card.includes('name="note"'), false);
+    assert.equal(card.includes("What to check now"), false);
   });
 });
 

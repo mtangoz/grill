@@ -394,8 +394,8 @@ describe("stakes and ranked look-backs on /decisions", () => {
       const due = await getPage(ctx, "/decisions", { now: FEB });
       assert.match(due.html, /due for a look-back/);
       assert.equal(due.html.includes("Close the rest as not worth a look-back"), false);
-      assert.match(due.html, /Not yet, ask me later/);
-      assert.match(due.html, /Log a result/);
+      assert.match(due.html, /Too early/);
+      assert.match(due.html, /How did it go\?/);
       const weekStart = due.html.indexOf('id="this-week"');
       const weekEnd = due.html.indexOf('id="impact"', weekStart);
       const lead = due.html.slice(weekStart, weekEnd === -1 ? undefined : weekEnd);

@@ -170,7 +170,8 @@ describe("pages a person sees", () => {
       const exported = html.indexOf(">Export<");
       assert.ok(due > html.indexOf("<h1>"), "due list is missing");
       assert.ok(due < records && due < exported);
-      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(html, /Go with Hire contractor/);
+      assert.match(html, /Look-back due/);
       assert.doesNotMatch(html, /of use each month|left this month|judge spend/);
     } finally {
       await fake.close();
@@ -184,7 +185,8 @@ describe("pages a person sees", () => {
       const ctx = world();
       await decide(ctx, fake, "iPhone launch", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">iPhone launch<\/a>/);
+      assert.match(html, /<summary>iPhone launch<\/summary>/);
+      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">Open this record<\/a>/);
       assert.match(html, /\.record-title \{[^}]*display:\s*block/);
       assert.match(html, /\.record-title \{[^}]*text-transform:\s*none/);
       assert.equal(html.includes("<h2>iPhone launch</h2>"), false);
@@ -363,7 +365,8 @@ describe("pages a person sees", () => {
       const ctx = world();
       await decide(ctx, fake, "Hire contractor", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(html, /Go with Hire contractor/);
+      assert.match(html, /Look-back due/);
       assert.equal(html.includes("2026-01-15"), false);
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const detail = await getPage(ctx, href, { now: FEB });
@@ -540,8 +543,10 @@ describe("the decisions page layout", () => {
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
       const href = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       assert.ok(href, "the title links to the record");
-      assert.ok(html.includes(`<a class="record-title" href="${href}">Hire contractor</a>`));
-      assert.match(html, /You chose: Hire the contractor\. · Look-back due/);
+      assert.ok(html.includes(`<a class="record-title" href="${href}">Open this record</a>`));
+      assert.match(html, /<summary>Hire contractor<\/summary>/);
+      assert.match(html, /Hire the contractor/);
+      assert.match(html, /Look-back due/);
       assert.equal(html.includes('name="happened"'), false, "the page does not post a look-back");
       const detail = await getPage(ctx, `${href}#look-back`, { now: FEB });
       assert.equal(detail.res.status, 200);
@@ -569,7 +574,7 @@ describe("the decisions page layout", () => {
       const looked = await send(3, "grill_look_back", { happened: "came_true: no\nhappened: The contractor left after a week." }, FEB);
       assert.equal(looked.result.isError, false, looked.result?.content?.[0]?.text || "");
       const after = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(after.html, /You chose: Hire the contractor\./);
+      assert.match(after.html, /Hire the contractor/);
       assert.match(after.html, /flagged \(not proof\)/);
       assert.doesNotMatch(after.html, /Your first look-back is on/);
       assert.equal(after.html.includes('class="happened"'), false);
@@ -782,7 +787,7 @@ describe("the decisions page layout", () => {
       const tapped = await postForm(ctx, `action=outcome&id=${encodeURIComponent(id)}&value=no`, FEB);
       assert.equal(tapped.status, 303);
       const after = await getPage(ctx, "/decisions", { now: FEB });
-      assert.match(after.html, /You chose:/);
+      assert.match(after.html, /chip chosen[^>]*>Go with Hire contractor/);
       assert.doesNotMatch(after.html, /Your first look-back is on/);
       assert.equal(after.html.includes("decision due for a look-back"), false);
       const noted = await getPage(ctx, `/decisions?id=${encodeURIComponent(id)}`, { now: FEB });
@@ -1244,7 +1249,7 @@ describe("the decisions page layout", () => {
       await decide(ctx, fake, "Hire contractor", JAN);
       const { html } = await getPage(ctx, "/decisions", { now: FEB });
       const row = html.slice(html.indexOf('class="record-title"'), html.indexOf("</li>"));
-      assert.match(row, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(row, /Go with Hire contractor/);
       assert.equal(row.includes("unknown"), false);
       assert.equal(html.includes("2026-01-"), false);
     } finally {

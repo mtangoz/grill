@@ -2333,8 +2333,9 @@ describe("hosted Grill", { concurrency: false }, () => {
       const html = await page.text();
       assert.match(html, /Hire in house/);
       assert.match(html, /1 earlier version/);
-      assert.doesNotMatch(html, /href="\/decisions\?id=[^"]+"[^>]*>Hire contractor/);
-      const chainHref = html.match(/href="(\/decisions\?id=[^"]+)"[^>]*>Hire in house/)?.[1];
+      assert.doesNotMatch(html, /<summary>Hire contractor<\/summary>/);
+      const chainAt = html.indexOf("<summary>Hire in house</summary>");
+      const chainHref = html.slice(chainAt, chainAt + 400).match(/href="(\/decisions\?id=[^"]+)"/)?.[1];
       const chainPage = await handleDecisions(new Request(`https://grillyour.ai${chainHref}`, { headers: { cookie: `__session=${session}` } }), ctx);
       assert.match(await chainPage.text(), /Replaces 10 Jan Hire contractor/);
       assert.doesNotMatch(html, /flip-flop|consistency score/i);
@@ -3613,7 +3614,7 @@ describe("look-back reminders", { concurrency: false }, () => {
       let html = await page(ctx, handleDecisions, "/decisions", { now: FEB });
       assert.match(html, /1 decision due for a look-back/);
       assert.match(html, /Hire contractor/);
-      assert.match(html, /You chose: Go with Hire contractor\. · Look-back due/);
+      assert.match(html, /Go with Hire contractor/);
       assert.equal(html.includes("2026-01-15"), false);
       const dueHref = html.match(/href="(\/decisions\?id=[^"#]+)"/)?.[1];
       const dueDetail = await page(ctx, handleDecisions, dueHref, { now: FEB });
@@ -3763,7 +3764,8 @@ describe("look-back reminders", { concurrency: false }, () => {
       const token = signJwt(claims({ redirect_uri: CLAUDE_WEB_REDIRECT }));
       await decide(ctx, fake, token, "iPhone launch", JAN);
       const html = await page(ctx, handleDecisions, "/decisions", { now: FEB });
-      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">iPhone launch<\/a>/);
+      assert.match(html, /<summary>iPhone launch<\/summary>/);
+      assert.match(html, /<a class="record-title" href="\/decisions\?id=[^"]+">Open this record<\/a>/);
       assert.equal(html.includes("<h2>iPhone launch</h2>"), false);
       assert.match(html, /\.record-title \{[^}]*text-transform:\s*none/);
       assert.match(html, /\.record-title \{[^}]*color:\s*var\(--ink\)/);
