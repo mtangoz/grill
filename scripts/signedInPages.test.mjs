@@ -360,15 +360,17 @@ describe("signed-in list", () => {
     const titles = [...html.matchAll(/class="record-title" href="\/decisions\?id=([^"]+)"/g)].map((m) => m[1]);
     assert.equal(new Set(titles).size, titles.length, "each record appears once");
     assert.equal(titles.length, 3);
-    assert.match(html, /You chose: Keep both flows · Look-back due/);
-    assert.match(html, /You chose: Charge 180 · Look back 15 Jan 2027/);
+    assert.match(html, /Keep both flows/);
+    assert.match(html, /Look-back due/);
+    assert.match(html, /Charge 180/);
+    assert.match(html, /Look back 15 Jan 2027/);
     assert.ok(html.includes(listTitle(due.title)));
     assert.equal(html.includes(`>${due.title}<`), true, "the full decision stays under the brief title");
     assert.equal(html.includes("60%"), false);
     const filters = html.indexOf('class="filters"');
     const openAt = html.indexOf('id="open"');
     assert.ok(filters > 0 && openAt > filters, "filters sit above the list");
-    assert.match(html, /You: Keep both flows/);
+    assert.match(html, /chip chosen[^>]*>Keep both flows/);
   });
 
   it("keeps What Grill changed as one sentence and collapses the before-and-after text", () => {
@@ -504,8 +506,9 @@ describe("later saves", () => {
       review: "2027-01-15",
     });
     const list = renderDecisionsForTest({ records: "keep" }, [saved], { now: NOW });
-    assert.match(list, /You chose: 1\. Ok 2\. Agreed/);
-    assert.doesNotMatch(list, /Keep the current rule/);
+    assert.match(list, /Keep the current rule/);
+    assert.match(list, /Add a second reminder/);
+    assert.match(list, /Options not recorded|option-chips/);
     const record = renderDecisionForTest(saved, { now: NOW });
     assert.match(record, /You chose: 1\. Ok 2\. Agreed/);
     assert.match(record, /Saved points: 1\. Keep the current rule 2\. Add a second reminder/);

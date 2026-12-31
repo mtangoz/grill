@@ -9,8 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { handleAccount, handleDecisions, resetHostedCaches } from "../api/_hosted.mjs";
-import { createMemoryRedis } from "./hostedCore.mjs";
+import { handleAccount, handleDecisions, handleMcp, resetHostedCaches } from "../api/_hosted.mjs";
+import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
+import { CLAUDE_WEB_REDIRECT, createMemoryRedis } from "./hostedCore.mjs";
 import { testSigningKey } from "./testSigningKey.mjs";
 
 let privateKey;
@@ -380,6 +381,97 @@ describe("in-place saves in a browser", { concurrency: false }, () => {
       });
     } finally {
       server.close();
+    }
+  });
+
+  it("shows the look-back card layout and saves Win in place", async () => {
+    resetHostedCaches();
+    const fake = await startFakeOpenRouter();
+    const ctx = world();
+    const server = await startApp(ctx);
+    const { port } = server.address();
+    const origin = `http://127.0.0.1:${port}`;
+    const cookie = sessionCookie();
+    const token = signJwt({
+      iss: "https://clerk.example.test",
+      sub: "user_invitee",
+      aud: "https://mcp.example/mcp",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      redirect_uri: CLAUDE_WEB_REDIRECT,
+    });
+    const chat = async (name, args) => {
+      const res = await handleMcp(
+        new Request("https://mcp.example/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        }),
+        { ...ctx, judgeOpenRouterUrl: fake.env.JUDGE_OPENROUTER_URL, judgeDecisionsUrl: fake.env.JUDGE_DECISIONS_URL, now: Date.parse("2026-01-01T15:00:00Z") },
+      );
+      return res.json();
+    };
+    try {
+      const grilled = await chat("grill", {
+        subject: "Decision: Should the team hire a contractor or keep the work in house?\n1. Hire a contractor\n2. Keep the work in house\nI'm 60% sure.",
+        keep_records: true,
+        quality_check: false,
+      });
+      assert.equal(grilled.result?.isError, false, grilled.result?.content?.[0]?.text || "");
+      const decided = await chat("grill_decided", { decided: "Hire a contractor, because the trial finished" });
+      assert.equal(decided.result?.isError, false, decided.result?.content?.[0]?.text || "");
+      await withBrowser(async (send) => {
+        const page = await visit(send, `${origin}/decisions`, cookie);
+        const layout = await evaluate(
+          page,
+          `(() => {
+            const card = document.querySelector("details.grill-card");
+            if (card) card.open = true;
+            const text = document.querySelector("main")?.innerText || "";
+            const titles = document.querySelectorAll("details.grill-card > summary .record-title").length;
+            const note = document.querySelector('input[name="note"]');
+            return {
+              titles,
+              text,
+              note: Boolean(note),
+              held: text.includes("Held up"),
+              how: text.includes("How did it go?"),
+              more: Boolean(document.querySelector("details.card-more")),
+            };
+          })()`,
+        );
+        assert.equal(layout.titles, 1);
+        assert.equal(layout.how, true);
+        assert.equal(layout.more, true);
+        assert.equal(layout.held, false);
+        assert.equal(layout.note, false);
+        assert.match(layout.text, /Decision/);
+        assert.match(layout.text, /Options/);
+        assert.match(layout.text, /Why/);
+        const saved = await evaluate(
+          page,
+          `(() => {
+            window.__grillLoads = (window.__grillLoads || 0) + 1;
+            const button = document.querySelector('form input[name="action"][value="result"]')?.form?.querySelector('button[name="value"][value="win"]');
+            if (!button) return Promise.resolve("missing win");
+            button.click();
+            return new Promise((resolve) => {
+              const start = Date.now();
+              const tick = () => {
+                const note = document.querySelector('input[name="note"]');
+                if (note) resolve("saved");
+                else if (Date.now() - start > 8000) resolve(document.querySelector("main")?.innerText?.slice(0, 400) || "timeout");
+                else setTimeout(tick, 100);
+              };
+              tick();
+            });
+          })()`,
+        );
+        assert.equal(saved, "saved");
+        assert.equal(await evaluate(page, "window.__grillLoads"), 1);
+      });
+    } finally {
+      server.close();
+      await fake.close();
     }
   });
 });

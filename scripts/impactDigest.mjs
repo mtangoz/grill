@@ -124,6 +124,7 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
   for (const item of lookbacks || []) {
     if (lines.length) lines.push("");
     lines.push(`Look-back due: ${item.label}`);
+    if (item.card) lines.push(`Card: ${item.card}`);
     lines.push(`Held up: ${item.held}`);
     lines.push(`Didn't: ${item.no}`);
     lines.push(`Mixed: ${item.mixed}`);
@@ -155,6 +156,7 @@ export function digestForAccount(rows, window, urls) {
     flagged: summary.flagged,
     lookbacks: due.map((item) => ({
       label: briefTitle(item.brief || item.title || "") || shortDecision(item.title || ""),
+      card: urls.card ? urls.card(item.id) : "",
       held: urls.outcome(item.id, "held"),
       no: urls.outcome(item.id, "no"),
       mixed: urls.outcome(item.id, "mixed"),

@@ -540,7 +540,7 @@ describe("the Your grills list row", () => {
     const impact = html.slice(impactStart, impactEnd);
     assert.match(impact, /3 decisions\. Your first look-back is on 1 Dec: we(?:'|&#39;)ll ask how it turned out\./);
     assert.doesNotMatch(impact, /unknown \(impact not confirmed\)|flagged \(not proof\)|0% looked back/);
-    assert.match(html, /You chose: Not logged · Look back 1 Dec 2026/);
+    assert.match(html, /Look back 1 Dec 2026/);
     assert.ok(html.includes("Keep the full decision title on the list"));
     assert.equal(html.includes(">Held up<"), false, "outcome taps stay on the record, not the list");
     assert.match(html, /<summary>Settings ▸<\/summary>/);
@@ -559,7 +559,7 @@ describe("the Your grills list row", () => {
     const undated = renderDecisionsForTest({ records: "keep" }, [{ id: "u", title: "Untitled call", verdict: "solid", block: "version: 1\ndate: 2026-10-01\ntitle: Untitled call\nverdict: solid" }], { now });
     assert.match(undated, /1 decision\./);
     assert.doesNotMatch(undated, /Your first look-back is on/);
-    assert.match(undated, /You chose: Not logged/);
+    assert.match(undated, /Options not recorded/);
     assert.doesNotMatch(undated, /Look back \d/);
     const looked = rows.map((row, index) =>
       index === 0 ? { ...row, review: "2026-10-01", lookback: { happened: "came_true: no\nhappened: It missed.", at: "2026-10-02T00:00:00.000Z" } } : row,

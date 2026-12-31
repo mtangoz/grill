@@ -90,7 +90,7 @@ describe("weekly impact email copy", () => {
       unknown: summary.unknown,
       doubted: summary.doubted,
       flagged: summary.flagged,
-      lookbacks: [{ label: "Hire the contractor", held: "https://grillyour.ai/decisions?confirm=outcome&id=due&value=held&from=email", no: "https://grillyour.ai/decisions?confirm=outcome&id=due&value=no&from=email", mixed: "https://grillyour.ai/decisions?confirm=outcome&id=due&value=mixed&from=email" }],
+      lookbacks: [{ label: "Hire the contractor", card: "https://grillyour.ai/decisions#due", held: "https://grillyour.ai/decisions?confirm=outcome&id=due&value=held&from=email", no: "https://grillyour.ai/decisions?confirm=outcome&id=due&value=no&from=email", mixed: "https://grillyour.ai/decisions?confirm=outcome&id=due&value=mixed&from=email" }],
       decisionsUrl: "https://grillyour.ai/decisions",
       unsubscribeUrl: "https://grillyour.ai/account?unsubscribe=token",
       settingsUrl: "https://grillyour.ai/account",
@@ -98,7 +98,7 @@ describe("weekly impact email copy", () => {
     assert.equal(IMPACT_EMAIL_SUBJECT, "Did Grill change your call?");
     assert.match(text, /^This week: 2 of 5 grills changed your call\./);
     assert.match(text, /1 unknown \(impact not confirmed\) · 1 called out \(not a confirmed change\) · 1 flagged \(not proof\)/);
-    assert.match(text, /Look-back due: Hire the contractor\nHeld up: https:\/\/grillyour\.ai\/decisions\?confirm=outcome&id=due&value=held&from=email\nDidn't: /);
+    assert.match(text, /Look-back due: Hire the contractor\nCard: https:\/\/grillyour\.ai\/decisions#due\nHeld up: https:\/\/grillyour\.ai\/decisions\?confirm=outcome&id=due&value=held&from=email\nDidn't: /);
     assert.match(text, /Mixed: https:\/\/grillyour\.ai\/decisions\?confirm=outcome&id=due&value=mixed&from=email/);
     assert.match(text, /Your grills → https:\/\/grillyour\.ai\/decisions/);
     assert.match(text, /Unsubscribe: https:\/\/grillyour\.ai\/account\?unsubscribe=token/);
