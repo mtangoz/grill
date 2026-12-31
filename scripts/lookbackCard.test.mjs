@@ -159,9 +159,134 @@ describe("look-back card extractor", () => {
     assert.equal(outcome.successLabel, "Success looks like");
   });
 
+  it("labels a stored falsifier fallback as Check, including verbs the task list misses", () => {
+    const readPilot = extractLookbackCard({
+      title: "Raise price",
+      falsifier: "Read the pilot's real conversion numbers.",
+      review: "2026-10-26",
+    });
+    assert.equal(readPilot.successLabel, "Check");
+    assert.equal(readPilot.success, "Read the pilot's real conversion numbers. · 2026-10-26");
+    assert.equal(readPilot.success.includes("Success looks like"), false);
+
+    const showPrice = extractLookbackCard({
+      title: "Raise price",
+      falsifier: "Show the new price to one in ten new signups for two weeks.",
+      review: "2026-11-02",
+    });
+    assert.equal(showPrice.successLabel, "Check");
+    assert.equal(showPrice.success, "Show the new price to one in ten new signups for two weeks. · 2026-11-02");
+
+    const outcomeLike = extractLookbackCard({
+      title: "Hire a contractor for the kitchen",
+      falsifier: "The kitchen is finished and signed off.",
+      review: "2026-10-26",
+    });
+    assert.equal(outcomeLike.successLabel, "Check");
+    assert.equal(outcomeLike.success, "The kitchen is finished and signed off. · 2026-10-26");
+  });
+
+  it("labels a saved-record falsifier fallback as Check when the block is the only source", () => {
+    const readPilot = extractLookbackCard({
+      block: [
+        "version: 1",
+        "date: 2026-10-12",
+        "title: Raise price",
+        "prediction: ",
+        "verdict: shaky",
+        "falsifier: Read the pilot's real conversion numbers.",
+        "confidence: ",
+        "review: 2026-10-26",
+      ].join("\n"),
+    });
+    assert.equal(readPilot.successLabel, "Check");
+    assert.equal(readPilot.success, "Read the pilot's real conversion numbers. · 2026-10-26");
+
+    const showPrice = extractLookbackCard({
+      block: [
+        "version: 1",
+        "date: 2026-10-12",
+        "title: Raise price",
+        "prediction: ",
+        "verdict: shaky",
+        "falsifier: Show the new price to one in ten new signups for two weeks.",
+        "confidence: ",
+        "review: 2026-11-02",
+      ].join("\n"),
+    });
+    assert.equal(showPrice.successLabel, "Check");
+    assert.equal(showPrice.success, "Show the new price to one in ten new signups for two weeks. · 2026-11-02");
+  });
+
+  it("keeps Success looks like for a stored prediction or goal, from fields or a saved block", () => {
+    const predictionFields = extractLookbackCard({
+      title: "Raise price",
+      prediction: "Conversion stays above 4% after the new price.",
+      falsifier: "Read the pilot's real conversion numbers.",
+      review: "2026-10-26",
+    });
+    assert.equal(predictionFields.successLabel, "Success looks like");
+    assert.match(predictionFields.success, /Conversion stays above 4% after the new price/);
+
+    const goalFields = extractLookbackCard({
+      title: "Raise price",
+      goal: "Keep monthly revenue at least where it is now.",
+      falsifier: "Show the new price to one in ten new signups for two weeks.",
+      review: "2026-10-26",
+    });
+    assert.equal(goalFields.successLabel, "Success looks like");
+    assert.match(goalFields.success, /Keep monthly revenue at least where it is now/);
+
+    const predictionBlock = extractLookbackCard({
+      block: [
+        "version: 1",
+        "date: 2026-10-12",
+        "title: Raise price",
+        "prediction: Conversion stays above 4% after the new price.",
+        "verdict: shaky",
+        "falsifier: Read the pilot's real conversion numbers.",
+        "confidence: ",
+        "review: 2026-10-26",
+      ].join("\n"),
+    });
+    assert.equal(predictionBlock.successLabel, "Success looks like");
+    assert.match(predictionBlock.success, /Conversion stays above 4% after the new price/);
+
+    const goalBlock = extractLookbackCard({
+      block: [
+        "version: 1",
+        "date: 2026-10-12",
+        "title: Raise price",
+        "prediction: ",
+        "verdict: shaky",
+        "falsifier: Show the new price to one in ten new signups for two weeks.",
+        "confidence: ",
+        "review: 2026-10-26",
+        "goal: Keep monthly revenue at least where it is now.",
+      ].join("\n"),
+    });
+    assert.equal(goalBlock.successLabel, "Success looks like");
+    assert.match(goalBlock.success, /Keep monthly revenue at least where it is now/);
+  });
+
   it("omits Success when nothing observable was stored", () => {
     const card = extractLookbackCard(row({ falsifier: "none named", prediction: "", goal: "", review: "" }));
     assert.equal(card.success, "");
+    const missing = extractLookbackCard({ title: "Raise price", falsifier: "", prediction: "", goal: "", review: "" });
+    assert.equal(missing.success, "");
+    const namedNone = extractLookbackCard({
+      block: [
+        "version: 1",
+        "date: 2026-10-12",
+        "title: Raise price",
+        "prediction: ",
+        "verdict: shaky",
+        "falsifier: none named",
+        "confidence: ",
+        "review: ",
+      ].join("\n"),
+    });
+    assert.equal(namedNone.success, "");
   });
 
   it("counts fill rate from extracted cards", () => {
