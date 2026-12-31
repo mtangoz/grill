@@ -4,11 +4,12 @@
  * Waitlist is sign-ups. Founding members are how many of the 100 numbers are assigned. Start views and tagged /start?ref= and /?ref= counts are top-of-funnel, not users.
  * Connect attempts and signed-in connects are MCP initialize calls between /start and a grill. They are not users.
  * The keys are the same strings the writers use. This file does not
- * import those writers, so the report can ship on its own.
+ * import those writers, so the report can ship on its own. The waiting-only
+ * email split loads hosted readers only when GRILL_RECORD_KEY is set.
  */
 import { redisCommand } from "../api/_account.mjs";
 import { isoDay, mcpDayKey } from "./hostedCore.mjs";
-import { readEmailExperiment } from "./impactDigest.mjs";
+import { impactDigestWeek, readEmailExperiment } from "./impactDigest.mjs";
 
 export const PAID_INTENT_KEYS = Object.freeze({
   pricing: "grill:metric:paid_intent_pricing",
@@ -124,14 +125,31 @@ export async function scanStartRefLabels(command, limits = START_REF_SCAN) {
  */
 export const INSTALL_PINGS_KEY = "grill:ping:unique";
 
-/** The weekly email test in two lines. Counts only. */
+/** The weekly email test in two lines, plus a waiting-only split when that split was read. Counts only. */
 export function emailTestLines(test) {
   if (!test) return [];
   const rate = (row) => `${row.returned}/${row.weeks} returned (${row.activity} grill or look-back, ${row.tapOnly} tap only)`;
-  return [
+  const lines = [
     `email test: ${test.recipients} people, ${test.sends} sends, ${test.ready ? "ready to decide" : "not ready"}, guardrail ${test.guardrail}, clicks ${test.clicks}`,
     `email test arms: sent ${rate(test.send)} · held out ${rate(test.holdout)}`,
   ];
+  if (test.waitingSend && test.waitingHoldout && test.otherSend && test.otherHoldout) {
+    lines.push(
+      `email test waiting-only: sent ${rate(test.waitingSend)} · held out ${rate(test.waitingHoldout)} · other weeks sent ${rate(test.otherSend)} · held out ${rate(test.otherHoldout)}`,
+    );
+  }
+  return lines;
+}
+
+/** Classify eligible person-weeks from current records and drafts. No new stored field. */
+async function emailWeekKind(env, fetchImpl) {
+  const key = typeof env.GRILL_RECORD_KEY === "string" ? env.GRILL_RECORD_KEY.trim() : "";
+  if (!key) return null;
+  const hosted = await import("../api/_hosted.mjs");
+  return async (accountId, weekKey) => {
+    const week = impactDigestWeek(Date.parse(`${weekKey}T18:00:00Z`));
+    return hosted.impactDigestKindForAccount(accountId, week, { env, fetch: fetchImpl });
+  };
 }
 
 export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, now = Date.now()) {
@@ -188,7 +206,7 @@ export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, 
     emailLookbacks: await n(IMPACT_EMAIL_KEYS.lookbacks),
     emailUnsubscribes: await n(IMPACT_EMAIL_KEYS.unsubscribes),
     installPings: await n(INSTALL_PINGS_KEY),
-    emailTest: await readEmailExperiment(command).catch(() => null),
+    emailTest: await readEmailExperiment(command, now, await emailWeekKind(env, fetchImpl).catch(() => null)).catch(() => null),
   };
 }
 

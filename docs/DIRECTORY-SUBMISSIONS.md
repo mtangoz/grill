@@ -71,9 +71,9 @@ Each answer below is quoted word for word from [grillyour.ai/data-flow](https://
 > Your account holds your email address and the label of the link you first arrived from (for example askgrill), used only to count which outreach brings users. The time, cost and judge model of your last 400 grills.
 
 **Does Grill send email?**
-> It is on unless you turn it off. It goes on a Friday at 18:00 UTC when your account saved a decision that week or has an eligible look-back. It is sent through Resend.
+> It is on unless you turn it off. It goes on a Friday at 18:00 UTC when your account saved a decision that week, has an eligible look-back, or has a grill waiting for you to say what you decided. It is sent through Resend.
 
-> To write it, a job opens kept records each Friday.
+> To write it, a job opens kept records and waiting drafts each Friday.
 
 > Sending is set to stop after 19 March 2027.
 

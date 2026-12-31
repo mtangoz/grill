@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { FUNNEL_KEYS as HOSTED_FUNNEL_KEYS, MCP_CONNECT_KEY as HOSTED_MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY as HOSTED_MCP_SIGNED_IN_KEY, mcpDayKey } from "./hostedCore.mjs";
 import { IMPACT_LOOKBACKS_KEY, IMPACT_UNSUB_KEY } from "./impactDigest.mjs";
 import { normalizeRef } from "../api/_start.mjs";
-import { FOUNDING_COUNT_KEY, FREE_TO_PAID_KEY, FUNNEL_KEYS, IMPACT_EMAIL_KEYS, INSTALL_PINGS_KEY, MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY, PAID_INTENT_KEYS, START_REF_LABELS, START_VIEWS_KEY, WAITLIST_SIGNUPS_KEY, mcpSignedInDayTotals, readWeeklyMetrics, startRefLine, weeklyMetricLines } from "./weeklyMetricsCore.mjs";
+import { FOUNDING_COUNT_KEY, FREE_TO_PAID_KEY, FUNNEL_KEYS, IMPACT_EMAIL_KEYS, INSTALL_PINGS_KEY, MCP_CONNECT_KEY, MCP_SIGNED_IN_KEY, PAID_INTENT_KEYS, START_REF_LABELS, START_VIEWS_KEY, WAITLIST_SIGNUPS_KEY, emailTestLines, mcpSignedInDayTotals, readWeeklyMetrics, startRefLine, weeklyMetricLines } from "./weeklyMetricsCore.mjs";
 import * as weekly from "./weeklyMetricsCore.mjs";
 
 /** The bounds of the label scan. Pinned here, so a change to them is a change to this test. */
@@ -314,6 +314,29 @@ describe("weekly metrics", () => {
     const snapshot = readFileSync(join(ROOT, "scripts/snapshot.sh"), "utf8");
     assert.match(snapshot, /notify-interest\.mjs/);
     assert.match(snapshot, /weekly-metrics\.mjs >> metrics\.jsonl/);
+  });
+
+  it("prints waiting-only email weeks apart from other eligible weeks", () => {
+    const empty = { weeks: 0, returned: 0, activity: 0, tapOnly: 0 };
+    const lines = emailTestLines({
+      recipients: 2,
+      sends: 2,
+      ready: false,
+      guardrail: "ok",
+      clicks: 0,
+      send: { weeks: 2, returned: 1, activity: 1, tapOnly: 0 },
+      holdout: { weeks: 2, returned: 0, activity: 0, tapOnly: 0 },
+      waitingSend: { weeks: 1, returned: 1, activity: 1, tapOnly: 0 },
+      waitingHoldout: { weeks: 1, returned: 0, activity: 0, tapOnly: 0 },
+      otherSend: { weeks: 1, returned: 0, activity: 0, tapOnly: 0 },
+      otherHoldout: empty,
+    });
+    assert.equal(lines.length, 3);
+    assert.equal(
+      lines[2],
+      "email test waiting-only: sent 1/1 returned (1 grill or look-back, 0 tap only) · held out 0/1 returned (0 grill or look-back, 0 tap only) · other weeks sent 0/1 returned (0 grill or look-back, 0 tap only) · held out 0/0 returned (0 grill or look-back, 0 tap only)",
+    );
+    assert.equal(emailTestLines({ recipients: 0, sends: 0, ready: false, guardrail: "ok", clicks: 0, send: empty, holdout: empty }).length, 2);
   });
 
 });

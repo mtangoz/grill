@@ -54,4 +54,26 @@ describe("weekly email test design", () => {
     const bad = experimentReadout(weeks, { recipients: 10, sends: 10, unsubscribes: 2 }, Date.parse("2026-11-17T00:00:00Z"));
     assert.equal(bad.guardrail, "pause");
   });
+
+  it("splits waiting-only person-weeks from weeks with a due look-back or this week's grills", () => {
+    const weeks = [
+      {
+        key: "2027-01-08",
+        send: ["wait", "impact"],
+        holdout: ["held-wait", "held-impact"],
+        waitingSend: ["wait"],
+        waitingHoldout: ["held-wait"],
+        grill: ["wait"],
+        lookback: [],
+        tap: [],
+        clicks: 0,
+      },
+    ];
+    const rows = experimentReadout(weeks, { recipients: 2, sends: 2, unsubscribes: 0 }, Date.parse("2027-01-16T00:00:00Z"));
+    assert.deepEqual(rows.send, { weeks: 2, returned: 1, activity: 1, tapOnly: 0 });
+    assert.deepEqual(rows.waitingSend, { weeks: 1, returned: 1, activity: 1, tapOnly: 0 });
+    assert.deepEqual(rows.otherSend, { weeks: 1, returned: 0, activity: 0, tapOnly: 0 });
+    assert.deepEqual(rows.waitingHoldout, { weeks: 1, returned: 0, activity: 0, tapOnly: 0 });
+    assert.deepEqual(rows.otherHoldout, { weeks: 1, returned: 0, activity: 0, tapOnly: 0 });
+  });
 });
