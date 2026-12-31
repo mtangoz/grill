@@ -71,9 +71,12 @@ function orOptions(title) {
   const clean = oneLine(title);
   const match = clean.match(/^(.{2,40}?)\s+or\s+(.{2,40})$/i);
   if (!match) return [];
-  const left = oneLine(match[1]).replace(/^(should|shall|do|does|can)\s+(we|i|you)\s+/i, "");
+  const left = oneLine(match[1])
+    .replace(/^(should|shall|do|does|can)\s+(?:we|i|you|the\s+\w+)\s+/i, "")
+    .replace(/\?+$/, "");
   const right = oneLine(match[2]).replace(/\?+$/, "");
   if (!left || !right || left.includes(",") || right.includes(",")) return [];
+  if (/^(should|shall|whether|which|what)\b/i.test(left)) return [];
   if (left.split(" ").length > 6 || right.split(" ").length > 6) return [];
   return [left, right];
 }
@@ -102,7 +105,7 @@ function normalizeChoice(text) {
 function numberedIndexes(choice) {
   const clean = oneLine(choice);
   const found = new Set();
-  const approve = clean.match(/(?:approve|hold|keep|drop|do|pick|choose)\s+([1-9]\d*(?:\s*(?:,|and)\s*[1-9]\d*)*)/i);
+  const approve = clean.match(/\b(?:approve|hold|keep|drop|do|pick|choose)\s+([1-9]\d*(?:\s*(?:,|and)\s*[1-9]\d*)*)\b(?!\s+[a-z])/i);
   if (approve) {
     for (const n of approve[1].match(/[1-9]\d*/g) || []) found.add(Number(n));
   }
@@ -222,7 +225,7 @@ export function fillRate(cards, key) {
   if (!list.length) return 0;
   const filled = list.filter((card) => {
     if (key === "options") return card.optionsRecorded === true;
-    if (key === "why") return Boolean(card.why);
+    if (key === "why") return Boolean(card.why) && card.why !== "Not given";
     return Boolean(card[key]);
   }).length;
   return filled / list.length;

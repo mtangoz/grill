@@ -521,7 +521,7 @@ describe("the Your grills list row", () => {
     const title = "Switch onboarding to a single-question flow before the verdict is shown to new users on mobile, and keep the old flow for desktop for two weeks";
     const html = renderDecisionsForTest({ records: "keep" }, [{ id: "a1", title, block: `version: 1\ndate: 2026-10-01\ntitle: ${title}\nverdict: solid\nreview: 2026-12-01` }], { now: Date.parse("2026-11-08T12:00:00Z") });
     assert.equal(html.includes(`>${title}</a>`), false, "the list shortens a long title");
-    assert.match(html, /class="record-title"[^>]*>Switch onboarding to a single-question/);
+    assert.match(html, /<summary>Switch onboarding to a single-question/);
     assert.ok(html.includes(title), "the full decision stays under the brief title");
   });
 

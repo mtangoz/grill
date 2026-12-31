@@ -4507,7 +4507,7 @@ function lookbackLines(item, now, kind) {
   return `<div class="look-back-card">
       ${extracted.decision ? `<p class="look-line"><span class="look-label">Decision</span> ${esc(extracted.decision)}</p>` : ""}
       ${waiting ? "" : optionsLine}
-      ${waiting ? "" : `<p class="look-line"><span class="look-label">Why</span> ${esc(extracted.why)}</p>`}
+      ${!waiting && extracted.why ? `<p class="look-line"><span class="look-label">Why</span> ${esc(extracted.why)}</p>` : ""}
       ${successText ? `<p class="look-line"><span class="look-label">${esc(extracted.successLabel)}</span> ${esc(successText)}</p>` : ""}
       <p class="verdict-badge">${esc(verdict)}</p>
       ${!sameCheck && check && check !== cheap ? `<p class="look-line"><span class="look-label">${extracted.checkNowIsTask ? "Check" : "What to check now"}</span> ${esc(check)}</p>` : ""}
@@ -4567,9 +4567,7 @@ function renderGrillCard(item, now, { kind = "", open = false, query = {} } = {}
   const id = esc(item.id);
   const href = waiting ? "" : listHref({ id: item.id, type: query.type, source: query.source });
   const group = kind || (waiting ? "waiting" : decisionGroup(item, now));
-  const summary = waiting
-    ? esc(title)
-    : `<a class="record-title" href="${esc(href)}">${esc(title)}</a>`;
+  const summary = esc(title);
   const actions = waiting
     ? waitingPickForm(id)
     : `${item.noLookback === true ? "" : resultTaps(item, { tooEarly: group === "due", listCard: true })}`;
@@ -4577,6 +4575,7 @@ function renderGrillCard(item, now, { kind = "", open = false, query = {} } = {}
       <span id="${id}" class="card-anchor"></span>
       <details class="grill-card"${open ? " open" : ""}>
         <summary>${summary}</summary>
+        ${href ? `<p class="small"><a class="record-title" href="${esc(href)}">Open this record</a></p>` : ""}
         ${lookbackLines(item, now, group)}
         ${earlierVersionsLine(item.earlierCount) ? `<p class="small">${esc(earlierVersionsLine(item.earlierCount))}</p>` : ""}
         ${item.noLookback === true ? `<p class="meta">No look-back needed</p>` : ""}

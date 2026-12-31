@@ -499,7 +499,8 @@ const INPLACE_SCRIPT = `<script>
   function openHashCard() {
     var raw = String(window.location.hash || "").replace(/^#/, "");
     if (!raw) return;
-    var id = decodeURIComponent(raw);
+    var id = raw;
+    try { id = decodeURIComponent(raw); } catch (error) { return; }
     var node = document.getElementById(id) || document.getElementById("grill-" + id) || document.getElementById("draft-" + id);
     if (!node) return;
     var card = node.matches && node.matches("details.grill-card") ? node : node.querySelector && node.querySelector("details.grill-card");
@@ -578,7 +579,6 @@ const INPLACE_SCRIPT = `<script>
         again.setAttribute("tabindex", "-1");
         again.focus({ preventScroll: true });
         window.scrollTo(0, y);
-        openHashCard();
       });
     }).catch(function () {
       var current = button && document.contains(button) ? button : null;

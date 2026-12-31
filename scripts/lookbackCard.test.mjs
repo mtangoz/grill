@@ -77,6 +77,31 @@ describe("look-back card extractor", () => {
   it("leaves Decision out when the stored title is too long to show as one line", () => {
     const card = extractLookbackCard(row({ title: `${"word ".repeat(40)}end` }));
     assert.equal(card.decision, "");
+    assert.ok(card.decisionConfidence < LOOKBACK_LINE_MIN);
+  });
+
+  it("does not treat a quantity in the choice as an option index", () => {
+    const card = extractLookbackCard(
+      row({
+        decided: "keep 2 engineers",
+        options: ["Hire a contractor", "Keep the work in house"],
+      }),
+    );
+    assert.equal(card.options.every((chip) => chip.chosen === false), true);
+  });
+
+  it("strips a question stem before reading or-options", () => {
+    const card = extractLookbackCard(
+      row({
+        title: "Should the team hire a contractor or keep the work in house?",
+        question: "Should the team hire a contractor or keep the work in house?",
+        decided: "Hire a contractor",
+        options: [],
+      }),
+    );
+    assert.equal(card.optionsRecorded, true);
+    assert.equal(card.options[0].full, "hire a contractor");
+    assert.equal(card.options[0].chosen, true);
   });
 
   it("uses the first line of a stored title, not the numbered list under it", () => {
@@ -104,6 +129,9 @@ describe("look-back card extractor", () => {
     assert.equal(choiceMatchesOption("2", "Keep the work in house", 1), true);
     assert.equal(choiceMatchesOption("Hire a contractor", "Keep the work in house", 1), false);
     assert.equal(choiceMatchesOption("Going ahead.", "Hire a contractor", 0), false);
+    assert.equal(choiceMatchesOption("keep 2 engineers", "Do nothing", 1), false);
+    assert.equal(choiceMatchesOption("todo 1", "First option", 0), false);
+    assert.equal(choiceMatchesOption("keep 2", "Add a second reminder", 1), true);
     const card = extractLookbackCard(
       row({
         decided: "Going ahead.",
@@ -141,7 +169,7 @@ describe("look-back card extractor", () => {
       extractLookbackCard(row({ question: "Should we hire?", prediction: "The kitchen is usable by 1 December" })),
       extractLookbackCard(row({ title: `${"word ".repeat(40)}end`, falsifier: "none named", review: "" })),
     ];
-    assert.equal(fillRate(cards, "decision") > 0, true);
-    assert.equal(fillRate(cards, "why"), 1);
+    assert.equal(fillRate(cards, "decision"), 0.5);
+    assert.equal(fillRate(cards, "why"), 0);
   });
 });

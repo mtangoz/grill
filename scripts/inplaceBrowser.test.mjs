@@ -427,7 +427,7 @@ describe("in-place saves in a browser", { concurrency: false }, () => {
             const card = document.querySelector("details.grill-card");
             if (card) card.open = true;
             const text = document.querySelector("main")?.innerText || "";
-            const titles = document.querySelectorAll("details.grill-card > summary .record-title").length;
+            const titles = document.querySelectorAll("details.grill-card > summary").length;
             const note = document.querySelector('input[name="note"]');
             return {
               titles,
