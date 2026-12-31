@@ -86,6 +86,27 @@ export function impactLookbackRows(rows) {
   return latestInChain(Array.isArray(rows) ? rows : []).filter((row) => row?.noLookback !== true);
 }
 
+/**
+ * Waiting grills the Friday note may count. Same set as Your grills: fold records
+ * and drafts together, keep only the latest item of each chain, and keep that item
+ * only when it is still a draft. A chain whose latest version is marked no look-back
+ * needed stays out, including an earlier draft that version replaced.
+ */
+export function waitingDigestRows(records, drafts) {
+  const saved = Array.isArray(records) ? records : [];
+  const pending = Array.isArray(drafts) ? drafts : [];
+  const pendingIds = new Set(pending.map((row) => row?.id).filter(Boolean));
+  return latestInChain([...saved, ...pending]).filter((row) => pendingIds.has(row?.id) && row?.noLookback !== true);
+}
+
+/** One short line: the count and the Your grills link. No titles or verdicts. */
+export function waitingImpactLine(count, decisionsUrl) {
+  const n = Math.floor(Number(count) || 0);
+  if (n < 1) return "";
+  const head = n === 1 ? "1 grill is waiting for you to say what you decided" : `${n} grills are waiting for you to say what you decided`;
+  return `${head}: ${decisionsUrl}`;
+}
+
 function byReviewThenId(a, b) {
   const left = reviewDay(a);
   const right = reviewDay(b);
@@ -127,7 +148,7 @@ export function outcomeConfirmUrl(origin, id, value) {
 }
 
 /** The note body. A zero count is left out. No verdict text. The detail line matches Your grills. */
-export function impactDigestText({ changed, count, unknown = 0, doubted, flagged, lookbacks, decisionsUrl, unsubscribeUrl, settingsUrl }) {
+export function impactDigestText({ changed, count, unknown = 0, doubted, flagged, lookbacks, waiting = 0, decisionsUrl, unsubscribeUrl, settingsUrl }) {
   const lines = [];
   if (count > 0) lines.push(`This week: ${changed} of ${count} grills changed your call.`);
   const detail = impactDetailLine({ unknown: Number(unknown) || 0, doubted: Number(doubted) || 0, flagged: Number(flagged) || 0 });
@@ -140,6 +161,11 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
     lines.push(`Didn't: ${item.no}`);
     lines.push(`Mixed: ${item.mixed}`);
   }
+  const waitingLine = waitingImpactLine(waiting, decisionsUrl);
+  if (waitingLine) {
+    if (lines.length) lines.push("");
+    lines.push(waitingLine);
+  }
   lines.push("");
   lines.push(`Your grills → ${decisionsUrl}`);
   lines.push("");
@@ -149,16 +175,31 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
 }
 
 /**
+ * Why this account would get a Friday note, or null when there is nothing to say.
+ * "impact" is this week's saved grills or a due look-back. "waiting" is only waiting grills.
+ */
+export function impactDigestKind(rows, window, drafts = []) {
+  const counted = impactDigestRows(rows);
+  const grills = weekGrills(counted, window.startMs, window.endMs);
+  const due = newlyDueLookbacks(impactLookbackRows(rows), window.startMs, window.endMs);
+  if (grills.length || due.length) return "impact";
+  if (waitingDigestRows(rows, drafts).length) return "waiting";
+  return null;
+}
+
+/**
  * One account's note for this week, or null when there is nothing new to say.
  * The counts are grillImpact on this week's grills only.
  * Records marked no look-back needed stay out of the weekly counts and the look-back list.
  * Look-back reminders use only the latest saved version of each revision chain.
+ * Waiting grills add one count-and-link line, and a waiting-only account still qualifies.
  */
-export function digestForAccount(rows, window, urls) {
+export function digestForAccount(rows, window, urls, drafts = []) {
   const counted = impactDigestRows(rows);
   const grills = weekGrills(counted, window.startMs, window.endMs);
   const due = newlyDueLookbacks(impactLookbackRows(rows), window.startMs, window.endMs);
-  if (!grills.length && !due.length) return null;
+  const waiting = waitingDigestRows(rows, drafts);
+  if (!grills.length && !due.length && !waiting.length) return null;
   const summary = grillImpact(grills);
   const text = impactDigestText({
     changed: summary.changed,
@@ -173,11 +214,12 @@ export function digestForAccount(rows, window, urls) {
       no: urls.outcome(item.id, "no"),
       mixed: urls.outcome(item.id, "mixed"),
     })),
+    waiting: waiting.length,
     decisionsUrl: urls.decisions,
     unsubscribeUrl: urls.unsubscribe,
     settingsUrl: urls.settings,
   });
-  return { subject: IMPACT_EMAIL_SUBJECT, text };
+  return { subject: IMPACT_EMAIL_SUBJECT, text, waitingOnly: !grills.length && !due.length };
 }
 
 export function sealImpactToken(accountId, secret, exp) {
@@ -261,11 +303,25 @@ function add(a, b) {
 export function experimentReadout(weeks, totals, now = Date.now()) {
   let send = { weeks: 0, returned: 0, activity: 0, tapOnly: 0 };
   let holdout = { ...send };
+  let waitingSend = { ...send };
+  let waitingHoldout = { ...send };
+  let otherSend = { ...send };
+  let otherHoldout = { ...send };
+  let split = false;
   let clicks = 0;
   for (const week of weeks || []) {
     const sets = { grill: new Set(week.grill || []), lookback: new Set(week.lookback || []), tap: new Set(week.tap || []) };
     send = add(send, armRow(week.send || [], sets));
     holdout = add(holdout, armRow(week.holdout || [], sets));
+    if (Array.isArray(week.waitingSend) || Array.isArray(week.waitingHoldout)) {
+      split = true;
+      const waitingSendIds = new Set(week.waitingSend || []);
+      const waitingHoldoutIds = new Set(week.waitingHoldout || []);
+      waitingSend = add(waitingSend, armRow([...waitingSendIds], sets));
+      waitingHoldout = add(waitingHoldout, armRow([...waitingHoldoutIds], sets));
+      otherSend = add(otherSend, armRow((week.send || []).filter((id) => !waitingSendIds.has(id)), sets));
+      otherHoldout = add(otherHoldout, armRow((week.holdout || []).filter((id) => !waitingHoldoutIds.has(id)), sets));
+    }
     clicks += Number(week.clicks) || 0;
   }
   const recipients = Number(totals?.recipients) || 0;
@@ -275,7 +331,14 @@ export function experimentReadout(weeks, totals, now = Date.now()) {
   const settleFrom = reached && totals?.lastSendWeek ? totals.lastSendWeek : reached ? null : IMPACT_PILOT_LAST;
   const ready = Boolean(settleFrom) && now >= Date.parse(`${settleFrom}T18:00:00Z`) + 7 * DAY_MS;
   const guardrail = recipients > 0 && unsubscribes / recipients > IMPACT_DECISION.unsubscribeShare ? "pause" : "ok";
-  return { ready, reached, recipients, sends, unsubscribes, clicks, send, holdout, guardrail };
+  const readout = { ready, reached, recipients, sends, unsubscribes, clicks, send, holdout, guardrail };
+  if (split) {
+    readout.waitingSend = waitingSend;
+    readout.waitingHoldout = waitingHoldout;
+    readout.otherSend = otherSend;
+    readout.otherHoldout = otherHoldout;
+  }
+  return readout;
 }
 
 /** Every pilot Friday key up to now. */
@@ -286,7 +349,7 @@ export function pilotWeeksSoFar(now = Date.now()) {
 }
 
 /** Reads the test sets through a Redis command function, then the pre-set readout. Ids stay in memory. */
-export async function readEmailExperiment(command, now = Date.now()) {
+export async function readEmailExperiment(command, now = Date.now(), kindOf = null) {
   const weeks = [];
   let lastSendWeek = null;
   const seen = new Set();
@@ -299,6 +362,16 @@ export async function readEmailExperiment(command, now = Date.now()) {
     };
     const week = { key, send: await list("send"), holdout: await list("holdout"), grill: await list("grill"), lookback: await list("lookback"), tap: await list("tap") };
     week.clicks = Number(await command(["GET", impactExpKey(key, "clicks")])) || 0;
+    if (typeof kindOf === "function") {
+      week.waitingSend = [];
+      week.waitingHoldout = [];
+      for (const id of week.send) {
+        if ((await kindOf(id, key)) === "waiting") week.waitingSend.push(id);
+      }
+      for (const id of week.holdout) {
+        if ((await kindOf(id, key)) === "waiting") week.waitingHoldout.push(id);
+      }
+    }
     weeks.push(week);
     for (const id of week.send) seen.add(id);
     sends += week.send.length;

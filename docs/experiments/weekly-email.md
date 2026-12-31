@@ -49,7 +49,7 @@ The kill threshold for the record bet ([STRATEGY.md](../STRATEGY.md)) counts loo
 
 ## Where to read it
 
-`node scripts/weekly-metrics.mjs` prints two `email test:` lines: people, sends, ready or not, guardrail, clicks, and each group's returns.
+`node scripts/weekly-metrics.mjs` prints two `email test:` lines: people, sends, ready or not, guardrail, clicks, and each group's returns. When a week's readout includes the waiting-only split, one more line reports waiting-only weeks apart from weeks with a due look-back or this week's grills.
 
 ## Grill of this plan (8 Nov 2026)
 
@@ -61,3 +61,4 @@ Verdict: **Solid if**. Defensible as a directional decision, not proof of a rete
 
 - 2026-11-13: no number changed. A proposed paragraph under the first-grill records question would tell people that Grill may email them on a Monday while this test runs. Both groups would see it, so the comparison stays like for like. It is not live until the branch that carries it is merged and deployed.
 - 2026-12-27: zero emails had been sent under the Nov 9 Monday schedule, so before enabling Resend the send slot was moved to Friday 18:00 UTC with the 12-week backstop reset to 2027-01-01 through 2027-03-19, and due high-stakes look-backs (up to 3 total) are now included even if overdue from an earlier week.
+- 2026-12-31: weeks where an account has only waiting grills now count as eligible person-weeks for both groups (held-out accounts in such weeks count as would-have-received), so the comparison stays like for like.

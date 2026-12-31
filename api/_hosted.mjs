@@ -5470,7 +5470,7 @@ function renderImpactEmail(account, field = "") {
     ? `<button type="submit" name="value" value="off">Turn off weekly email</button>`
     : `<button type="submit" name="value" value="on">Turn on weekly email</button>`;
   const detail = on
-    ? `<p>A Friday note when a grill changed your call, or a look-back comes due. A quiet week sends nothing.</p>`
+    ? `<p>A Friday note when a grill changed your call, a look-back comes due, or a grill is waiting for your call. A quiet week sends nothing.</p>`
     : `<p>The Friday note stays off until you turn it on.</p>`;
   return `<section class="setting" id="weekly-email">
     <form method="post" action="/account">${field}<input type="hidden" name="action" value="impact-email">${settingRow("Weekly email", on ? "On" : "Off", on ? "on" : "off", button)}</form>
@@ -7129,8 +7129,8 @@ async function impactUnsubscribe(token, deps) {
 }
 
 /**
- * The Monday batch. Opt-out: every signed-in account is included until they turn it off.
- * A week with no new grill and no newly due look-back sends nothing. One send per address per week.
+ * The Friday batch. Opt-out: every signed-in account is included until they turn it off.
+ * A week with no new grill, no newly due look-back and no waiting grill sends nothing. One send per address per week.
  */
 export async function runImpactDigest(deps) {
   if (!hostedEnabled(deps.env)) return { sent: 0, skipped: 0, reason: "off" };
@@ -7155,6 +7155,7 @@ export async function runImpactDigest(deps) {
     }
     const email = String(account.email).trim().toLowerCase();
     const rows = await loadRecords(account, deps);
+    const drafts = await loadPendings(account, deps);
     const token = sealImpactToken(account.id, recordKey, now + 60 * 24 * 60 * 60 * 1000);
     const unsubscribe = `${origin}/account?unsubscribe=${encodeURIComponent(token)}`;
     const packed = digestForAccount(rows, week, {
@@ -7163,7 +7164,7 @@ export async function runImpactDigest(deps) {
       decisions: `${origin}/decisions?from=email`,
       unsubscribe,
       settings: `${origin}/account`,
-    });
+    }, drafts);
     if (!packed) {
       skipped += 1;
       continue;

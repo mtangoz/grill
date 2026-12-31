@@ -124,14 +124,20 @@ export async function scanStartRefLabels(command, limits = START_REF_SCAN) {
  */
 export const INSTALL_PINGS_KEY = "grill:ping:unique";
 
-/** The weekly email test in two lines. Counts only. */
+/** The weekly email test in two lines, plus a waiting-only split when that split was read. Counts only. */
 export function emailTestLines(test) {
   if (!test) return [];
   const rate = (row) => `${row.returned}/${row.weeks} returned (${row.activity} grill or look-back, ${row.tapOnly} tap only)`;
-  return [
+  const lines = [
     `email test: ${test.recipients} people, ${test.sends} sends, ${test.ready ? "ready to decide" : "not ready"}, guardrail ${test.guardrail}, clicks ${test.clicks}`,
     `email test arms: sent ${rate(test.send)} · held out ${rate(test.holdout)}`,
   ];
+  if (test.waitingSend && test.waitingHoldout && test.otherSend && test.otherHoldout) {
+    lines.push(
+      `email test waiting-only: sent ${rate(test.waitingSend)} · held out ${rate(test.waitingHoldout)} · other weeks sent ${rate(test.otherSend)} · held out ${rate(test.otherHoldout)}`,
+    );
+  }
+  return lines;
 }
 
 export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, now = Date.now()) {
@@ -188,7 +194,7 @@ export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, 
     emailLookbacks: await n(IMPACT_EMAIL_KEYS.lookbacks),
     emailUnsubscribes: await n(IMPACT_EMAIL_KEYS.unsubscribes),
     installPings: await n(INSTALL_PINGS_KEY),
-    emailTest: await readEmailExperiment(command).catch(() => null),
+    emailTest: await readEmailExperiment(command, now).catch(() => null),
   };
 }
 

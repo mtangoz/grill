@@ -441,12 +441,13 @@ describe("stakes and ranked look-backs on /decisions", () => {
 });
 
 describe("Friday impact digest ranks high-stakes look-backs", () => {
-  it("keeps waiting-draft copy out of the digest and ranks by stakes", () => {
+  it("keeps waiting-draft titles out of the digest and ranks by stakes", () => {
     const source = readFileSync(join(ROOT, "scripts/impactDigest.mjs"), "utf8");
     assert.match(source, /export function digestForAccount/);
     assert.match(source, /export function newlyDueLookbacks/);
     assert.match(source, /stakesOf/);
-    assert.equal(source.includes("waiting draft"), false);
+    assert.match(source, /waitingImpactLine/);
     assert.equal(source.includes("Not yet, ask me later"), false);
+    assert.doesNotMatch(source, /waitingImpactLine[\s\S]*draft\.title|draft\.title[\s\S]*waitingImpactLine/);
   });
 });

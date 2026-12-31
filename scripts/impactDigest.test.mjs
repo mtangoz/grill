@@ -13,9 +13,12 @@ import {
   IMPACT_EMAIL_SUBJECT,
   digestForAccount,
   emailReturnWeek,
+  impactDigestKind,
   impactDigestRows,
   impactLookbackRows,
   impactDigestText,
+  waitingDigestRows,
+  waitingImpactLine,
   impactDigestWeek,
   impactEmailOn,
   impactSentKey,
@@ -508,6 +511,127 @@ describe("weekly impact email copy", () => {
     assert.equal((threeDigest.text.match(/Look-back due:/g) || []).length, 1);
   });
 
+  it("adds a waiting count and link, with no decision details, and leaves counts and look-backs unchanged", () => {
+    const waiting = [
+      {
+        id: "wait-1",
+        title: "Hire the contractor",
+        createdAt: "2027-01-04T12:00:00.000Z",
+        date: "2027-01-04",
+        verdict: "doesn't hold up",
+        revisesId: "",
+        supersedes: "",
+      },
+    ];
+    assert.equal(waitingImpactLine(1, DIGEST_URLS.decisions), "1 grill is waiting for you to say what you decided: https://grillyour.ai/decisions");
+    assert.equal(waitingImpactLine(2, DIGEST_URLS.decisions), "2 grills are waiting for you to say what you decided: https://grillyour.ai/decisions");
+    const onlyWaiting = digestForAccount([], WINDOW, DIGEST_URLS, waiting);
+    assert.equal(onlyWaiting.waitingOnly, true);
+    assert.match(onlyWaiting.text, /^1 grill is waiting for you to say what you decided: https:\/\/grillyour\.ai\/decisions\n/);
+    assert.match(onlyWaiting.text, /Your grills → https:\/\/grillyour\.ai\/decisions/);
+    assert.doesNotMatch(onlyWaiting.text, /Hire the contractor|doesn't hold up|This week:|Look-back due:/);
+    assert.equal(impactDigestKind([], WINDOW, waiting), "waiting");
+    const supersedesChain = [
+      { ...waiting[0], id: "wait-super-old", title: "Ship the beta on Friday" },
+      {
+        id: "wait-super-new",
+        title: "Ship the beta on Monday",
+        createdAt: "2027-01-05T12:00:00.000Z",
+        date: "2027-01-05",
+        verdict: "shaky",
+        revisesId: "",
+        supersedes: "2027-01-04 Ship the beta on Friday",
+      },
+    ];
+    assert.deepEqual(waitingDigestRows([], supersedesChain).map((item) => item.id), ["wait-super-new"]);
+    const savedRevision = digestForAccount(
+      [row({ id: "saved-latest", title: "Hire in house", createdAt: "2026-12-01T12:00:00.000Z", date: "2026-12-02", revisesId: "wait-1" })],
+      WINDOW,
+      DIGEST_URLS,
+      waiting,
+    );
+    assert.equal(savedRevision, null);
+    const threeNode = waitingDigestRows(
+      [row({ id: "mid", title: "Hire again", createdAt: "2026-12-02T12:00:00.000Z", date: "2026-12-02", revisesId: "wait-1", noLookback: true })],
+      [
+        waiting[0],
+        { id: "latest-wait", title: "Hire later", createdAt: "2026-12-03T12:00:00.000Z", date: "2026-12-03", revisesId: "mid", verdict: "shaky" },
+      ],
+    );
+    assert.deepEqual(threeNode.map((item) => item.id), ["latest-wait"]);
+
+    const revised = [
+      waiting[0],
+      {
+        id: "wait-2",
+        title: "Hire in house",
+        createdAt: "2027-01-05T12:00:00.000Z",
+        date: "2027-01-05",
+        verdict: "shaky",
+        revisesId: "wait-1",
+        supersedes: "",
+      },
+    ];
+    assert.deepEqual(waitingDigestRows([], revised).map((item) => item.id), ["wait-2"]);
+    const revisedDigest = digestForAccount([], WINDOW, DIGEST_URLS, revised);
+    assert.match(revisedDigest.text, /1 grill is waiting for you to say what you decided/);
+    assert.doesNotMatch(revisedDigest.text, /2 grills are waiting|Hire the contractor|Hire in house|shaky/);
+
+    const dismissedDraft = [{ ...waiting[0], noLookback: true }];
+    assert.deepEqual(waitingDigestRows([], dismissedDraft), []);
+    assert.equal(digestForAccount([], WINDOW, DIGEST_URLS, dismissedDraft), null);
+
+    const dismissedChain = {
+      records: [
+        row({
+          id: "kept-latest",
+          title: "Hire in house",
+          createdAt: "2026-12-01T12:00:00.000Z",
+          date: "2026-12-01",
+          revisesId: "wait-old",
+          noLookback: true,
+        }),
+      ],
+      drafts: [
+        {
+          id: "wait-old",
+          title: "Hire the contractor",
+          createdAt: "2026-11-20T12:00:00.000Z",
+          date: "2026-11-20",
+          verdict: "doesn't hold up",
+        },
+      ],
+    };
+    assert.deepEqual(waitingDigestRows(dismissedChain.records, dismissedChain.drafts), []);
+    assert.equal(digestForAccount(dismissedChain.records, WINDOW, DIGEST_URLS, dismissedChain.drafts), null);
+
+    const quiet = [row({ id: "quiet", createdAt: "2026-10-01T00:00:00.000Z", review: "2026-10-20", title: "Rename a folder", stakes: "normal" })];
+    assert.equal(digestForAccount(quiet, WINDOW, DIGEST_URLS, []), null);
+    assert.equal(impactDigestKind(quiet, WINDOW, []), null);
+
+    const mixed = digestForAccount(
+      [row({ id: "week", createdAt: "2027-01-04T12:00:00.000Z", title: "Move office", verdict: "doesn't hold up" })],
+      WINDOW,
+      DIGEST_URLS,
+      waiting,
+    );
+    assert.equal(mixed.waitingOnly, false);
+    assert.match(mixed.text, /This week: 0 of 1 grills changed your call\./);
+    assert.match(mixed.text, /1 called out \(not a confirmed change\)/);
+    assert.match(mixed.text, /1 grill is waiting for you to say what you decided: https:\/\/grillyour\.ai\/decisions/);
+    assert.doesNotMatch(mixed.text, /Hire the contractor|Move office/);
+
+    const due = digestForAccount(
+      [row({ id: "due", createdAt: "2026-12-01T12:00:00.000Z", review: "2027-01-04", title: "Rename a folder", stakes: "normal" })],
+      WINDOW,
+      DIGEST_URLS,
+      waiting,
+    );
+    assert.match(due.text, /Look-back due: Rename a folder/);
+    assert.match(due.text, /1 grill is waiting for you to say what you decided/);
+    assert.equal((due.text.match(/Look-back due:/g) || []).length, 1);
+  });
+
   it("signs an unsubscribe token that a later week can still open", () => {
     const secret = randomBytes(32);
     const token = sealImpactToken("g_person", secret, Date.parse("2026-12-30T00:00:00Z"));
@@ -665,6 +789,59 @@ describe("weekly impact email batch", () => {
       await decide(sendCtx, fake, "Hire the contractor", Date.parse("2027-01-04T12:00:00Z"));
       await runImpactDigest({ ...sendCtx, now: FRIDAY });
       assert.equal((await sendCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:send"])).length, 1);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("emails a waiting-only account with the count and link, and holds out the same week", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const sendCtx = world();
+      await grillOnly(sendCtx, fake, "Hire the contractor", Date.parse("2027-01-04T12:00:00Z"));
+      const sent = await runImpactDigest({ ...sendCtx, now: FRIDAY });
+      assert.equal(sent.sent, 1);
+      assert.equal(sendCtx.emails.length, 1);
+      assert.match(sendCtx.emails[0].text, /1 grill is waiting for you to say what you decided: https:\/\/grillyour\.ai\/decisions\?from=email/);
+      assert.match(sendCtx.emails[0].text, /Your grills → https:\/\/grillyour\.ai\/decisions\?from=email/);
+      assert.doesNotMatch(sendCtx.emails[0].text, /Hire the contractor|This week:|Look-back due:|doesn't hold up|Shaky|Solid/);
+      assert.equal((await sendCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:send"])).length, 1);
+
+      resetHostedCaches();
+      const holdCtx = { ...world(), impactArm: () => "holdout" };
+      await grillOnly(holdCtx, fake, "Hire the contractor", Date.parse("2027-01-04T12:00:00Z"));
+      const held = await runImpactDigest({ ...holdCtx, now: FRIDAY });
+      assert.equal(held.sent, 0);
+      assert.equal(held.held, 1);
+      assert.equal(holdCtx.emails.length, 0);
+      assert.equal((await holdCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:holdout"])).length, 1);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("counts a revised waiting chain once, and skips no-look-back or dismissed waiting chains", async () => {
+    const fake = await startFakeOpenRouter();
+    try {
+      resetHostedCaches();
+      const revisedCtx = world();
+      await grillOnly(revisedCtx, fake, "Hire a contractor for the launch.", Date.parse("2027-01-04T12:00:00Z"));
+      await grillOnly(revisedCtx, fake, "Revised: hire a contractor for the launch.", Date.parse("2027-01-04T12:01:00Z"));
+      const revised = await runImpactDigest({ ...revisedCtx, now: FRIDAY });
+      assert.equal(revised.sent, 1);
+      assert.match(revisedCtx.emails[0].text, /1 grill is waiting for you to say what you decided/);
+      assert.doesNotMatch(revisedCtx.emails[0].text, /2 grills are waiting|Hire a contractor|Revised/);
+
+      resetHostedCaches();
+      const markedCtx = world();
+      await grillOnly(markedCtx, fake, "Rename a folder", Date.parse("2027-01-04T12:00:00Z"));
+      await markNoLookback(markedCtx, fake, Date.parse("2027-01-04T13:00:00Z"));
+      const marked = await runImpactDigest({ ...markedCtx, now: FRIDAY });
+      assert.equal(marked.sent, 0);
+      assert.equal(marked.held, 0);
+      assert.equal(markedCtx.emails.length, 0);
+      assert.deepEqual(await markedCtx.memory.command(["SMEMBERS", "grill:exp:weekly-email:2027-01-08:send"]), []);
     } finally {
       await fake.close();
     }
