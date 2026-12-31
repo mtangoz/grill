@@ -89,13 +89,15 @@ function openLookback(row) {
 
 /**
  * Up to three un-reviewed look-backs for the digest.
+ * Only the latest saved version of each revision chain is considered, matching Your grills.
+ * Folding happens before the three-item cap so a replaced version cannot take a slot.
  * High-stakes rows due on or before the send day come first, including older overdue ones.
  * Newly due normal or low rows from this week follow. Each group is sorted by review day, then id.
  */
 export function newlyDueLookbacks(rows, startMs, endMs) {
   const startDay = isoDay(startMs);
   const endDay = isoDay(endMs);
-  const open = (Array.isArray(rows) ? rows : []).filter(openLookback);
+  const open = latestInChain(Array.isArray(rows) ? rows : []).filter(openLookback);
   const high = open.filter((row) => reviewDay(row) <= endDay && stakesOf(row) === "high").sort(byReviewThenId);
   const newlyDue = open
     .filter((row) => {
@@ -141,6 +143,7 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
  * One account's note for this week, or null when there is nothing new to say.
  * The counts are grillImpact on this week's grills only.
  * Records marked no look-back needed stay out of the weekly counts and the look-back list.
+ * Look-back reminders use only the latest saved version of each revision chain.
  */
 export function digestForAccount(rows, window, urls) {
   const counted = impactDigestRows(rows);

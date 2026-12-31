@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleAccount, handleDecisions, handleMcp, resetHostedCaches, runImpactDigest } from "../api/_hosted.mjs";
 import { startFakeOpenRouter } from "./fixtures/fake-openrouter.mjs";
-import { CLAUDE_WEB_REDIRECT, createMemoryRedis, grillImpact } from "./hostedCore.mjs";
+import { CLAUDE_WEB_REDIRECT, createMemoryRedis, dueForLookBack, grillImpact } from "./hostedCore.mjs";
 import { testSigningKey } from "./testSigningKey.mjs";
 import {
   IMPACT_EMAIL_SUBJECT,
@@ -276,6 +276,198 @@ describe("weekly impact email copy", () => {
     ];
     const digest = digestForAccount(openLatest, WINDOW, DIGEST_URLS);
     assert.match(digest.text, /This week: 0 of 2 grills changed your call\./);
+  });
+
+  it("reminds only the latest saved version of a revision chain", () => {
+    const firstFriday = impactDigestWeek(Date.parse("2027-01-01T18:01:00Z"));
+    const urls = {
+      ...DIGEST_URLS,
+      card: (id) => `https://grillyour.ai/decisions#${id}`,
+    };
+    const answeredLatest = [
+      row({
+        id: "old1",
+        title: "Choose a contractor",
+        date: "2026-12-01",
+        createdAt: "2026-12-01T15:00:00Z",
+        review: "2026-12-30",
+        stakes: "high",
+      }),
+      row({
+        id: "new1",
+        title: "Choose a different contractor",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2026-12-31",
+        stakes: "high",
+        revisesId: "old1",
+        lookback: { happened: "Held up. It worked." },
+      }),
+    ];
+    assert.deepEqual(dueForLookBack(answeredLatest, Date.parse("2027-01-01T18:01:00Z")), []);
+    assert.equal(digestForAccount(answeredLatest, firstFriday, urls), null);
+
+    const answeredSupersedes = [
+      answeredLatest[0],
+      row({
+        id: "new-super",
+        title: "Choose a different contractor",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2026-12-31",
+        stakes: "high",
+        supersedes: "2026-12-01 Choose a contractor",
+        lookback: { happened: "Held up. It worked." },
+      }),
+    ];
+    assert.deepEqual(dueForLookBack(answeredSupersedes, Date.parse("2027-01-01T18:01:00Z")), []);
+    assert.equal(digestForAccount(answeredSupersedes, firstFriday, urls), null);
+
+    const bothDueRevises = [
+      row({
+        id: "old-open",
+        title: "Choose a contractor",
+        date: "2026-12-01",
+        createdAt: "2026-12-01T15:00:00Z",
+        review: "2026-12-30",
+        stakes: "high",
+      }),
+      row({
+        id: "new-open",
+        title: "Choose a different contractor",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2026-12-31",
+        stakes: "high",
+        revisesId: "old-open",
+      }),
+    ];
+    const revisesDigest = digestForAccount(bothDueRevises, firstFriday, urls);
+    assert.match(revisesDigest.text, /Look-back due: Choose a different contractor/);
+    assert.match(revisesDigest.text, /Card: https:\/\/grillyour\.ai\/decisions#new-open/);
+    assert.doesNotMatch(revisesDigest.text, /Choose a contractor|#old-open|id=old-open/);
+    assert.equal((revisesDigest.text.match(/Look-back due:/g) || []).length, 1);
+
+    const bothDueSupersedes = [
+      bothDueRevises[0],
+      row({
+        id: "new-super-open",
+        title: "Choose a different contractor",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2026-12-31",
+        stakes: "high",
+        supersedes: "2026-12-01 Choose a contractor",
+      }),
+    ];
+    const supersedesDigest = digestForAccount(bothDueSupersedes, firstFriday, urls);
+    assert.match(supersedesDigest.text, /Look-back due: Choose a different contractor/);
+    assert.match(supersedesDigest.text, /Card: https:\/\/grillyour\.ai\/decisions#new-super-open/);
+    assert.doesNotMatch(supersedesDigest.text, /Choose a contractor|#old-open|id=old-open/);
+    assert.equal((supersedesDigest.text.match(/Look-back due:/g) || []).length, 1);
+
+    const latestDue = [
+      row({
+        id: "earlier-due",
+        title: "Ship the beta on Friday",
+        date: "2026-12-01",
+        createdAt: "2026-12-01T15:00:00Z",
+        review: "2026-12-20",
+        stakes: "high",
+      }),
+      row({
+        id: "latest-due",
+        title: "Ship the beta on Monday",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2027-01-04",
+        stakes: "high",
+        revisesId: "earlier-due",
+      }),
+    ];
+    const latestDigest = digestForAccount(latestDue, WINDOW, urls);
+    assert.match(latestDigest.text, /Look-back due: Ship the beta on Monday/);
+    assert.match(latestDigest.text, /Card: https:\/\/grillyour\.ai\/decisions#latest-due/);
+    assert.doesNotMatch(latestDigest.text, /Ship the beta on Friday|#earlier-due|id=earlier-due/);
+
+    const dismissedChain = [
+      row({
+        id: "dismissed-earlier",
+        title: "Hire the contractor",
+        date: "2026-12-01",
+        createdAt: "2026-12-01T15:00:00Z",
+        review: "2026-12-30",
+        stakes: "high",
+      }),
+      row({
+        id: "dismissed-latest",
+        title: "Hire in house",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2026-12-31",
+        stakes: "high",
+        revisesId: "dismissed-earlier",
+        noLookback: true,
+      }),
+    ];
+    assert.deepEqual(impactDigestRows(dismissedChain), []);
+    assert.equal(digestForAccount(dismissedChain, firstFriday, urls), null);
+
+    const capped = [
+      row({
+        id: "chain-old",
+        title: "Old chain title",
+        date: "2026-12-01",
+        createdAt: "2026-12-01T12:00:00Z",
+        review: "2026-12-10",
+        stakes: "high",
+      }),
+      row({
+        id: "chain-new",
+        title: "New chain title",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T12:00:00Z",
+        review: "2026-12-28",
+        stakes: "high",
+        revisesId: "chain-old",
+      }),
+      row({ id: "keep-a", title: "Keep A", createdAt: "2026-12-01T12:00:00Z", review: "2026-12-11", stakes: "high" }),
+      row({ id: "keep-b", title: "Keep B", createdAt: "2026-12-01T12:00:00Z", review: "2026-12-12", stakes: "high" }),
+      row({ id: "keep-c", title: "Keep C", createdAt: "2026-12-01T12:00:00Z", review: "2026-12-13", stakes: "high" }),
+    ];
+    assert.deepEqual(
+      newlyDueLookbacks(impactDigestRows(capped), firstFriday.startMs, firstFriday.endMs).map((item) => item.id),
+      ["keep-a", "keep-b", "keep-c"],
+    );
+    const cappedDigest = digestForAccount(capped, firstFriday, urls);
+    assert.match(cappedDigest.text, /Look-back due: Keep A/);
+    assert.match(cappedDigest.text, /Look-back due: Keep B/);
+    assert.match(cappedDigest.text, /Look-back due: Keep C/);
+    assert.doesNotMatch(cappedDigest.text, /Old chain title|New chain title|#chain-old|#chain-new/);
+
+    const weekChain = [
+      row({
+        id: "week-old",
+        title: "Hire the contractor",
+        date: "2027-01-04",
+        createdAt: "2027-01-04T12:00:00Z",
+        review: "2027-01-06",
+        stakes: "high",
+      }),
+      row({
+        id: "week-new",
+        title: "Hire in house",
+        date: "2027-01-05",
+        createdAt: "2027-01-05T12:00:00Z",
+        review: "2027-01-20",
+        stakes: "high",
+        revisesId: "week-old",
+        supersedes: "2027-01-04 Hire the contractor",
+      }),
+    ];
+    const weekDigest = digestForAccount(weekChain, WINDOW, urls);
+    assert.match(weekDigest.text, /This week: 1 of 2 grills changed your call\./);
+    assert.doesNotMatch(weekDigest.text, /Look-back due:/);
   });
 
   it("signs an unsubscribe token that a later week can still open", () => {
