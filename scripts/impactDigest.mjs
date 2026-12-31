@@ -77,6 +77,15 @@ export function impactDigestRows(rows) {
   return list.filter((row) => row?.noLookback !== true && !skip.has(row?.id));
 }
 
+/**
+ * Latest versions the Friday look-back list may use. Fold on the stored rows
+ * first, so dropping a dismissed middle version cannot turn an earlier version
+ * into a chain head. A chain whose latest version is dismissed stays out.
+ */
+export function impactLookbackRows(rows) {
+  return latestInChain(Array.isArray(rows) ? rows : []).filter((row) => row?.noLookback !== true);
+}
+
 function byReviewThenId(a, b) {
   const left = reviewDay(a);
   const right = reviewDay(b);
@@ -148,7 +157,7 @@ export function impactDigestText({ changed, count, unknown = 0, doubted, flagged
 export function digestForAccount(rows, window, urls) {
   const counted = impactDigestRows(rows);
   const grills = weekGrills(counted, window.startMs, window.endMs);
-  const due = newlyDueLookbacks(counted, window.startMs, window.endMs);
+  const due = newlyDueLookbacks(impactLookbackRows(rows), window.startMs, window.endMs);
   if (!grills.length && !due.length) return null;
   const summary = grillImpact(grills);
   const text = impactDigestText({

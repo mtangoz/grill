@@ -14,6 +14,7 @@ import {
   digestForAccount,
   emailReturnWeek,
   impactDigestRows,
+  impactLookbackRows,
   impactDigestText,
   impactDigestWeek,
   impactEmailOn,
@@ -468,6 +469,43 @@ describe("weekly impact email copy", () => {
     const weekDigest = digestForAccount(weekChain, WINDOW, urls);
     assert.match(weekDigest.text, /This week: 1 of 2 grills changed your call\./);
     assert.doesNotMatch(weekDigest.text, /Look-back due:/);
+
+    const threeNode = [
+      row({
+        id: "chain-c",
+        title: "Choose a different contractor",
+        date: "2026-12-03",
+        createdAt: "2026-12-03T15:00:00Z",
+        review: "2026-12-30",
+        stakes: "high",
+        revisesId: "chain-b",
+      }),
+      row({
+        id: "chain-a",
+        title: "Choose a contractor",
+        date: "2026-12-01",
+        createdAt: "2026-12-01T15:00:00Z",
+        review: "2026-12-28",
+        stakes: "high",
+      }),
+      row({
+        id: "chain-b",
+        title: "Choose a contractor again",
+        date: "2026-12-02",
+        createdAt: "2026-12-02T15:00:00Z",
+        review: "2026-12-29",
+        stakes: "high",
+        revisesId: "chain-a",
+        noLookback: true,
+      }),
+    ];
+    assert.deepEqual(dueForLookBack(threeNode, Date.parse("2027-01-01T18:01:00Z")).map((item) => item.id), ["chain-c"]);
+    assert.deepEqual(impactLookbackRows(threeNode).map((item) => item.id), ["chain-c"]);
+    const threeDigest = digestForAccount(threeNode, firstFriday, urls);
+    assert.match(threeDigest.text, /Look-back due: Choose a different contractor/);
+    assert.match(threeDigest.text, /Card: https:\/\/grillyour\.ai\/decisions#chain-c/);
+    assert.doesNotMatch(threeDigest.text, /Look-back due: Choose a contractor\n|Look-back due: Choose a contractor again|#chain-a|#chain-b|id=chain-a|id=chain-b/);
+    assert.equal((threeDigest.text.match(/Look-back due:/g) || []).length, 1);
   });
 
   it("signs an unsubscribe token that a later week can still open", () => {
