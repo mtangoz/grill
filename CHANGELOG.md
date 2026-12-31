@@ -10,7 +10,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### At merge and deploy: the website and public copy
 
-- The privacy page, `/data-flow/`, the data ledger and the records paragraph now say the Friday email can go when a grill is waiting for your call, and that the note may say how many are waiting, with a link to Your grills and no titles.
+- The privacy page, `/data-flow/` and the data ledger now say the Friday email can go when a grill is waiting for your call, and that the note may say how many are waiting, with a link to Your grills and no titles. The records paragraph now says the Friday email can also cover grills waiting for your call.
 - `/try` now has three Start-from buttons under the question. A tap fills the textarea with a half-written decision in the browser. Nothing is sent to the judge until Grill this. A tap adds one to the anonymous `starter` count.
 - Look-back cards on Your grills label Success looks like only when a stored prediction or goal is shown. A stored falsifier fallback is labelled Check, including when it does not start with a known task verb. Missing or "none named" falsifiers stay omitted.
 - Look-back cards on Your grills now show one brief title, then Decision, Options, Why, and Success looks like, with the verdict as a small badge. The cheap test, first challenge, and full decision sit under Full grill. How did it go offers Win, Miss, Mixed, and Too early. Change pick, Pin, Not this week, No look-back needed, and Copy dig-in prompt sit under More. The Friday email links each look-back to its card.

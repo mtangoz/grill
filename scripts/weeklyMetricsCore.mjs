@@ -4,12 +4,11 @@
  * Waitlist is sign-ups. Founding members are how many of the 100 numbers are assigned. Start views and tagged /start?ref= and /?ref= counts are top-of-funnel, not users.
  * Connect attempts and signed-in connects are MCP initialize calls between /start and a grill. They are not users.
  * The keys are the same strings the writers use. This file does not
- * import those writers, so the report can ship on its own. The waiting-only
- * email split loads hosted readers only when GRILL_RECORD_KEY is set.
+ * import those writers, so the report can ship on its own.
  */
 import { redisCommand } from "../api/_account.mjs";
 import { isoDay, mcpDayKey } from "./hostedCore.mjs";
-import { impactDigestWeek, readEmailExperiment } from "./impactDigest.mjs";
+import { readEmailExperiment } from "./impactDigest.mjs";
 
 export const PAID_INTENT_KEYS = Object.freeze({
   pricing: "grill:metric:paid_intent_pricing",
@@ -141,17 +140,6 @@ export function emailTestLines(test) {
   return lines;
 }
 
-/** Classify eligible person-weeks from current records and drafts. No new stored field. */
-async function emailWeekKind(env, fetchImpl) {
-  const key = typeof env.GRILL_RECORD_KEY === "string" ? env.GRILL_RECORD_KEY.trim() : "";
-  if (!key) return null;
-  const hosted = await import("../api/_hosted.mjs");
-  return async (accountId, weekKey) => {
-    const week = impactDigestWeek(Date.parse(`${weekKey}T18:00:00Z`));
-    return hosted.impactDigestKindForAccount(accountId, week, { env, fetch: fetchImpl });
-  };
-}
-
 export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, now = Date.now()) {
   const url = typeof env.UPSTASH_REDIS_REST_URL === "string" ? env.UPSTASH_REDIS_REST_URL.trim() : "";
   const token = typeof env.UPSTASH_REDIS_REST_TOKEN === "string" ? env.UPSTASH_REDIS_REST_TOKEN.trim() : "";
@@ -206,7 +194,7 @@ export async function readWeeklyMetrics(env = {}, fetchImpl = globalThis.fetch, 
     emailLookbacks: await n(IMPACT_EMAIL_KEYS.lookbacks),
     emailUnsubscribes: await n(IMPACT_EMAIL_KEYS.unsubscribes),
     installPings: await n(INSTALL_PINGS_KEY),
-    emailTest: await readEmailExperiment(command, now, await emailWeekKind(env, fetchImpl).catch(() => null)).catch(() => null),
+    emailTest: await readEmailExperiment(command, now).catch(() => null),
   };
 }
 

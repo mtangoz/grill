@@ -63,17 +63,24 @@ describe("weekly email test design", () => {
         holdout: ["held-wait", "held-impact"],
         waitingSend: ["wait"],
         waitingHoldout: ["held-wait"],
-        grill: ["wait"],
-        lookback: [],
-        tap: [],
+        grill: ["wait", "held-impact"],
+        lookback: ["held-wait"],
+        tap: ["impact"],
         clicks: 0,
       },
     ];
     const rows = experimentReadout(weeks, { recipients: 2, sends: 2, unsubscribes: 0 }, Date.parse("2027-01-16T00:00:00Z"));
-    assert.deepEqual(rows.send, { weeks: 2, returned: 1, activity: 1, tapOnly: 0 });
+    assert.deepEqual(rows.send, { weeks: 2, returned: 2, activity: 1, tapOnly: 1 });
     assert.deepEqual(rows.waitingSend, { weeks: 1, returned: 1, activity: 1, tapOnly: 0 });
-    assert.deepEqual(rows.otherSend, { weeks: 1, returned: 0, activity: 0, tapOnly: 0 });
-    assert.deepEqual(rows.waitingHoldout, { weeks: 1, returned: 0, activity: 0, tapOnly: 0 });
-    assert.deepEqual(rows.otherHoldout, { weeks: 1, returned: 0, activity: 0, tapOnly: 0 });
+    assert.deepEqual(rows.otherSend, { weeks: 1, returned: 1, activity: 0, tapOnly: 1 });
+    assert.deepEqual(rows.waitingHoldout, { weeks: 1, returned: 1, activity: 1, tapOnly: 0 });
+    assert.deepEqual(rows.otherHoldout, { weeks: 1, returned: 1, activity: 1, tapOnly: 0 });
+    const unsplit = experimentReadout(
+      [{ key: "2027-01-08", send: ["a"], holdout: ["h"], grill: [], lookback: [], tap: [], clicks: 0 }],
+      { recipients: 1, sends: 1, unsubscribes: 0 },
+      Date.parse("2027-01-16T00:00:00Z"),
+    );
+    assert.equal(unsplit.waitingSend, undefined);
+    assert.equal(unsplit.otherSend, undefined);
   });
 });

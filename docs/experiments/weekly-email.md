@@ -49,7 +49,7 @@ The kill threshold for the record bet ([STRATEGY.md](../STRATEGY.md)) counts loo
 
 ## Where to read it
 
-`node scripts/weekly-metrics.mjs` prints two `email test:` lines: people, sends, ready or not, guardrail, clicks, and each group's returns. When the record key is set, one more line splits waiting-only weeks from weeks with a due look-back or this week's grills.
+`node scripts/weekly-metrics.mjs` prints two `email test:` lines: people, sends, ready or not, guardrail, clicks, and each group's returns. When a week's readout includes the waiting-only split, one more line reports waiting-only weeks apart from weeks with a due look-back or this week's grills.
 
 ## Grill of this plan (8 Nov 2026)
 

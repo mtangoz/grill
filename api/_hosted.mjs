@@ -27,7 +27,6 @@ import {
   digestForAccount,
   emailReturnWeek,
   impactArm,
-  impactDigestKind,
   impactDigestWeek,
   impactExpKey,
   impactEmailOn,
@@ -2350,7 +2349,7 @@ async function countChoiceWithin24h(deps, createdAt) {
   if (choiceWithin24h(createdAt, now)) await countFunnel(deps, FUNNEL_KEYS.choicesWithin24h);
 }
 
-async function loadPendings(account, deps, { tidy = true } = {}) {
+async function loadPendings(account, deps) {
   if (!account.recordKeyCipher && account.records !== "keep") return [];
   const ids = (await redis(deps, ["ZRANGE", pendingIndex(account.id), "0", "-1"])) || [];
   if (!ids.length) return [];
@@ -2364,10 +2363,8 @@ async function loadPendings(account, deps, { tidy = true } = {}) {
   for (const id of ids) {
     const cipher = await redis(deps, ["GET", pendingRedisKey(account.id, id)]);
     if (typeof cipher !== "string" || !cipher) {
-      if (tidy) {
-        const removed = Number(await redis(deps, ["ZREM", pendingIndex(account.id), id])) || 0;
-        if (removed > 0) await countFunnel(deps, WAITING_METRIC_KEYS.expired);
-      }
+      const removed = Number(await redis(deps, ["ZREM", pendingIndex(account.id), id])) || 0;
+      if (removed > 0) await countFunnel(deps, WAITING_METRIC_KEYS.expired);
       continue;
     }
     try {
@@ -7129,18 +7126,6 @@ async function impactUnsubscribe(token, deps) {
     await countImpactMetric(deps, IMPACT_UNSUB_KEY, "unsubscribes");
   }
   return html(200, renderUnsubscribed());
-}
-
-/**
- * Read-time kind for one account and one Friday window. Does not tidy expired drafts.
- * Used by the weekly metrics split. Returns "waiting", "impact", or null.
- */
-export async function impactDigestKindForAccount(accountId, week, deps) {
-  const account = await loadAccount(accountId, deps);
-  if (!account || !week) return null;
-  const rows = await loadRecords(account, deps);
-  const drafts = await loadPendings(account, deps, { tidy: false });
-  return impactDigestKind(rows, week, drafts);
 }
 
 /**

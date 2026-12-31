@@ -531,6 +531,34 @@ describe("weekly impact email copy", () => {
     assert.match(onlyWaiting.text, /Your grills → https:\/\/grillyour\.ai\/decisions/);
     assert.doesNotMatch(onlyWaiting.text, /Hire the contractor|doesn't hold up|This week:|Look-back due:/);
     assert.equal(impactDigestKind([], WINDOW, waiting), "waiting");
+    const supersedesChain = [
+      { ...waiting[0], id: "wait-super-old", title: "Ship the beta on Friday" },
+      {
+        id: "wait-super-new",
+        title: "Ship the beta on Monday",
+        createdAt: "2027-01-05T12:00:00.000Z",
+        date: "2027-01-05",
+        verdict: "shaky",
+        revisesId: "",
+        supersedes: "2027-01-04 Ship the beta on Friday",
+      },
+    ];
+    assert.deepEqual(waitingDigestRows([], supersedesChain).map((item) => item.id), ["wait-super-new"]);
+    const savedRevision = digestForAccount(
+      [row({ id: "saved-latest", title: "Hire in house", createdAt: "2026-12-01T12:00:00.000Z", date: "2026-12-02", revisesId: "wait-1" })],
+      WINDOW,
+      DIGEST_URLS,
+      waiting,
+    );
+    assert.equal(savedRevision, null);
+    const threeNode = waitingDigestRows(
+      [row({ id: "mid", title: "Hire again", createdAt: "2026-12-02T12:00:00.000Z", date: "2026-12-02", revisesId: "wait-1", noLookback: true })],
+      [
+        waiting[0],
+        { id: "latest-wait", title: "Hire later", createdAt: "2026-12-03T12:00:00.000Z", date: "2026-12-03", revisesId: "mid", verdict: "shaky" },
+      ],
+    );
+    assert.deepEqual(threeNode.map((item) => item.id), ["latest-wait"]);
 
     const revised = [
       waiting[0],
