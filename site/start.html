@@ -30,13 +30,14 @@
     <div class="tool-panel for-chatgpt" id="chatgpt-steps">
       <p class="note">Works on chatgpt.com on a computer (the phone app can't add connectors yet). <button class="button copy" type="button" id="copy-chatgpt-link" data-copy="https://grillyour.ai/start/#chatgpt-steps">Copy link</button></p>
       <p><a href="https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5">Add Grill to ChatGPT</a></p>
-      <p class="note">Link didn't open, or your workspace doesn't list it? Add it by hand:</p>
+      <p class="note">Link didn't open, or your workspace doesn't list it? Adding it by hand is for ChatGPT Business, Enterprise and Edu workspaces, where an admin or owner adds it:</p>
       <ol class="steps">
         <li>On <a href="https://chatgpt.com/">chatgpt.com</a>: Plugins → + → Add custom MCP server.</li>
         <li>Name: <code>Grill</code>. Server URL: <code>https://grillyour.ai/mcp</code> <button class="button copy" type="button" data-copy="https://grillyour.ai/mcp">Copy</button>. Authentication: OAuth.</li>
         <li>Tick I understand and want to continue, then Create, then Install.</li>
         <li>Sign in with your email. We send you a code (check spam).</li>
       </ol>
+      <p class="note">On Free, Go, Plus or Pro, use the <a href="https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5">Add Grill to ChatGPT</a> link above, or <a href="#other-steps">copy and paste</a>.</p>
       <p class="note">Check it ran: look for a Grill tool call in the chat; a real verdict usually ends with a note naming the judge model and the time. If you see neither, ChatGPT answered on its own; add or pick the Grill app and ask again.</p>
       <p class="note"><a href="/chatgpt/">Grill in ChatGPT</a></p>
     </div>
@@ -150,15 +151,22 @@
       });
     })(nodes[i]);
   }
-  var hash = location.hash;
-  var ref = "";
-  try { ref = new URLSearchParams(location.search).get("ref") || ""; } catch (err) { ref = ""; }
-  if (ref === "pr-review" || hash === "#pr-review" || hash === "#github-steps") {
-    var github = document.getElementById("pick-github");
-    if (github) github.checked = true;
-  } else if (hash === "#chatgpt" || hash === "#chatgpt-steps") {
-    var tool = document.querySelector("#tool-picker input[type=radio]");
-    if (tool) tool.checked = true;
+  function selectFromAddress() {
+    var hash = location.hash;
+    var ref = "";
+    try { ref = new URLSearchParams(location.search).get("ref") || ""; } catch (err) { ref = ""; }
+    if (ref === "pr-review" || hash === "#pr-review" || hash === "#github-steps") {
+      var github = document.getElementById("pick-github");
+      if (github) github.checked = true;
+    } else if (hash === "#chatgpt" || hash === "#chatgpt-steps") {
+      var tool = document.querySelector("#tool-picker input[type=radio]");
+      if (tool) tool.checked = true;
+    } else if (hash === "#other" || hash === "#other-steps") {
+      var other = document.getElementById("pick-other");
+      if (other) other.checked = true;
+    }
   }
+  selectFromAddress();
+  if (typeof addEventListener === "function") addEventListener("hashchange", selectFromAddress);
 })();
 </script>
