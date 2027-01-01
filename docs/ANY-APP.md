@@ -33,7 +33,11 @@ When nothing names a company, Grill cannot tell who wrote the write-up. It rules
 { "servers": { "grill": { "type": "stdio", "command": "npx", "args": ["-y", "grillyour"] } } }
 ```
 
-**Codex** (CLI and IDE): add to `~/.codex/config.toml`:
+**Codex** (CLI and IDE)
+
+**No key: hosted connector (not verified).** You can try it. Run `codex mcp add grill --url https://grillyour.ai/mcp`, then `codex mcp login grill`, then sign in with the email you signed up with. This is not verified yet. Codex verdicts may show "Independence not verified" until Grill recognises Codex as an OpenAI client.
+
+With your own key, add to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.grill]
