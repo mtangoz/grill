@@ -1324,7 +1324,7 @@ describe("the /start page", () => {
     const handAt = chatgpt.indexOf("Add custom MCP server");
     assert.ok(linkAt !== -1 && handAt !== -1 && linkAt < handAt, "the plugin link comes before the by-hand steps");
     assert.ok(chatgpt.indexOf("Works on chatgpt.com on a computer") < linkAt, "the limits note stays at the top");
-    const fallback = chatgpt.indexOf("<p class=\"note\">Link didn't open, or your workspace doesn't list it? Add it by hand:</p>");
+    const fallback = chatgpt.indexOf("<p class=\"note\">Link didn't open, or your workspace doesn't list it? Adding it by hand is for ChatGPT Business, Enterprise and Edu workspaces, where an admin or owner adds it:</p>");
     assert.ok(fallback > linkAt && fallback < handAt, "the fallback note sits between the link and the steps");
     assert.equal((chatgpt.match(/<li>/g) ?? []).length, 4, "the four by-hand steps stay");
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
@@ -1338,6 +1338,41 @@ describe("the /start page", () => {
     assert.ok(!page.includes(PLUGIN), "the homepage does not carry the plugin link");
     const log = readFileSync(join(ROOT, "MERGE-LOG.md"), "utf8");
     assert.match(log, /\| 2026-12-\d\d \| \/start and the README lead ChatGPT with the published Grill plugin link/);
+  });
+
+  // Custom MCP servers in ChatGPT are a Business, Enterprise and Edu workspace route.
+  // Free, Go, Plus and Pro need the plugin link or the paste route.
+  it("says the ChatGPT by-hand route needs a Business, Enterprise or Edu workspace", () => {
+    const PLUGIN = "https://chatgpt.com/plugins/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5";
+    const start = readFileSync(startPath, "utf8");
+    const chatgpt = section(start, "chatgpt-steps", "claude-steps");
+    const byHand = chatgpt.slice(chatgpt.indexOf("Link didn't open"), chatgpt.indexOf("Check it ran:"));
+    assert.ok(byHand.length > 0, "the /start ChatGPT panel still has the by-hand section");
+    assert.match(byHand, /Business/);
+    assert.match(byHand, /Enterprise/);
+    assert.match(byHand, /Edu/);
+    assert.match(byHand, /admin or owner/);
+    const stepsAt = byHand.indexOf("</ol>");
+    assert.ok(stepsAt !== -1, "the four by-hand steps stay");
+    const afterSteps = byHand.slice(stepsAt);
+    assert.match(afterSteps, /Free/);
+    assert.match(afterSteps, /Plus/);
+    assert.match(afterSteps, /Add Grill to ChatGPT|chatgpt\.com\/plugins\/plugin_asdk_app_6aef6b791f688191b96b9f4c2c0b1cf5/);
+    assert.match(afterSteps, /copy and paste/i);
+    assert.ok(afterSteps.includes(PLUGIN) || afterSteps.includes("Add Grill to ChatGPT"), "the Free/Plus fallback points at the plugin link");
+    const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+    const bullet = readme.split("\n").find((line) => line.startsWith("- **ChatGPT**")) ?? "";
+    const mdHand = bullet.slice(bullet.indexOf("Link didn't open"));
+    assert.ok(mdHand.length > 0, "the README ChatGPT bullet still has the by-hand fallback");
+    assert.match(mdHand, /Business/);
+    assert.match(mdHand, /Enterprise/);
+    assert.match(mdHand, /Edu/);
+    const chatgptPage = readFileSync(join(ROOT, "site/chatgpt.html"), "utf8");
+    const pageHand = chatgptPage.slice(chatgptPage.indexOf("Link didn't open"), chatgptPage.indexOf("Check it ran:"));
+    assert.ok(pageHand.length > 0, "the /chatgpt page still has the by-hand section");
+    assert.match(pageHand, /Business/);
+    assert.match(pageHand, /Enterprise/);
+    assert.match(pageHand, /Edu/);
   });
 
   // ChatGPT can answer as Grill without calling it. The reliable signal is a Grill tool call.
@@ -1791,7 +1826,7 @@ describe("the /chatgpt page", () => {
     assert.equal(new URL(PLUGIN).search, "", "chatgpt.com does not take a ref query");
     assert.equal(source.includes(`${PLUGIN}?`), false, "the plugin link has no query string");
     assert.ok(source.includes(LIMITS));
-    assert.ok(source.includes("Link didn't open, or your workspace doesn't list it? Add it by hand:"));
+    assert.ok(source.includes("Link didn't open, or your workspace doesn't list it? Adding it by hand is for ChatGPT Business, Enterprise and Edu workspaces, where an admin or owner adds it:"));
     assert.equal((source.match(/<li>/g) ?? []).length, 4, "the by-hand fallback is four steps");
     assert.ok(source.includes("Plugins → + → Add custom MCP server."));
     assert.ok(source.includes("https://grillyour.ai/mcp"));
