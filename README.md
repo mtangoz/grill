@@ -90,6 +90,8 @@ You can try these steps. Adding Grill as a connector inside Muse is not verified
 
 In Cursor, a desktop connection and a Cloud Agent connection are separate sign-ins. In Codex, check cloud authentication separately from the desktop app.
 
+**Codex. No key: hosted connector (not verified).** You can try it. Run `codex mcp add grill --url https://grillyour.ai/mcp`, then `codex mcp login grill`, then sign in with the email you signed up with. This is not verified yet. Codex verdicts may show "Independence not verified" until Grill recognises Codex as an OpenAI client.
+
 The Cursor Marketplace plugin in this repo points at `https://grillyour.ai/mcp` (sign in, no key).
 
 ```bash

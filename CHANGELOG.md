@@ -10,6 +10,7 @@ Which channel each change reaches. **At merge and deploy:** Grill in your chat a
 
 ### At merge and deploy: the website and public copy
 
+- The README and docs/ANY-APP.md list a no-key hosted connector for Codex as not verified: `codex mcp add grill --url https://grillyour.ai/mcp`, then `codex mcp login grill`. Codex verdicts may show "Independence not verified" until Grill recognises Codex as an OpenAI client. /start is unchanged.
 - The privacy page, `/data-flow/` and the data ledger now say the Friday email can go when a grill is waiting for your call, and that the note may say how many are waiting, with a link to Your grills and no titles. The records paragraph now says the Friday email can also cover grills waiting for your call.
 - `/try` now has three Start-from buttons under the question. A tap fills the textarea with a half-written decision in the browser. Nothing is sent to the judge until Grill this. A tap adds one to the anonymous `starter` count.
 - Look-back cards on Your grills label Success looks like only when a stored prediction or goal is shown. A stored falsifier fallback is labelled Check, including when it does not start with a known task verb. Missing or "none named" falsifiers stay omitted.
