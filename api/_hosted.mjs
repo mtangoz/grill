@@ -1641,7 +1641,7 @@ async function clearPendingRef(sub, deps) {
 
 /**
  * When a signed-in browser request still holds grill_ref, keep the label for a later
- * cookieless MCP call. Used by /start and the homepage, which do not create an account.
+ * cookieless MCP call. Used by /start, the homepage and /pr-review/, which do not create an account.
  */
 export async function stashBrowserRef(request, deps = {}, setCookie = "") {
   const env = deps.env ?? {};

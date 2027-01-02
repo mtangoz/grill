@@ -556,6 +556,12 @@ describe("the endpoints", () => {
           headers: { Vary: "Accept" },
         },
         {
+          src: "^/pr-review/?$",
+          has: [{ type: "query", key: "ref" }],
+          dest: "/api/hosted?__route=pr-review",
+          headers: { Vary: "Accept" },
+        },
+        {
           src: "^/(?!api(?:/|$)|mcp/?$|\\.well-known(?:/|$)|decisions(?:/|$)|share(?:/|$)|account/?$|redeem/?$|judge/?$|try/?$|welcome/?$|checkout/?$|pricing/?$|pro(?:/|$)|notify(?:/|$)|miss/send/?$)(?![^/]*\\.)([^/]+)/?$",
           dest: "/$1/index.html",
           check: true,
@@ -572,7 +578,7 @@ describe("the endpoints", () => {
       ],
       crons: [{ path: "/api/hosted?__route=digest", schedule: "0 18 * * *" }],
       functions: {
-        "api/hosted.js": { maxDuration: 300, includeFiles: "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html,_site/index.html}" },
+        "api/hosted.js": { maxDuration: 300, includeFiles: "{scripts/{apiKey,checkCore,judge,judgeCore,reflection,usageStats}.mjs,site/start.html,site/page.html,_site/index.html,_site/pr-review/index.html}" },
       },
     });
   });

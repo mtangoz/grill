@@ -232,7 +232,10 @@ describe("the /pr-review page", () => {
     assert.deepEqual(hits, []);
     assert.doesNotMatch(source, /\$\d/);
     const config = JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8"));
-    assert.equal(JSON.stringify(config).includes("pr-review"), false, "the routes that already exist serve the page");
+    const tagged = config.routes.find((route) => route.dest === "/api/hosted?__route=pr-review");
+    assert.ok(tagged, "a tagged /pr-review/?ref= visit is counted");
+    assert.deepEqual(tagged.has, [{ type: "query", key: "ref" }]);
+    assert.equal(config.rewrites.some((rule) => String(rule.source).includes("pr-review")), false, "plain /pr-review/ stays on the routes that already exist");
   });
 
   it("is built, listed in the sitemap and llms.txt, and has a Markdown twin", () => {
