@@ -5,7 +5,7 @@
 // openid-configuration, including the /mcp path-inserted forms). 404 unless GRILL_HOSTED=on.
 import { handleAccount, handleAuthorizationServer, handleCalendar, handleDecisions, handleFeedback, handleJudge, handleMcp, handleProtectedResource, handleRedeem, handleReview, handleShare, runImpactDigest } from "./_hosted.mjs";
 import { handleTry } from "./_try.mjs";
-import { handleHome } from "./_home.mjs";
+import { handleHome, handlePrReview } from "./_home.mjs";
 import { handlePricing } from "./_pricing.mjs";
 import { handleStart } from "./_start.mjs";
 import { handleWaitlist } from "./_waitlist.mjs";
@@ -38,6 +38,8 @@ function pick(request) {
   if (r === "start") return ["start", handleStart];
   // The homepage with ?ref= counts that label the way /start does, also with hosted mode off. Plain / stays the static file.
   if (r === "home") return ["home", handleHome];
+  // /pr-review/ with ?ref= counts the same way. Plain /pr-review/ stays the static file.
+  if (r === "pr-review") return ["pr-review", handlePrReview];
   if (r === "pricing") return ["pricing", handlePricing];
   if (r === "account" || p === "/account") return ["account", handleAccount];
   if (r === "redeem" || p === "/redeem") return ["redeem", handleRedeem];

@@ -1,10 +1,10 @@
 /**
- * Serve the homepage when its address carries ?ref=. Plain / is still the static file.
- * A visit with a valid ?ref= adds one to the same per-label counter as /start/?ref=, and sets the
- * same first-touch cookie when /start would. It is not a /start view. A crawler, a link-preview
- * fetch, a script and any request that is not a GET get the page and add nothing.
- * The page is the built homepage, byte for byte: no redirect, no new script, nothing echoed.
- * Counts and one cookie only. A missing store still shows the page.
+ * Serve a static page when its address carries ?ref=. Plain / and plain /pr-review/ stay
+ * the static files. A visit with a valid ?ref= adds one to the same per-label counter as
+ * /start/?ref=, and sets the same first-touch cookie when /start would. It is not a /start
+ * view. A crawler, a link-preview fetch, a script and any request that is not a GET get the
+ * page and add nothing. The page is the built file, byte for byte: no redirect, no new
+ * script, nothing echoed. Counts and one cookie only. A missing store still shows the page.
  */
 import { readFileSync } from "node:fs";
 import { countsAsVisit, firstTouchCookie, normalizeRef, recordStartRef } from "./_start.mjs";
@@ -29,12 +29,30 @@ export function builtHomePage() {
 }
 
 /**
- * Show the homepage for /?ref=. Every GET visit by a browser with a valid label counts once, the
+ * The built PR review page. Same includeFiles rule as the homepage: /pr-review/?ref=x should
+ * be that page, not a 302.
+ */
+export const PR_REVIEW_FILE = new URL("../_site/pr-review/index.html", import.meta.url);
+
+/** The built PR review page's bytes. Throws when the file is not there. */
+export function readPrReviewPage(file = PR_REVIEW_FILE) {
+  return readFileSync(file);
+}
+
+let cachedPrReview = null;
+/** The built PR review page, read on the first tagged visit and then kept in memory. */
+export function builtPrReviewPage() {
+  if (!cachedPrReview) cachedPrReview = readPrReviewPage();
+  return cachedPrReview;
+}
+
+/**
+ * Show a tagged static page. Every GET visit by a browser with a valid label counts once, the
  * same as /start. The page is never cached: each tagged visit has to reach the counter, and a
  * shared cache must never replay one visitor's Set-Cookie to another.
- * `deps.homePage` returns the page's bytes. Tests pass one in; it defaults to the built file.
+ * `readPage` returns the page's bytes. `fallback` is the static address if those bytes are missing.
  */
-export async function handleHome(request, deps = {}) {
+async function serveTaggedRefPage(request, deps, readPage, fallback) {
   const ref = countsAsVisit(request) ? normalizeRef(new URL(request.url).searchParams.get("ref")) : "";
   if (ref) {
     try {
@@ -46,11 +64,11 @@ export async function handleHome(request, deps = {}) {
   const cookie = firstTouchCookie(request, deps.env ?? {});
   let page;
   try {
-    page = (deps.homePage ?? builtHomePage)();
+    page = readPage();
   } catch {
     // Last resort, if the built page did not ship with the function: the count and the cookie are
-    // already done, so send the visitor to plain /, which is the same page from the static files.
-    const headers = { Location: "/", "Cache-Control": "no-store" };
+    // already done, so send the visitor to the static address, which is the same page from the files.
+    const headers = { Location: fallback, "Cache-Control": "no-store" };
     if (cookie) headers["Set-Cookie"] = cookie;
     try {
       const { stashBrowserRef } = await import("./_hosted.mjs");
@@ -74,4 +92,20 @@ export async function handleHome(request, deps = {}) {
     // The page still loads. A missed pending label is not a blocked visit.
   }
   return new Response(page, { status: 200, headers });
+}
+
+/**
+ * Show the homepage for /?ref=.
+ * `deps.homePage` returns the page's bytes. Tests pass one in; it defaults to the built file.
+ */
+export async function handleHome(request, deps = {}) {
+  return serveTaggedRefPage(request, deps, deps.homePage ?? builtHomePage, "/");
+}
+
+/**
+ * Show the PR review page for /pr-review/?ref=.
+ * `deps.prReviewPage` returns the page's bytes. Tests pass one in; it defaults to the built file.
+ */
+export async function handlePrReview(request, deps = {}) {
+  return serveTaggedRefPage(request, deps, deps.prReviewPage ?? builtPrReviewPage, "/pr-review/");
 }
