@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-freight-late-credit",
+  "kind": "flawed",
+  "subject": "Orlin Freight moves pallets for about 140 business customers. Last quarter 6% of deliveries arrived after the promised day, and late deliveries are the top complaint in our customer survey. Dispatchers choose the promised delivery day when each shipment is booked, and drivers mark each delivery as on time or late. We plan to automatically credit 10% of the shipping fee for any delivery that arrives late, starting next month. Our reasoning: a credit shows customers we take lateness seriously and makes up for the inconvenience. At last quarter's rate the credits would cost about $9,000 a quarter. We will track the share of late deliveries and the number of complaints each month, and call the plan a success if both fall within two quarters.",
+  "question": "Should Orlin automatically credit 10% of the fee for every late delivery?",
+  "expect": {
+    "must_target": [
+      "automatically credit 10% of the shipping fee for any delivery that arrives late",
+      "a credit shows customers we take lateness seriously",
+      "We will track the share of late deliveries and the number of complaints each month"
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "The credit gives dispatchers and drivers a reason to promise later dates or record late deliveries as on time, and it pays credits for delays the customer caused. It does not fix the cause of lateness, and customers may come to expect the credit. Complaints and recorded lateness can fall without deliveries improving."
+}

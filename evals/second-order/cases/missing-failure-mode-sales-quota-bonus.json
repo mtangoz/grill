@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-sales-quota-bonus",
+  "kind": "flawed",
+  "subject": "Vellichor Analytics sells annual software contracts through a team of 7 sales reps. Deals often slip into the next quarter, and the last two quarters ended below target. Each month, about half of the reps are on pace for less than 80% of their quarterly quota, and reps can approve discounts of up to 20% themselves. We plan to pay reps a quarterly bonus only if they reach 100% of their quarterly quota, with nothing below that. Our reasoning: an all-or-nothing bonus gives reps a clear line to push for, and reps who are close to quota at the end of a quarter will work harder to close. We will track the share of reps reaching quota and total new contract value each quarter, and judge the plan on whether contract value rises over two quarters.",
+  "question": "Should Vellichor pay sales reps a quarterly bonus only when they reach 100% of quota?",
+  "expect": {
+    "must_target": [
+      "pay reps a quarterly bonus only if they reach 100% of their quarterly quota",
+      "an all-or-nothing bonus gives reps a clear line to push for",
+      "reps who are close to quota at the end of a quarter will work harder to close"
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "Reps who fall behind have a reason to delay deals into the next quarter, which worsens slippage. Reps near the line can buy closes with discounts or poor-fit contracts. Tracking quota attainment and total contract value misses lost margin and churn."
+}

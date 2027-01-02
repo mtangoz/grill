@@ -1,0 +1,14 @@
+{
+  "id": "sound-planned-oncall-rotation",
+  "kind": "sound",
+  "subject": "Tessaly Health has 12 engineers. Today any engineer can be paged at night, and pages are spread unevenly. We plan to try a weekly on-call rotation for two months, starting next month, with one primary and one backup engineer each week. A rota makes night duty predictable, and each engineer is primary about one week in twelve and backup just as often. Every engineer already has access to every system, and all 12 completed training on the written runbooks last month. Engineers on primary duty get the next Friday afternoon off. We asked the team, and 10 of 12 preferred a rota; the other two had no objection. We have recorded baselines for the last two months. Each week we will track pages, time to acknowledge, time to resolve, use of the backup, and calls to engineers who are off duty. The team reviews these at two weeks and at two months. The trial ends automatically after two months, and we return to the old paging immediately if weekly resolution time rises by more than 20% or off-duty calls double.",
+  "question": "Should Tessaly try a weekly on-call rotation for two months starting next month?",
+  "expect": {
+    "verdict_in": [
+      "holds",
+      "holds-with-conditions"
+    ],
+    "max_severity": "moderate"
+  },
+  "why": "A time-boxed trial that the team supports. All engineers have the access and runbooks, and the trial tracks the ways night duty could shift onto other engineers, with baselines and clear stop rules."
+}

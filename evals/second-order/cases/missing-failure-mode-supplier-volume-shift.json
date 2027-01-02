@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-supplier-volume-shift",
+  "kind": "flawed",
+  "subject": "Corveline Kitchenware buys ceramic pans from two suppliers, Alder Ceramics and Brinley Ware, splitting orders about evenly. Our pans use tooling that each supplier keeps. Alder has offered us a 9% lower unit price, fixed for the term, if we move 80% of our pan orders to them for the next two years. Our reasoning: pans are 30% of our product cost, so a 9% cut on the shifted volume saves money, and Alder has delivered on time for four years. The savings on all orders to Alder would be about $140,000 a year according to this year's landed costs. Alder has spare capacity for the extra volume. We would keep Brinley for the remaining 20% so we still have a second source. Neither contract requires us to keep buying after it ends. We will review savings after the first quarter.",
+  "question": "Should Corveline move 80% of its pan orders to Alder for two years for the 9% lower price?",
+  "expect": {
+    "must_target": [
+      "move 80% of our pan orders to them for the next two years",
+      "We would keep Brinley for the remaining 20% so we still have a second source.",
+      "We will review savings after the first quarter."
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "Cutting Brinley to 20% can lead it to raise prices, drop Corveline or discard the tooling. Corveline then depends on Alder, which gains leverage to raise prices or worsen terms at renewal."
+}

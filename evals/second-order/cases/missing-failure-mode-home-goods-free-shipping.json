@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-home-goods-free-shipping",
+  "kind": "flawed",
+  "subject": "Pell and Moss sells home goods online, about 5,000 orders a month, with an average order of $62. We charge a flat $6.95 shipping fee, and shoppers can return unworn items for a full refund. We plan to offer free shipping on orders over $75 from April. Our reasoning: shoppers who are just under $75 will add an item to reach free shipping, so the average order should rise. In a survey, 38% of customers said shipping cost affects how much they buy. Our gross margin on goods is about 30%. Each order costs us about $7.40 to fulfil. We will compare the average order value in April and May with March, and keep the offer if the average order value rises.",
+  "question": "Should Pell and Moss offer free shipping on orders over $75?",
+  "expect": {
+    "must_target": [
+      "offer free shipping on orders over $75",
+      "shoppers who are just under $75 will add an item",
+      "compare the average order value in April and May with March"
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "Free shipping also benefits shoppers who already order over $75, removing their $6.95 fee. Shoppers may add items and return them after receiving the parcel. Average order value can rise while profit falls."
+}

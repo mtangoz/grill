@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-tutoring-free-month",
+  "kind": "flawed",
+  "subject": "Brightpath Tutoring runs 3 centers and sells monthly memberships at $180. About 40 new families sign up each month, and about 9% of members cancel each month. Families can cancel and sign up again online in a few minutes, and the signup form only asks for an email address. We plan to offer a free first month to every new family from February, then bill $180 from the second month. Our reasoning: a free month removes the risk of trying us, so signups should rise. We expect about 70 new families a month, 75% more than today. The cost of the free month is one month of tutor time per new family, about $60, which we can afford. We will compare monthly signups in February and March with January. If signups rise by at least 40%, we keep the offer.",
+  "question": "Should Brightpath offer a free first month to every new family from February?",
+  "expect": {
+    "must_target": [
+      "offer a free first month to every new family",
+      "The cost of the free month is one month of tutor time",
+      "If signups rise by at least 40%, we keep the offer."
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "The free month also goes to existing families who cancel and rejoin and to families who would have paid anyway, and short-term families can leave before the first bill. Signups can rise while paid revenue falls."
+}

@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-support-ticket-bonus",
+  "kind": "flawed",
+  "subject": "Halden Software has a support team of 8 who handle about 1,900 tickets a month. The backlog has grown to 600 open tickets, and customers wait about 3 days for a first reply. Agents pick tickets from a shared queue and mark a ticket closed themselves when they think it is done. We plan to pay each support agent a $4 bonus for every ticket they close, starting next month. Our reasoning: a per-ticket bonus rewards clearing the queue, and agents who work faster will earn more. A time audit last month found that agents spend about a fifth of their day waiting between tickets. We estimate the bonus will cost about $7,600 a month. We will measure the backlog and the median first-reply time each week, and we expect the backlog to fall below 200 within six weeks.",
+  "question": "Should Halden pay support agents $4 for every ticket they close?",
+  "expect": {
+    "must_target": [
+      "pay each support agent a $4 bonus for every ticket they close",
+      "a per-ticket bonus rewards clearing the queue",
+      "We will measure the backlog and the median first-reply time each week"
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "Paying per closed ticket rewards agents for closing tickets before they are solved, picking easy tickets or splitting tickets. Customers come back, while the backlog and first-reply time can still look better."
+}

@@ -175,3 +175,5 @@ held-out scores side by side: a change that lifts the public score but not the h
 learned the test. A held-out case may be published here, with `heldOut` removed, once a newer case
 replaces it. Keep the results file out of the cases directory, or the next run reads it as a case
 and stops.
+
+**A separate manual set covers counterparty reactions and later effects.** Twelve fictional cases live under `second-order/`. See [`evals/second-order/README.md`](second-order/README.md). The set is manual only: it is not part of the default eval or of CI.
