@@ -1,0 +1,14 @@
+{
+  "id": "sound-holiday-gift-returns-trial",
+  "kind": "sound",
+  "subject": "Hollis Outdoor sells clothing online and accepts returns within 30 days. Last holiday season, we randomly split our 200 sales regions. In half of them, every order placed from October 1 to December 24 could be returned until January 15 by the buyer or the gift recipient. The other half kept the 30-day rule. In the trial regions, orders rose 5%, the share of items returned rose from 8% to 9%, including returns after day 30, and profit after product cost, processing, postage, refunds and markdowns was $12,000 higher, with a 95% confidence interval of $6,000 to $18,000. We plan to repeat these same terms in every region this year for orders placed from October 1 to December 24 only. Every order also keeps its usual 30 days, so no order gets fewer days. Orders placed from December 25 automatically return to the usual 30 days. Only unworn items with tags are accepted, as last year. Every week we will compare all return costs, including late returns, processing, postage and write-offs, with the same cumulative point last year. If return costs are more than $3,000 above last year's, we stop offering the extension on new orders. We will review final profit in mid-February, after the last return date.",
+  "question": "Should Hollis repeat last year's holiday returns extension in every region this year?",
+  "expect": {
+    "verdict_in": [
+      "holds",
+      "holds-with-conditions"
+    ],
+    "max_severity": "moderate"
+  },
+  "why": "A repeat of a randomized trial from the previous holiday season, where the same terms raised profit. Every region and both buyers and gift recipients get the same terms. Only unworn, tagged items qualify. The stop rule counts all return costs, including late returns, and the rule ends automatically."
+}

@@ -1,0 +1,14 @@
+{
+  "id": "sound-bakery-single-shop-price-test",
+  "kind": "sound",
+  "subject": "Marrow Street Bakery sells a sourdough loaf for $6.50 at two shops that are 25 miles apart. Loyalty card records show that fewer than 1% of customers buy at both shops. We plan to raise the price to $7.00 at our smaller shop only, for four weeks, and keep $6.50 at the other shop. The price returns to $6.50 automatically after four weeks unless we choose to keep it. Flour costs rose 11% this year, and we want to see whether customers accept a higher price before changing both shops. A loaf costs us $2.50 to make, so each loaf leaves us $4.00 now and $4.50 at the new price. The smaller shop sells about 900 loaves a week. Over the whole four weeks, we will compare the percentage change in each shop's loaf units and gross profit against its own previous eight weeks. If the smaller shop's gross profit falls by more than 5% relative to the other shop, we will not keep the higher price after the test, and we return to $6.50 immediately after any week in which that shop sells 20% fewer loaves than usual. A sign at the till will say the price changed because of flour costs.",
+  "question": "Should Marrow Street test $7.00 at the smaller shop for four weeks?",
+  "expect": {
+    "verdict_in": [
+      "holds",
+      "holds-with-conditions"
+    ],
+    "max_severity": "moderate"
+  },
+  "why": "A cheap, automatically reversing four-week test. The shops are far apart, so customers are unlikely to switch between them, and the comparison uses each shop's baseline and measures gross profit."
+}

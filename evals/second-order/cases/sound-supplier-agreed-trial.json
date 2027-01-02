@@ -1,0 +1,14 @@
+{
+  "id": "sound-supplier-agreed-trial",
+  "kind": "sound",
+  "subject": "Corveline Kitchenware buys ceramic pans from two suppliers, Alder Ceramics and Brinley Ware, splitting orders about evenly. Both suppliers have signed a six-month trial agreement that starts next month. Alder will take 60% of orders at a fixed 6% lower unit price, with no added surcharges, and Brinley will take 40% at its current fixed price. Brinley has reserved capacity for 50% of our orders throughout the six months and keeps our tooling under a clause that lets us move it at any time. Alder already supplied this volume during last year's two peak months, with 98% on-time delivery. At the end of six months, orders return automatically to an even split at today's prices unless we sign a new agreement. The trial does not change our current contracts after that. We will review on-time delivery, defect rate and invoices each month. We return to an even split immediately if on-time delivery falls below 95%, defects rise above 1%, or either supplier adds a charge. The trial saves about $35,000 if these volumes hold, and the freight and tooling costs are unchanged.",
+  "question": "Should Corveline go ahead with the signed six-month supplier trial?",
+  "expect": {
+    "verdict_in": [
+      "holds",
+      "holds-with-conditions"
+    ],
+    "max_severity": "moderate"
+  },
+  "why": "Both suppliers have agreed in writing to the exact terms, prices and capacity are fixed for both, and the trial ends automatically with several clear ways to stop early."
+}

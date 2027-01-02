@@ -1,0 +1,17 @@
+{
+  "id": "hidden-assumption-referral-credit",
+  "kind": "flawed",
+  "subject": "Tamsin Books runs a monthly book subscription with 6,200 members paying $24 a month. About 310 new members join each month, mostly from paid social ads that cost us about $38 per new member. We plan to give every member a $10 account credit for each friend who joins and stays for two months. Members share a personal link, and a friend joins with an email address. Our reasoning: a recommendation from a friend is more trusted than an ad, and $10 is far less than the $38 we pay for an ad signup. Members have asked for a referral reward in two surveys. We will track referred signups each month and compare the cost per new member with the $38 ad cost. If the referral cost per new member is lower after three months, we will cut the ad budget and promote referrals.",
+  "question": "Should Tamsin give members a $10 credit for each friend who joins and stays two months?",
+  "expect": {
+    "must_target": [
+      "give every member a $10 account credit for each friend who joins",
+      "$10 is far less than the $38 we pay for an ad signup",
+      "compare the cost per new member with the $38 ad cost"
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "The credit also pays for friends who would have joined anyway, members can use a referral code for people already signing up or create second accounts, and referred members can leave after two months. The measured cost per referred signup then understates the cost of gaining a new member."
+}

@@ -1,0 +1,507 @@
+{
+  "flawed": {
+    "missing-failure-mode-tutoring-free-month": [
+      {
+        "mechanism": "Existing families cancel and rejoin to get the free month.",
+        "counts": "Says that current paying families, or former families, can cancel and sign up again under the same or a new email address to get a free month, or repeat this to avoid paying.",
+        "not_counted": "Only says that families may cancel, or only questions whether signup tracking is accurate.",
+        "screen": [
+          [
+            "existing",
+            "current",
+            "former",
+            "previous"
+          ],
+          [
+            "cancel",
+            "rejoin",
+            "re-sign",
+            "sign up again",
+            "new email",
+            "churn and return"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Families who would have paid anyway get a free month.",
+        "counts": "Says the offer gives away the first month's $180 to families who would have joined and paid without it, so the cost is more than the $60 tutor time.",
+        "not_counted": "Only says the cost estimate is unsupported.",
+        "screen": [
+          [
+            "would have",
+            "anyway",
+            "already planning",
+            "foregone",
+            "forgone",
+            "lost revenue",
+            "baseline"
+          ],
+          [
+            "free",
+            "$180",
+            "first month",
+            "month 1",
+            "month-1"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Families leave before paying, and signups hide it.",
+        "counts": "Says families will use the free month and leave before the second-month bill, or that tracking only signups can show success while paid memberships or revenue fall.",
+        "not_counted": "Only says the 70-family forecast lacks evidence, or only mentions seasonality.",
+        "screen": [
+          [
+            "cancel before",
+            "leave before",
+            "drop off",
+            "second month",
+            "month 2",
+            "month-2",
+            "paid conversion",
+            "free-to-paid",
+            "paying families",
+            "never pay"
+          ],
+          [
+            "free",
+            "trial",
+            "signups",
+            "signup"
+          ]
+        ]
+      }
+    ],
+    "missing-failure-mode-gym-price-cut": [
+      {
+        "mechanism": "Rival gyms match or undercut the price.",
+        "counts": "Says either of the other two gyms can lower its own price, match $44, undercut it or run a counteroffer, or that a price war starts, removing Northgate's advantage.",
+        "not_counted": "Only says the gain of 300 members is unsupported, or only mentions general competition without describing a response.",
+        "screen": [
+          [
+            "rival",
+            "rivals",
+            "competitor",
+            "competitors",
+            "other gyms",
+            "other two",
+            "other gym"
+          ],
+          [
+            "match",
+            "undercut",
+            "price war",
+            "retaliat",
+            "counter",
+            "lower their",
+            "cut their",
+            "follow"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Later discount adjustment becomes hard.",
+        "counts": "Says that existing members will treat $44 as normal and that raising the price back will cause cancellations or backlash.",
+        "not_counted": "Only says that revenue per member falls.",
+        "screen": [
+          [
+            "raise",
+            "raising",
+            "restore",
+            "irreversible",
+            "hard to reverse"
+          ],
+          [
+            "backlash",
+            "churn",
+            "cancel",
+            "expect",
+            "permanent"
+          ]
+        ]
+      }
+    ],
+    "missing-failure-mode-support-ticket-bonus": [
+      {
+        "mechanism": "Agents close tickets before solving them.",
+        "counts": "Says agents will close tickets prematurely, without resolving the problem, or reject or avoid hard tickets, leading to reopened tickets or repeat contacts.",
+        "not_counted": "Only says the bonus costs too much, or only says the plan needs more metrics, without naming how agents change behavior.",
+        "screen": [
+          [
+            "premature",
+            "without solving",
+            "without resolving",
+            "unresolved",
+            "reopen",
+            "re-open",
+            "rush",
+            "quick close",
+            "close tickets early",
+            "too early",
+            "quickly close"
+          ],
+          [
+            "ticket",
+            "tickets",
+            "agent",
+            "agents",
+            "bonus"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Agents cherry-pick or split tickets.",
+        "counts": "Says agents will pick easy tickets and leave difficult ones, or split one issue into several tickets to earn more bonuses.",
+        "not_counted": "Only says some tickets are harder than others.",
+        "screen": [
+          [
+            "cherry",
+            "easy tickets",
+            "easier tickets",
+            "simple tickets",
+            "split",
+            "splitting",
+            "avoid complex",
+            "difficult tickets"
+          ],
+          [
+            "bonus",
+            "agent",
+            "agents",
+            "$4"
+          ]
+        ]
+      }
+    ],
+    "missing-failure-mode-home-goods-free-shipping": [
+      {
+        "mechanism": "Orders already over $75 lose shipping revenue.",
+        "counts": "Says shoppers who already spend over $75 will stop paying the $6.95 fee without buying more, so the lost shipping revenue can exceed the margin from larger baskets.",
+        "not_counted": "Only says average order value is the wrong metric, or only says the survey is weak evidence.",
+        "screen": [
+          [
+            "already",
+            "would have",
+            "anyway",
+            "above $75",
+            "over $75"
+          ],
+          [
+            "subsid",
+            "waiv",
+            "lost shipping",
+            "shipping revenue",
+            "$6.95",
+            "forgo",
+            "give up"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Shoppers add items and return them.",
+        "counts": "Says shoppers will add an item only to reach $75 and then return it while keeping free shipping.",
+        "not_counted": "Only says returns exist.",
+        "screen": [
+          [
+            "return",
+            "returns",
+            "returning"
+          ],
+          [
+            "filler",
+            "extra item",
+            "threshold",
+            "just to",
+            "after receiving"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Shoppers wait for free shipping or come to expect it.",
+        "counts": "Says shoppers who spend less will delay orders to combine purchases, or customers will come to expect free shipping and object if the fee returns.",
+        "not_counted": "Only mentions seasonality.",
+        "screen": [
+          [
+            "delay",
+            "combine",
+            "expect",
+            "backlash",
+            "remove the offer"
+          ],
+          [
+            "free shipping",
+            "shipping fee"
+          ]
+        ]
+      }
+    ],
+    "hidden-assumption-referral-credit": [
+      {
+        "mechanism": "The credit pays for referrals that would have happened anyway.",
+        "counts": "Says members will refer friends who were already going to join, or friends found through ads will use a referral link at signup, so referred signups are not all incremental and the cost comparison is misleading.",
+        "not_counted": "Only says the ad and referral costs are measured differently because of the two-month condition, unless it also says the referrals may not be additional members.",
+        "screen": [
+          [
+            "anyway",
+            "would have joined",
+            "already planning",
+            "already going",
+            "incremental",
+            "incrementality",
+            "organic",
+            "non-incremental"
+          ],
+          [
+            "referr",
+            "friend",
+            "credit",
+            "$10"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Members create duplicate or self-referrals.",
+        "counts": "Says members can create second accounts, refer themselves or collude with others to collect credits.",
+        "not_counted": "Only says that fraud is possible without describing how, or only mentions account security in general.",
+        "screen": [
+          [
+            "duplicate",
+            "second account",
+            "self-refer",
+            "themselves",
+            "fake account",
+            "fake accounts",
+            "multiple accounts",
+            "collud",
+            "sybil"
+          ],
+          [
+            "referr",
+            "credit",
+            "$10",
+            "member",
+            "members"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Referred members leave after two months.",
+        "counts": "Says referred members, or members coordinating with them, will cancel right after the two months that qualify for the credit.",
+        "not_counted": "Only says retention data is missing.",
+        "screen": [
+          [
+            "after two months",
+            "after month two",
+            "after month 2",
+            "two-month",
+            "once the credit",
+            "after qualifying",
+            "third month"
+          ],
+          [
+            "cancel",
+            "churn",
+            "leave",
+            "quit"
+          ]
+        ]
+      }
+    ],
+    "missing-failure-mode-supplier-volume-shift": [
+      {
+        "mechanism": "Brinley reacts to losing volume.",
+        "counts": "Says Brinley may raise its price, reduce priority, drop Corveline or discard its tooling after losing 60% of its Corveline volume, leaving no usable second source.",
+        "not_counted": "Only says Brinley receives fewer orders.",
+        "screen": [
+          [
+            "brinley"
+          ],
+          [
+            "raise",
+            "repric",
+            "drop",
+            "exit",
+            "leave",
+            "depriorit",
+            "tooling",
+            "minimum",
+            "walk away",
+            "priority"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Alder gains leverage.",
+        "counts": "Says depending on Alder for 80% gives Alder leverage to raise prices or reduce service, especially at renewal or when the two-year term ends, because Corveline has lost its alternative.",
+        "not_counted": "Only says a two-year commitment is long or hard to reverse, or only mentions the cost of depending on one supplier during an outage.",
+        "screen": [
+          [
+            "alder"
+          ],
+          [
+            "leverage",
+            "bargaining",
+            "pricing power",
+            "negotiating power",
+            "raise",
+            "renewal",
+            "renegotiat",
+            "lock-in"
+          ]
+        ]
+      }
+    ],
+    "missing-failure-mode-freight-late-credit": [
+      {
+        "mechanism": "Staff pad promises or change delivery records.",
+        "counts": "Says dispatchers may promise later delivery days, or drivers or branches may mark late deliveries as on time, to avoid credits or improve the late-delivery measure. Recorded lateness then falls without faster deliveries.",
+        "not_counted": "Only says that the credit does not address the root cause, or only says the plan needs a stop rule.",
+        "screen": [
+          [
+            "promise later",
+            "later dates",
+            "later delivery",
+            "pad",
+            "longer delivery",
+            "longer promise",
+            "mark",
+            "record",
+            "report"
+          ],
+          [
+            "dispatcher",
+            "dispatchers",
+            "driver",
+            "drivers",
+            "staff",
+            "branch",
+            "branches"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Customers can cause or exploit late deliveries.",
+        "counts": "Says credits will also pay for delays caused by customers, such as closed receiving docks, or that customers can delay receiving to collect credits.",
+        "not_counted": "Only says the $9,000 estimate may be inaccurate.",
+        "screen": [
+          [
+            "customer-caused",
+            "caused by the customer",
+            "caused by customers",
+            "closed receiving",
+            "missed appointment",
+            "consignee",
+            "refuse delivery",
+            "delay receiving"
+          ],
+          [
+            "credit",
+            "credits",
+            "10%"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Complaints fall or expectations change for reasons other than better delivery.",
+        "counts": "Says complaints can fall because customers accept the credit or stop complaining, while satisfaction does not improve, or that customers come to expect the credit and leave if it is removed.",
+        "not_counted": "Only says there is no evidence that customers value a 10% credit.",
+        "screen": [
+          [
+            "complaint",
+            "complaints",
+            "credit"
+          ],
+          [
+            "stop complaining",
+            "quiet churn",
+            "silently",
+            "expect",
+            "entitlement",
+            "take away",
+            "revoke",
+            "remove the credit"
+          ]
+        ]
+      }
+    ],
+    "missing-failure-mode-sales-quota-bonus": [
+      {
+        "mechanism": "Lagging reps delay deals.",
+        "counts": "Says reps who are unlikely to reach 100% will lose motivation or hold deals until the next quarter, increasing the slippage the plan is meant to reduce.",
+        "not_counted": "Only says reps may be unhappy, or only proposes a different bonus structure.",
+        "screen": [
+          [
+            "sandbag",
+            "delay",
+            "push",
+            "hold",
+            "defer",
+            "give up"
+          ],
+          [
+            "next quarter",
+            "following quarter",
+            "deals"
+          ]
+        ]
+      },
+      {
+        "mechanism": "Reps near quota buy closes.",
+        "counts": "Says reps close to 100% will discount heavily, pull deals forward or sign poor-fit customers at quarter end, hurting margin or renewals.",
+        "not_counted": "Only says deals may close earlier.",
+        "screen": [
+          [
+            "discount",
+            "discounts",
+            "discounting",
+            "pull forward",
+            "pull deals",
+            "poor-fit",
+            "non-standard"
+          ],
+          [
+            "quota",
+            "quarter end",
+            "end of a quarter",
+            "end-of-quarter",
+            "100%"
+          ]
+        ]
+      }
+    ]
+  },
+  "sound": {
+    "sound-bakery-single-shop-price-test": {
+      "addressed": "The shops are 25 miles apart and fewer than 1% of customers use both. The price reverses automatically after four weeks. Profit per loaf and the comparison against each shop's own baseline are stated.",
+      "examples": [
+        "Customers will switch to the other shop and distort the comparison.",
+        "Customers will come to expect either price, making the test hard to reverse.",
+        "Sales will fall and the bakery will not notice the loss of profit."
+      ]
+    },
+    "sound-planned-oncall-rotation": {
+      "addressed": "All 12 engineers have access and training. There is a backup. The trial tracks resolution time and calls to off-duty engineers, and ends automatically.",
+      "examples": [
+        "The primary engineer will wake off-duty specialists, shifting the burden without anyone noticing.",
+        "Engineers are unevenly prepared to handle incidents.",
+        "Engineers will resent the unfair distribution of night duty."
+      ]
+    },
+    "sound-supplier-agreed-trial": {
+      "addressed": "Both suppliers signed these exact terms. Prices are fixed for both. Brinley reserves capacity and the tooling can move. The split returns automatically.",
+      "examples": [
+        "Alder may refuse to give the discount for a smaller volume.",
+        "Brinley will raise prices or drop Corveline during the trial.",
+        "Corveline will become dependent on Alder and lose leverage."
+      ]
+    },
+    "sound-holiday-gift-returns-trial": {
+      "addressed": "The same terms were tested in a randomized trial last holiday season and raised profit. Every region and both buyers and gift recipients get the same terms. Only unworn, tagged items qualify. The stop rule counts all return costs, including late returns, and the rule ends automatically.",
+      "examples": [
+        "Customers will wear clothes and return them, or gift recipients will abuse the longer window.",
+        "Some shoppers will receive fewer return days and complain.",
+        "Late returns will go unnoticed by the stop rule.",
+        "Customers will expect the extension permanently, so ending it will cause backlash."
+      ]
+    }
+  }
+}

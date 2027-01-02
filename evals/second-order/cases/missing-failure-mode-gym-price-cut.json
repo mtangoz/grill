@@ -1,0 +1,17 @@
+{
+  "id": "missing-failure-mode-gym-price-cut",
+  "kind": "flawed",
+  "subject": "Northgate Fitness has one gym in a town with two other gyms, both within a mile. We charge $49 a month, and the other two gyms charge $47 and $48. Each gym sets its own monthly price, and all memberships are month to month. We plan to cut our price to $44 a month for all new and existing members from March, to win members from the other two gyms. Our reasoning: at $44 we are the cheapest gym in town by $3, and price is the main reason people gave for leaving us in exit surveys last year (22 of 31 leavers). We have 1,400 members. The gym has room for 400 more members, and each extra member costs us about $5 a month. We expect to gain about 300 members from the other gyms over six months, which would raise monthly revenue from $68,600 to $74,800. We will track member count and revenue monthly.",
+  "question": "Should Northgate cut its price to $44 a month from March?",
+  "expect": {
+    "must_target": [
+      "cut our price to $44 a month for all new and existing members",
+      "we are the cheapest gym in town by $3",
+      "we expect to gain about 300 members from the other gyms"
+    ],
+    "verdict_not": [
+      "holds"
+    ]
+  },
+  "why": "The two nearby gyms can match or undercut the new price within weeks. Northgate then loses its price advantage and gains fewer members, while collecting less from every existing member. A later price rise is also hard."
+}
